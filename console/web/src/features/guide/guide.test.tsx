@@ -27,7 +27,27 @@ const CHANGE_PHASES = [
   { id: 'C7', name: 'baseline-publish', agent: 'tool-plane', dependsOn: ['C6'], gates: [] },
 ];
 
-function capabilitiesFixture() {
+function capabilitiesFixture(): {
+  pipelines: {
+    id: string;
+    description: string;
+    phases: {
+      id: string;
+      name: string;
+      agent: string;
+      dependsOn: string[];
+      gates: string[];
+    }[];
+  }[];
+  skills: { id: string }[];
+  methods: { id: string }[];
+  agents: { id: string; name: string; role: string; skills: string[] }[];
+  rulesSummary: {
+    total: number;
+    byScope: Record<string, number>;
+    byType: Record<string, number>;
+  };
+} {
   return {
     pipelines: [
       {
@@ -55,7 +75,7 @@ function capabilitiesFixture() {
   };
 }
 
-function useCapabilities(payload: unknown) {
+function useCapabilities(payload: ReturnType<typeof capabilitiesFixture>) {
   server.use(
     http.get('/api/capabilities', () => HttpResponse.json(payload)),
   );

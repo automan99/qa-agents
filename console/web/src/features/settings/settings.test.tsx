@@ -14,7 +14,7 @@ const SETTINGS = {
   tokenSet: true,
 };
 
-function useSettings(payload: unknown) {
+function useSettings(payload: typeof SETTINGS) {
   server.use(http.get('/api/settings', () => HttpResponse.json(payload)));
 }
 
