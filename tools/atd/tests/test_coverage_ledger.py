@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 
 from tools.atd.coverage import (
-    build_ledger, coverage_metrics, load_catalog, reconcile,
+    build_ledger, coverage_metrics, load_catalog, load_coverage_context,
+    reconcile,
 )
 from tools.atd.validate import validate_artifact
 
@@ -105,3 +106,67 @@ class CoverageLedgerTest(unittest.TestCase):
             source_hashes={"requirement_ir": "sha256:new"},
         )
         self.assertEqual(ledger["obligations"][0]["status"], "stale")
+
+    def test_load_context_ignores_unverified_waiver_artifact(self):
+        ledger = build_ledger([obligation()], {}, catalog_version="1.0.0")
+        artifacts = {
+            "coverage_obligation_ir": ledger,
+            "coverage_waiver": {"waivers": [{
+                "obligation_id": "COB-BOUNDARY-000000000000",
+                "risk_level": "HIGH",
+                "expires_at": "2099-01-01T00:00:00Z",
+                "approved_by": ["qa-lead"],
+            }]},
+        }
+        context = load_coverage_context(artifacts)
+        self.assertEqual(
+            context["obligations"][0]["status"], "uncovered"
+        )
+        self.assertEqual(context["waivers"], [])
+        self.assertEqual(context["metrics"]["obligation_evidence_coverage"], 0.0)
+
+    def test_load_context_applies_verified_waivers(self):
+        ledger = build_ledger([obligation()], {}, catalog_version="1.0.0")
+        waiver = {
+            "obligation_id": "COB-BOUNDARY-000000000000",
+            "risk_level": "HIGH",
+            "expires_at": "2099-01-01T00:00:00Z",
+            "approved_by": ["qa-lead"],
+        }
+        artifacts = {
+            "coverage_obligation_ir": ledger,
+            "coverage_waiver": {"waivers": [waiver]},
+        }
+        context = load_coverage_context(artifacts, verified_waivers=[waiver])
+        self.assertEqual(context["obligations"][0]["status"], "waived")
+        self.assertEqual(context["waivers"], [waiver])
+        self.assertEqual(
+            context["metrics"]["obligation_disposition_completeness"], 1.0
+        )
+
+    def test_metrics_guard_controller_rulings(self):
+        ledger = build_ledger([
+            obligation(status="covered"),
+            {
+                **obligation(),
+                "obligation_id": "COB-BOUNDARY-000000000002",
+                "status": "pending",
+            },
+        ], {}, catalog_version="1.0.0")
+        metrics = coverage_metrics(ledger)
+        self.assertEqual(metrics["obligation_total"], 2)
+        self.assertEqual(
+            metrics["obligation_disposition_completeness"], 1.0
+        )
+        self.assertEqual(metrics["point_obligation_coverage"], 0.5)
+        self.assertEqual(metrics["obligation_evidence_coverage"], 0.5)
+
+        empty = coverage_metrics(build_ledger([], {}, catalog_version="1.0.0"))
+        for key in (
+            "obligation_disposition_completeness",
+            "point_obligation_coverage",
+            "obligation_evidence_coverage",
+            "tuple_coverage",
+            "risk_coverage_weighted",
+        ):
+            self.assertEqual(empty[key], 1.0)

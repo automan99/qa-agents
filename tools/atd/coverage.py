@@ -4726,8 +4726,15 @@ def _artifact_rows(artifacts: dict, artifact_type: str, field: str) -> list[dict
     return _dicts(artifact.get(field))
 
 
-def load_coverage_context(artifacts: dict) -> dict:
-    """加载 run artifacts 中的台账及其关联输入，并返回调和后的上下文。"""
+def load_coverage_context(
+    artifacts: dict, *, verified_waivers: list[dict] | None = None
+) -> dict:
+    """加载 run artifacts 中的台账及其关联输入，并返回调和后的上下文。
+
+    契约：本函数只应用调用方已通过 `waiver.verify_waiver` 校验的
+    `verified_waivers`；不会读取或自行应用 `coverage_waiver` 产物中的原始
+    waiver。验签、撤销、有效期与 `ledger_digest` 检查均由门禁/CLI 负责。
+    """
     artifacts = artifacts if isinstance(artifacts, dict) else {}
     ledger = artifacts.get("coverage_obligation_ir")
     if isinstance(ledger, dict):
@@ -4740,16 +4747,8 @@ def load_coverage_context(artifacts: dict) -> dict:
     dispositions = _artifact_rows(
         artifacts, "coverage_disposition_ir", "dispositions"
     )
-    waiver_artifact = artifacts.get("coverage_waiver")
-    if isinstance(waiver_artifact, dict):
-        if isinstance(waiver_artifact.get("waivers"), list):
-            waivers = _dicts(waiver_artifact.get("waivers"))
-        elif waiver_artifact.get("obligation_id"):
-            waivers = [waiver_artifact]
-        else:
-            waivers = []
-    else:
-        waivers = []
+    # 原始 waiver 产物不得直接生效；仅接受调用方已验证的列表。
+    waivers = _dicts(verified_waivers) if isinstance(verified_waivers, list) else []
 
     reconciled = reconcile(ledger, points, cases, dispositions, waivers)
     obligations = reconciled.get("obligations") or []
