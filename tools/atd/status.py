@@ -120,7 +120,10 @@ def _pending_decisions(
 def build_run_status(run_dir: Path) -> dict:
     run_dir = Path(run_dir)
     run = _load_optional_json(run_dir / "run.json") or {}
-    events = read_events(run_dir)
+    try:
+        events = read_events(run_dir)
+    except (OSError, UnicodeDecodeError):
+        events = []
     phases = _copy_phases(run.get("phases"))
 
     gates_raw = run.get("gates")

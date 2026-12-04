@@ -54,6 +54,17 @@ class StatusTest(unittest.TestCase):
             self.assertIsNone(status["current_phase"])
             self.assertEqual(status["active_phases"], [])
 
+    def test_invalid_utf8_events_do_not_crash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self.make_run(tmp)
+            path = run_dir / "logs" / "audit.jsonl"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'{"event": "phase_started", "phase": "A6", "message": "\xe4\xb8')
+            status = build_run_status(run_dir)
+            self.assertIsNone(status["current_phase"])
+            self.assertEqual(status["active_phases"], [])
+            self.assertIsNone(status["last_event_at"])
+
     def test_missing_progress_files_are_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
             status = build_run_status(self.make_run(tmp))
