@@ -41,7 +41,7 @@ describe('app routes and shell', () => {
 
     fireEvent.click(screen.getByRole('link', { name: '规则' }));
 
-    expect(screen.getByText('规则库尚未实现')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '规则库' })).toBeInTheDocument();
   });
 
   it('opens the command palette with Meta+K, filters, and navigates on Enter', () => {
@@ -57,7 +57,7 @@ describe('app routes and shell', () => {
     expect(within(dialog).queryByText('代理')).not.toBeInTheDocument();
 
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(screen.getByText('规则库尚未实现')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '规则库' })).toBeInTheDocument();
   });
 
   it('renders the not-found page for unknown routes', () => {
