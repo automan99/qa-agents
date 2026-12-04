@@ -23,6 +23,7 @@ from tools.atd.common import (
     write_text_atomic,
 )
 from tools.atd.coverage import (
+    _source_artifact_hashes,
     build_ledger,
     derive_obligations,
     load_catalog as load_coverage_catalog,
@@ -174,7 +175,21 @@ def _cmd_check_coverage(args: argparse.Namespace) -> int:
 
     # 请求方必须显式传入经 waiver.verify_waiver 校验的豁免；
     # Task 10/12 接入之前这里保持空列表，原始 waiver 产物不会生效。
-    context = load_coverage_context(artifacts, verified_waivers=[])
+    # 来源 hash 只比较派生时记录过的来源产物：既排除 coverage_* 台账/处置/
+    # 豁免，也排除后来才出现的测试点/用例产物；否则台账自身或证据产物
+    # 每次都会造成假 stale。
+    source_artifacts = _coverage_source_artifacts(artifacts)
+    recorded = existing.get("source_artifact_hashes")
+    if isinstance(recorded, dict) and recorded:
+        source_artifacts = {
+            key: value
+            for key, value in source_artifacts.items()
+            if key in recorded
+        }
+    source_hashes = _source_artifact_hashes(source_artifacts)
+    context = load_coverage_context(
+        artifacts, verified_waivers=[], source_hashes=source_hashes
+    )
     artifact = _build_coverage_artifact(
         _load_run_json(run_dir),
         context["ledger"],
@@ -233,7 +248,10 @@ def _load_run_json(run_dir: Path) -> dict:
 
 def _run_created_at(run_dir: Path) -> str:
     created_at = _load_run_json(run_dir).get("created_at")
-    return created_at if isinstance(created_at, str) and created_at else utc_now()
+    if isinstance(created_at, str) and created_at:
+        return created_at
+    # 固定回退值保证重复生成得到字节稳定的台账与 waiver digest。
+    return "1970-01-01T00:00:00Z"
 
 
 def _cmd_init_run(args: argparse.Namespace) -> int:

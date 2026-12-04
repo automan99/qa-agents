@@ -40,7 +40,9 @@ def _ratio_text(value: object) -> str:
         return "0.0%"
 
 
-def _coverage_rows(breakdown: object) -> list[tuple[str, dict]]:
+def _coverage_rows(
+    breakdown: object, *, sort_alphabetically: bool = True
+) -> list[tuple[str, dict]]:
     if not isinstance(breakdown, dict):
         return []
     rows = [
@@ -48,7 +50,8 @@ def _coverage_rows(breakdown: object) -> list[tuple[str, dict]]:
         for key, value in breakdown.items()
         if isinstance(value, dict)
     ]
-    rows.sort(key=lambda item: item[0])
+    if sort_alphabetically:
+        rows.sort(key=lambda item: item[0])
     return rows
 
 
@@ -113,7 +116,9 @@ def _coverage_section_lines(artifacts: dict, traceability: dict) -> list[str]:
             "|---|---|---|---|---|---|---|---|---|",
         ]
     )
-    for tier, bucket in _coverage_rows(summary.get("by_risk_tier")):
+    for tier, bucket in _coverage_rows(
+        summary.get("by_risk_tier"), sort_alphabetically=False
+    ):
         lines.append(
             "| {tier} | {total} | {covered} | {point} | {pending} | "
             "{na} | {waived} | {uncovered} | {stale} |".format(

@@ -10,6 +10,31 @@ ROOT = Path(__file__).resolve().parents[3]
 CLI = ROOT / "tools" / "atd" / "cli.py"
 
 
+def run_cli(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(CLI), *args], capture_output=True, text=True
+    )
+
+
+def envelope(artifact_id: str, artifact_type: str, content_hash: str) -> dict:
+    return {
+        "artifact_id": artifact_id,
+        "artifact_type": artifact_type,
+        "schema_version": "1.0",
+        "project_id": "P3",
+        "task_id": "R3",
+        "source_refs": [{"document": "PRD-1"}],
+        "created_by": "test",
+        "created_at": "2026-12-04T10:00:00Z",
+        "version": 1,
+        "content_hash": content_hash,
+        "status": "draft",
+        "quality_status": "pending",
+        "lineage": [],
+        "supersedes": None,
+    }
+
+
 class CoverageCliTest(unittest.TestCase):
     def test_dag_has_coverage_nodes(self):
         import yaml
@@ -36,11 +61,22 @@ class CoverageCliTest(unittest.TestCase):
                     "not_applicable": 0,
                     "waived": 0,
                     "uncovered": 0,
+                    "by_family": {"requirement": {"total": 1, "covered": 1}},
+                    "by_risk_tier": {"MEDIUM": {"total": 1, "covered": 1}},
                 },
                 "gaps": [],
             },
         })
         self.assertIn("覆盖义务", document)
+        self.assertIn("L1 需求覆盖", document)
+        self.assertIn("L2 覆盖项（点级）", document)
+        self.assertIn("L2 覆盖项（用例证据）", document)
+        self.assertIn("L3 风险加权覆盖", document)
+        self.assertIn("L4 参数组合覆盖", document)
+        self.assertIn("### 按 family 统计", document)
+        self.assertIn("| requirement | 1 | 1 |", document)
+        self.assertIn("### 按风险等级统计", document)
+        self.assertIn("| MEDIUM | 1 | 1 |", document)
 
     def test_derive_obligations_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -57,21 +93,91 @@ class CoverageCliTest(unittest.TestCase):
                 }),
                 encoding="utf-8",
             )
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    str(CLI),
-                    "derive-obligations",
-                    "--run-dir",
-                    str(run),
-                ],
-                capture_output=True,
-                text=True,
-            )
+            result = run_cli("derive-obligations", "--run-dir", str(run))
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(
                 (run / "artifacts/coverage-obligation-ir.json").exists()
             )
+
+    def test_check_coverage_flags_stale_after_source_change(self):
+        from tools.atd.coverage import compute_obligation_id, typed_target_key
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "artifacts").mkdir(parents=True)
+            (run / "gates").mkdir()
+            (run / "run.json").write_text(
+                json.dumps({
+                    "run_id": "R3",
+                    "project_id": "P3",
+                    "created_at": "2026-12-04T10:00:00Z",
+                    "phases": {},
+                    "artifacts": [],
+                    "gates": {},
+                }),
+                encoding="utf-8",
+            )
+            obligation_id = compute_obligation_id(
+                "requirement",
+                typed_target_key({"type": "requirement", "id": "REQ-1"}),
+                "REQ",
+                "requirement",
+            )
+            requirement_hash = "sha256:" + "1" * 64
+            requirement = envelope("REQ-IR-1", "requirement_ir", requirement_hash)
+            requirement["requirements"] = [{
+                "id": "REQ-1",
+                "title": "amount",
+                "description": "d",
+                "type": "functional",
+                "priority": "P2",
+                "acceptance_criteria": ["ok"],
+                "source_refs": [{"document": "PRD-1"}],
+                "trust_level": "explicit_requirement",
+                "confidence": 1.0,
+                "status": "active",
+            }]
+            point = envelope(
+                "TP-IR-1", "test_point_ir", "sha256:" + "2" * 64
+            )
+            point["test_points"] = [{
+                "id": "TP-1",
+                "coverage_obligation_ids": [obligation_id],
+                "coverage_evidence": [{
+                    "obligation_id": obligation_id,
+                    "requirement_id": "REQ-1",
+                    "test_point_id": "TP-1",
+                }],
+            }]
+            requirement_path = run / "artifacts" / "requirement-ir.json"
+            requirement_path.write_text(
+                json.dumps(requirement), encoding="utf-8"
+            )
+            (run / "artifacts" / "test-point-ir.json").write_text(
+                json.dumps(point), encoding="utf-8"
+            )
+
+            result = run_cli("derive-obligations", "--run-dir", str(run))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = run_cli(
+                "check-coverage", "--run-dir", str(run), "--json"
+            )
+            self.assertEqual(result.returncode, 1)
+            before = json.loads(result.stdout)
+            self.assertEqual(before["summary"]["point_covered"], 1)
+            self.assertEqual(before["summary"]["stale"], 0)
+
+            # 来源产物变化，但旧证据仍在：旧证据必须失效。
+            requirement["content_hash"] = "sha256:" + "3" * 64
+            requirement_path.write_text(
+                json.dumps(requirement), encoding="utf-8"
+            )
+            result = run_cli(
+                "check-coverage", "--run-dir", str(run), "--json"
+            )
+            self.assertEqual(result.returncode, 1)
+            after = json.loads(result.stdout)
+            self.assertGreater(after["summary"]["stale"], 0)
 
 
 if __name__ == "__main__":
