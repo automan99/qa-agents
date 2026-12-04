@@ -4177,3 +4177,596 @@ def derive_obligations(
         )
     )
     return obligations
+
+
+# ---------------------------------------------------------------------------
+# 覆盖义务台账、调和与覆盖指标
+# ---------------------------------------------------------------------------
+
+GENERATOR_VERSION = "1.0.0"
+
+OBLIGATION_STATUSES = (
+    "uncovered",
+    "point_covered",
+    "covered",
+    "not_applicable_proposed",
+    "not_applicable",
+    "pending",
+    "waived",
+    "stale",
+)
+
+_RISK_WEIGHTS = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
+_GAP_REASONS = {
+    "uncovered": "义务尚未被测试点或用例覆盖",
+    "pending": "来源信息不足，义务待确认",
+    "not_applicable_proposed": "N/A 提议待评审确认或人工豁免",
+    "stale": "来源产物已变化，旧证据失效，需重新调和",
+}
+
+
+def _json_copy(value: Any) -> Any:
+    """JSON 兼容深拷贝，保持键顺序且不引入运行时引用。"""
+    return json.loads(json.dumps(value, ensure_ascii=False))
+
+
+def _ratio(numerator: int, denominator: int) -> float:
+    """零分母视为“没有需要覆盖的对象”，返回 1.0。"""
+    if denominator <= 0:
+        return 1.0
+    return round(numerator / denominator, 4)
+
+
+def _non_empty(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, (str, list, tuple, dict)):
+        return len(value) > 0
+    return True
+
+
+def _string_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return sorted({item for item in value if isinstance(item, str) and item})
+
+
+def verify_evidence(obligation: dict, evidence: dict) -> bool:
+    """按义务的 required_evidence 校验单个证据对象。
+
+    缺 expected_values 或字段缺失都视为不匹配；无可校验要求时返回 True。
+    """
+    if not isinstance(obligation, dict) or not isinstance(evidence, dict):
+        return False
+    required = obligation.get("required_evidence")
+    if not isinstance(required, list) or not required:
+        return True
+    expected_all = obligation.get("expected_values")
+    expected_all = expected_all if isinstance(expected_all, dict) else {}
+
+    for entry in required:
+        if not isinstance(entry, dict):
+            return False
+        field = entry.get("field")
+        match = entry.get("match")
+        if not isinstance(field, str) or not field:
+            return False
+        if not isinstance(match, str) or not match:
+            return False
+
+        if match in {"equals", "enum"}:
+            if field not in expected_all or field not in evidence:
+                return False
+            expected = expected_all[field]
+            actual = evidence[field]
+            if match == "equals":
+                if actual != expected:
+                    return False
+            else:
+                if not isinstance(expected, (list, tuple)):
+                    return False
+                if actual not in expected:
+                    return False
+        elif match in {"present", "non_empty"}:
+            if field not in evidence or not _non_empty(evidence[field]):
+                return False
+        elif match == "regex":
+            if field not in expected_all or field not in evidence:
+                return False
+            pattern = expected_all[field]
+            if not isinstance(pattern, str):
+                return False
+            try:
+                if re.fullmatch(pattern, str(evidence[field])) is None:
+                    return False
+            except re.error:
+                return False
+        else:
+            # 未知匹配规则失败关闭。
+            return False
+    return True
+
+
+def _row_inactive(row: dict) -> bool:
+    status = str(row.get("status") or "").strip().lower()
+    if status in {"deprecated", "obsolete", "cancelled", "inactive", "retired"}:
+        return True
+    change_status = str(row.get("change_status") or "").strip().upper()
+    return change_status == "OBSOLETE"
+
+
+def _evidence_index(rows: list[dict], id_field: str) -> dict[str, list[tuple[str, dict]]]:
+    """建立 obligation_id → [(行 ID, 证据对象)] 索引。"""
+    index: dict[str, list[tuple[str, dict]]] = {}
+    for row in _dicts(rows):
+        if _row_inactive(row):
+            continue
+        row_id = row.get(id_field)
+        row_id = row_id if isinstance(row_id, str) else ""
+        listed = [
+            item
+            for item in (row.get("coverage_obligation_ids") or [])
+            if isinstance(item, str) and item
+        ]
+        for evidence in _dicts(row.get("coverage_evidence")):
+            obligation_id = evidence.get("obligation_id")
+            if not isinstance(obligation_id, str) or not obligation_id:
+                if len(listed) == 1:
+                    obligation_id = listed[0]
+                else:
+                    continue
+            index.setdefault(obligation_id, []).append((row_id, evidence))
+    return index
+
+
+def _sources_changed(
+    ledger_hashes: Any, source_hashes: dict | None
+) -> bool:
+    if not isinstance(source_hashes, dict) or not source_hashes:
+        return False
+    ledger_hashes = ledger_hashes if isinstance(ledger_hashes, dict) else {}
+    for key, value in source_hashes.items():
+        if ledger_hashes.get(key) != value:
+            return True
+    return False
+
+
+_CONFIRMED_VALUES = {"confirmed", "approved", "accepted", "complete", "done"}
+
+
+def _disposition_confirmed(disposition: dict) -> bool:
+    for key in ("reviewer_confirmed", "confirmed", "approved"):
+        if disposition.get(key) is True:
+            return True
+    for key in ("review_status", "reviewer_status", "status"):
+        value = str(disposition.get(key) or "").strip().lower()
+        if value in _CONFIRMED_VALUES:
+            return True
+    for key in ("confirmed_by", "reviewed_by", "reviewer"):
+        if _non_empty(disposition.get(key)):
+            return True
+    return False
+
+
+def _status_counts(obligations: list[dict]) -> dict:
+    counts = {status: 0 for status in OBLIGATION_STATUSES}
+    counts["total"] = len(obligations)
+    for obligation in obligations:
+        status = obligation.get("status")
+        if status in counts:
+            counts[status] += 1
+    return counts
+
+
+def _breakdown(
+    obligations: list[dict],
+    key_of: Callable[[dict], str],
+    key_order: Iterable[str] | None = None,
+) -> dict:
+    buckets: dict[str, dict] = {}
+    for obligation in obligations:
+        key = key_of(obligation)
+        bucket = buckets.setdefault(key, _status_counts([]))
+        bucket["total"] += 1
+        status = obligation.get("status")
+        if status in bucket:
+            bucket[status] += 1
+    if key_order is not None:
+        ordered = [key for key in key_order if key in buckets]
+        ordered.extend(sorted(key for key in buckets if key not in ordered))
+    else:
+        ordered = sorted(buckets)
+    result: dict[str, dict] = {}
+    for key in ordered:
+        bucket = buckets[key]
+        applicable = (
+            bucket["total"] - bucket["not_applicable"] - bucket["waived"]
+        )
+        bucket["applicable"] = applicable
+        bucket["point_obligation_coverage"] = _ratio(
+            bucket["point_covered"] + bucket["covered"], applicable
+        )
+        bucket["obligation_evidence_coverage"] = _ratio(
+            bucket["covered"], applicable
+        )
+        result[key] = bucket
+    return result
+
+
+def _ledger_summary(obligations: list[dict]) -> dict:
+    counts = _status_counts(obligations)
+    summary = dict(counts)
+    summary["by_disposition"] = {
+        status: counts[status] for status in OBLIGATION_STATUSES
+    }
+    summary["by_family"] = _breakdown(
+        obligations, lambda obligation: str(obligation.get("family") or "")
+    )
+    summary["by_risk_tier"] = _breakdown(
+        obligations,
+        lambda obligation: str(obligation.get("risk_level") or ""),
+        key_order=RISK_TIER_KEYS,
+    )
+    return summary
+
+
+def _ledger_gaps(obligations: list[dict]) -> list[dict]:
+    gaps: list[dict] = []
+    for obligation in sorted(
+        obligations,
+        key=lambda item: str(item.get("obligation_id") or ""),
+    ):
+        status = obligation.get("status")
+        if status not in _GAP_REASONS:
+            continue
+        gaps.append({
+            "obligation_id": obligation.get("obligation_id"),
+            "family": obligation.get("family"),
+            "risk_level": obligation.get("risk_level"),
+            "status": status,
+            "reason": _GAP_REASONS[status],
+        })
+    return gaps
+
+
+def _normalize_obligation(raw: dict) -> dict:
+    obligation = _json_copy(raw)
+    defaults = {
+        "origin": "catalog",
+        "family": "unknown",
+        "dimension_id": "",
+        "coverage_item": "unknown",
+        "technique": "",
+    }
+    for key, default in defaults.items():
+        if not isinstance(obligation.get(key), str):
+            obligation[key] = default
+    if not isinstance(obligation.get("target"), dict):
+        obligation["target"] = {}
+    if obligation.get("risk_level") not in RISK_TIER_KEYS:
+        obligation["risk_level"] = "MEDIUM"
+    if not isinstance(obligation.get("required_evidence"), list):
+        obligation["required_evidence"] = []
+    if not isinstance(obligation.get("source_refs"), list):
+        obligation["source_refs"] = []
+    covered_by = obligation.get("covered_by")
+    covered_by = covered_by if isinstance(covered_by, dict) else {}
+    obligation["covered_by"] = {
+        "test_point_ids": _string_list(covered_by.get("test_point_ids")),
+        "test_case_ids": _string_list(covered_by.get("test_case_ids")),
+    }
+    if "disposition" not in obligation:
+        obligation["disposition"] = None
+    if obligation.get("status") not in OBLIGATION_STATUSES:
+        obligation["status"] = "uncovered"
+    return obligation
+
+
+def _source_artifact_hashes(artifacts: Any) -> dict[str, str]:
+    hashes: dict[str, str] = {}
+    if not isinstance(artifacts, dict):
+        return hashes
+    for key in sorted(key for key in artifacts if isinstance(key, str)):
+        value = artifacts[key]
+        content_hash = value.get("content_hash") if isinstance(value, dict) else None
+        if isinstance(content_hash, str) and content_hash:
+            hashes[key] = content_hash
+            continue
+        try:
+            payload = json.dumps(
+                value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            )
+        except (TypeError, ValueError):
+            continue
+        hashes[key] = "sha256:" + hashlib.sha256(
+            payload.encode("utf-8")
+        ).hexdigest()
+    return hashes
+
+
+def build_ledger(
+    obligations: list[dict],
+    artifacts: dict,
+    *,
+    catalog_version: str,
+    generated_at: str = "1970-01-01T00:00:00Z",
+) -> dict:
+    """从来源 IR 生成的义务构建覆盖义务台账。
+
+    台账只从来源产物与目录生成，不允许由测试点/用例反推。
+    """
+    normalized = [
+        _normalize_obligation(obligation)
+        for obligation in _dicts(obligations)
+    ]
+    normalized.sort(
+        key=lambda obligation: (
+            obligation.get("family") or "",
+            typed_target_key(obligation.get("target") or {}),
+            obligation.get("dimension_id") or "",
+            obligation.get("coverage_item") or "",
+        )
+    )
+    return {
+        "catalog_version": str(catalog_version),
+        "generator_version": GENERATOR_VERSION,
+        "generated_at": str(generated_at),
+        "obligations": normalized,
+        "summary": _ledger_summary(normalized),
+        "gaps": _ledger_gaps(normalized),
+        "exclusions": [],
+        "source_artifact_hashes": _source_artifact_hashes(artifacts),
+    }
+
+
+def _proposal_index(rows: Any, id_field: str = "obligation_id") -> dict[str, dict]:
+    index: dict[str, dict] = {}
+    for row in _dicts(rows):
+        key = row.get(id_field)
+        if isinstance(key, str) and key and key not in index:
+            index[key] = row
+    return index
+
+
+def reconcile(
+    ledger: dict,
+    points: list[dict],
+    cases: list[dict],
+    dispositions: list[dict],
+    waivers: list[dict],
+    *,
+    source_hashes: dict | None = None,
+) -> dict:
+    """按测试点/用例证据、处置提议与已验证 waiver 重新计算义务状态。
+
+    `waivers` 必须是调用方已通过 waiver.verify_waiver 的条目；本函数不做
+    密码学验证，也不处理有效期与签核。来源 hash 变化只把已有的
+    `covered`/`point_covered` 义务标记为 `stale`。
+    """
+    result = _json_copy(ledger) if isinstance(ledger, dict) else {}
+    obligations = [
+        _normalize_obligation(obligation)
+        for obligation in _dicts(result.get("obligations"))
+    ]
+    point_index = _evidence_index(_dicts(points), "id")
+    case_index = _evidence_index(_dicts(cases), "case_id")
+    disposition_index = _proposal_index(_dicts(dispositions))
+    waiver_index = _proposal_index(_dicts(waivers))
+    sources_changed = _sources_changed(
+        result.get("source_artifact_hashes"), source_hashes
+    )
+
+    for obligation in obligations:
+        obligation_id = obligation.get("obligation_id")
+        prior_status = obligation.get("status")
+        passing_points = sorted({
+            row_id
+            for row_id, evidence in point_index.get(obligation_id, [])
+            if row_id and verify_evidence(obligation, evidence)
+        })
+        passing_cases = sorted({
+            row_id
+            for row_id, evidence in case_index.get(obligation_id, [])
+            if row_id and verify_evidence(obligation, evidence)
+        })
+        disposition = disposition_index.get(obligation_id)
+        waiver = waiver_index.get(obligation_id)
+        risk_level = obligation.get("risk_level")
+
+        if sources_changed and prior_status in {"covered", "point_covered"}:
+            status = "stale"
+        elif passing_cases:
+            status = "covered"
+        elif passing_points:
+            status = "point_covered"
+        elif risk_level in {"HIGH", "CRITICAL"} and waiver is not None:
+            status = "waived"
+        elif (
+            isinstance(disposition, dict)
+            and disposition.get("requested_disposition") == "not_applicable"
+        ):
+            if risk_level in {"LOW", "MEDIUM"} and _disposition_confirmed(
+                disposition
+            ):
+                status = "not_applicable"
+            else:
+                status = "not_applicable_proposed"
+        elif (
+            isinstance(disposition, dict)
+            and disposition.get("requested_disposition") == "pending"
+        ) or prior_status == "pending":
+            status = "pending"
+        else:
+            status = "uncovered"
+
+        obligation["status"] = status
+        if status == "covered":
+            covered_by = {
+                "test_point_ids": passing_points,
+                "test_case_ids": passing_cases,
+            }
+        elif status == "point_covered":
+            covered_by = {
+                "test_point_ids": passing_points,
+                "test_case_ids": [],
+            }
+        else:
+            covered_by = {"test_point_ids": [], "test_case_ids": []}
+        obligation["covered_by"] = covered_by
+
+        if status == "pending":
+            rationale = (
+                disposition.get("rationale")
+                if isinstance(disposition, dict)
+                else None
+            )
+            question = (
+                disposition.get("question")
+                if isinstance(disposition, dict)
+                else None
+            ) or obligation.get("question") or "来源信息不足，义务待确认。"
+            obligation["question"] = question
+            obligation["disposition"] = {
+                "requested": "pending",
+                "rationale": rationale or "",
+                "question": question,
+            }
+        elif status in {"not_applicable", "not_applicable_proposed"}:
+            obligation["disposition"] = {
+                "requested": "not_applicable",
+                "rationale": str(disposition.get("rationale") or ""),
+                "confirmed": status == "not_applicable",
+            }
+        elif status == "waived":
+            obligation["disposition"] = {
+                "requested": "waiver",
+                "waiver_id": waiver.get("waiver_id"),
+                "expires_at": waiver.get("expires_at"),
+            }
+        else:
+            obligation["disposition"] = None
+
+    obligations.sort(
+        key=lambda obligation: (
+            obligation.get("family") or "",
+            typed_target_key(obligation.get("target") or {}),
+            obligation.get("dimension_id") or "",
+            obligation.get("coverage_item") or "",
+        )
+    )
+    result["obligations"] = obligations
+    result["summary"] = _ledger_summary(obligations)
+    result["gaps"] = _ledger_gaps(obligations)
+    if not isinstance(result.get("exclusions"), list):
+        result["exclusions"] = []
+    if not isinstance(result.get("source_artifact_hashes"), dict):
+        result["source_artifact_hashes"] = {}
+    return result
+
+
+def coverage_metrics(ledger: dict) -> dict:
+    """按 spec §6.5 计算 L2/L4 指标与风险加权覆盖。"""
+    obligations = _dicts((ledger or {}).get("obligations"))
+    counts = _status_counts(obligations)
+    total = counts["total"]
+    applicable = total - counts["not_applicable"] - counts["waived"]
+    dispositioned = (
+        counts["point_covered"]
+        + counts["covered"]
+        + counts["not_applicable"]
+        + counts["pending"]
+        + counts["waived"]
+    )
+
+    tuple_obligations = [
+        obligation
+        for obligation in obligations
+        if str(obligation.get("coverage_item") or "").startswith("tuple:")
+    ]
+    tuple_covered = sum(
+        1 for obligation in tuple_obligations
+        if obligation.get("status") == "covered"
+    )
+
+    weight_total = 0
+    weight_covered = 0
+    for obligation in obligations:
+        weight = _RISK_WEIGHTS.get(
+            str(obligation.get("risk_level") or "").upper(), 0
+        )
+        weight_total += weight
+        if obligation.get("status") == "covered":
+            weight_covered += weight
+
+    return {
+        "obligation_total": total,
+        "obligation_disposition_completeness": _ratio(dispositioned, total),
+        "point_obligation_coverage": _ratio(
+            counts["point_covered"] + counts["covered"], applicable
+        ),
+        "obligation_evidence_coverage": _ratio(counts["covered"], applicable),
+        "tuple_coverage": _ratio(tuple_covered, len(tuple_obligations)),
+        "risk_coverage_weighted": _ratio(weight_covered, weight_total),
+        "by_family": _breakdown(
+            obligations, lambda obligation: str(obligation.get("family") or "")
+        ),
+        "by_risk_tier": _breakdown(
+            obligations,
+            lambda obligation: str(obligation.get("risk_level") or ""),
+            key_order=RISK_TIER_KEYS,
+        ),
+        "stale": counts["stale"],
+    }
+
+
+def _artifact_rows(artifacts: dict, artifact_type: str, field: str) -> list[dict]:
+    artifact = artifacts.get(artifact_type)
+    if not isinstance(artifact, dict):
+        return []
+    return _dicts(artifact.get(field))
+
+
+def load_coverage_context(artifacts: dict) -> dict:
+    """加载 run artifacts 中的台账及其关联输入，并返回调和后的上下文。"""
+    artifacts = artifacts if isinstance(artifacts, dict) else {}
+    ledger = artifacts.get("coverage_obligation_ir")
+    if isinstance(ledger, dict):
+        ledger = _json_copy(ledger)
+    else:
+        ledger = build_ledger([], {}, catalog_version="unknown")
+
+    points = _artifact_rows(artifacts, "test_point_ir", "test_points")
+    cases = _artifact_rows(artifacts, "test_case_ir", "test_cases")
+    dispositions = _artifact_rows(
+        artifacts, "coverage_disposition_ir", "dispositions"
+    )
+    waiver_artifact = artifacts.get("coverage_waiver")
+    if isinstance(waiver_artifact, dict):
+        if isinstance(waiver_artifact.get("waivers"), list):
+            waivers = _dicts(waiver_artifact.get("waivers"))
+        elif waiver_artifact.get("obligation_id"):
+            waivers = [waiver_artifact]
+        else:
+            waivers = []
+    else:
+        waivers = []
+
+    reconciled = reconcile(ledger, points, cases, dispositions, waivers)
+    obligations = reconciled.get("obligations") or []
+    by_id = {
+        obligation.get("obligation_id"): obligation
+        for obligation in obligations
+        if isinstance(obligation.get("obligation_id"), str)
+    }
+    return {
+        "ledger": reconciled,
+        "obligations": obligations,
+        "by_id": by_id,
+        "test_points": points,
+        "test_cases": cases,
+        "dispositions": dispositions,
+        "waivers": waivers,
+        "summary": reconciled.get("summary") or {},
+        "gaps": reconciled.get("gaps") or [],
+        "metrics": coverage_metrics(reconciled),
+    }

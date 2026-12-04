@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "coverage-obligation-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": [
+        "catalog_version",
+        "generator_version",
+        "generated_at",
+        "obligations",
+        "summary",
+        "gaps",
+        "exclusions",
+        "source_artifact_hashes"
+      ],
+      "properties": {
+        "artifact_type": { "const": "coverage_obligation_ir" },
+        "catalog_version": { "type": "string", "minLength": 1 },
+        "generator_version": { "type": "string", "minLength": 1 },
+        "generated_at": { "type": "string", "minLength": 1 },
+        "obligations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/obligation" }
+        },
+        "summary": { "$ref": "#/$defs/summary" },
+        "gaps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/gap" }
+        },
+        "exclusions": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "source_artifact_hashes": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "status": {
+      "enum": [
+        "uncovered",
+        "point_covered",
+        "covered",
+        "not_applicable_proposed",
+        "not_applicable",
+        "pending",
+        "waived",
+        "stale"
+      ]
+    },
+    "obligation": {
+      "type": "object",
+      "required": [
+        "obligation_id",
+        "origin",
+        "family",
+        "dimension_id",
+        "coverage_item",
+        "technique",
+        "target",
+        "risk_level",
+        "required_evidence",
+        "source_refs",
+        "status",
+        "covered_by",
+        "disposition"
+      ],
+      "properties": {
+        "obligation_id": { "type": "string", "minLength": 1 },
+        "origin": { "type": "string", "minLength": 1 },
+        "family": { "type": "string", "minLength": 1 },
+        "dimension_id": { "type": "string" },
+        "coverage_item": { "type": "string", "minLength": 1 },
+        "technique": { "type": "string" },
+        "target": { "type": "object", "minProperties": 1 },
+        "risk_level": { "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "required_evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["field", "match"],
+            "properties": {
+              "field": { "type": "string", "minLength": 1 },
+              "match": {
+                "enum": ["equals", "enum", "present", "non_empty", "regex"]
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "expected_values": { "type": "object" },
+        "source_refs": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "status": { "$ref": "#/$defs/status" },
+        "covered_by": {
+          "type": "object",
+          "required": ["test_point_ids", "test_case_ids"],
+          "properties": {
+            "test_point_ids": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "test_case_ids": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "additionalProperties": true
+        },
+        "disposition": {
+          "anyOf": [
+            { "type": "object", "additionalProperties": true },
+            { "type": "null" }
+          ]
+        },
+        "question": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "required": ["required_evidence"],
+            "properties": {
+              "required_evidence": {
+                "contains": {
+                  "type": "object",
+                  "required": ["match"],
+                  "properties": { "match": { "enum": ["equals", "enum"] } }
+                }
+              }
+            }
+          },
+          "then": { "required": ["expected_values"] }
+        }
+      ]
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "uncovered": { "type": "integer", "minimum": 0 },
+        "point_covered": { "type": "integer", "minimum": 0 },
+        "covered": { "type": "integer", "minimum": 0 },
+        "not_applicable_proposed": { "type": "integer", "minimum": 0 },
+        "not_applicable": { "type": "integer", "minimum": 0 },
+        "pending": { "type": "integer", "minimum": 0 },
+        "waived": { "type": "integer", "minimum": 0 },
+        "stale": { "type": "integer", "minimum": 0 },
+        "by_disposition": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "by_family": {
+          "type": "object",
+          "additionalProperties": { "type": "object" }
+        },
+        "by_risk_tier": {
+          "type": "object",
+          "additionalProperties": { "type": "object" }
+        }
+      },
+      "additionalProperties": true
+    },
+    "gap": {
+      "type": "object",
+      "required": ["obligation_id", "status"],
+      "properties": {
+        "obligation_id": { "type": "string", "minLength": 1 },
+        "family": { "type": "string" },
+        "risk_level": { "type": "string" },
+        "status": { "$ref": "#/$defs/status" },
+        "reason": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  }
+}
