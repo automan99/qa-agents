@@ -103,13 +103,25 @@ requirePass(
   'A4',
 )
 
+phase('A4.5 覆盖义务生成')
+const a45 = await ask(
+  'A4.5',
+  `${common}\n调用 atd_update_phase --phase A4.5 --status running --agent ` +
+    `tool-plane，然后调用 atd_derive_obligations --run-dir ${runDir}，` +
+    `最后调用 atd_update_phase --phase A4.5 --status passed --agent ` +
+    `tool-plane。返回 {"status":"pass","total":<台账义务数>}。`,
+)
+requirePass(parseJson(a45), 'A4.5')
+
 phase('A5 测试点设计')
 const a5 = requirePass(
   parseJson(
     await ask(
       'A5',
-      `${rolePrompt('a5')}\n写出 test-point-ir.json，然后调用 atd_validate 和 ` +
-        `atd_check_gate G3。返回 {"gate":"G3","status":"pass|fail","blockers":[]}。`,
+      `${rolePrompt('a5')}\n写出 test-point-ir.json 与 ` +
+        `coverage-disposition-ir.json，然后依次调用 atd_validate、` +
+        `atd_check_coverage、atd_check_gate G3。返回 ` +
+        `{"gate":"G3","status":"pass|fail","blockers":[]}。`,
     ),
   ),
   'A5',
@@ -164,14 +176,23 @@ requirePass(parseJson(await riskPromise), 'A7')
 
 phase('A6 合并')
 const mergePrompt = `${common}\n调用 atd_update_phase A6 passed、` +
-  `atd_update_phase A7 passed、atd_merge_cases、atd_validate 和 ` +
+  `atd_update_phase A7 passed、atd_update_phase --phase A7.5 --status ` +
+  `running --agent tool-plane、atd_merge_risk_obligations、` +
+  `atd_update_phase --phase A7.5 --status passed --agent tool-plane、` +
+  `atd_merge_cases、atd_validate、atd_check_coverage 和 ` +
   `atd_build_traceability。返回 {"status":"pass"}。`
 requirePass(parseJson(await ask('merge', mergePrompt)), 'merge')
 
 phase('A8 独立评审')
-const reviewPrompt = `${rolePrompt('a8')}\n调用 atd_check_gate --gate G4。` +
-  `返回 {"gate":"G4","status":"pass|fail","blockers":[],` +
-  `"findings":[{"module":"...","message":"..."}]}。`
+const reviewPrompt = `${rolePrompt('a8')}\n调用 atd_check_coverage，再调用 ` +
+  `atd_check_gate --gate G4。返回 {"gate":"G4","status":"pass|fail",` +
+  `"blockers":[],"findings":[{"module":"...","message":"..."}]}。`
+const sanitizePrompt = `${common}\n调用 atd_sanitize_review_input --run-dir ` +
+  `${runDir}，然后让评审员第一遍只读取 ${runDir}/review-input/ 并写出 ` +
+  `${runDir}/artifacts/review-obligations.json，最后调用 ` +
+  `atd_review_obligations --run-dir ${runDir} --input ` +
+  `${runDir}/artifacts/review-obligations.json。返回 {"status":"pass"}。`
+requirePass(parseJson(await ask('A8-sanitize', sanitizePrompt)), 'A8-sanitize')
 let review = parseJson(await ask('A8', reviewPrompt))
 if (!review || review.status !== 'pass') {
   const findings = Array.isArray(review?.findings) ? review.findings : []

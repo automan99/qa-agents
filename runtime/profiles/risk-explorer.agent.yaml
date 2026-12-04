@@ -24,6 +24,7 @@ agent:
       - business_rule_ir
       - test_model_ir
       - test_point_ir
+      - coverage_obligation_ir
       - applicable_rules
     exclude:
       - full_conversation

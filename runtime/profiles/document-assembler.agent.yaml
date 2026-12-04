@@ -27,7 +27,10 @@ agent:
       - test_case_ir
       - risk_ir
       - review_report
-      - coverage_data
+      - review_obligations
+      - coverage_obligation_ir
+      - coverage_disposition_ir
+      - coverage_waiver
     exclude:
       - full_conversation
       - designer_rationale

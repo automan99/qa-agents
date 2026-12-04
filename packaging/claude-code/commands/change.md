@@ -107,6 +107,20 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3 --status passed --agent tool-plane
 ```
 
+## C3.5 —— 覆盖义务重验证
+
+变更运行默认 `coverage_profile: obligation-v1`。用基线中的覆盖义务台账重建本次运行的
+台账，并重新调和受影响义务的证据状态（来源变化会标记 `stale`）。
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3.5 --status running --agent tool-plane
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" revalidate-coverage \
+  --run-dir "<run_dir>" --baseline-dir "<baseline_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3.5 --status passed --agent tool-plane
+```
+
+如果基线没有覆盖义务台账，C3.5 失败关闭，停止并报告，不得静默跳过覆盖检查。
+
 ## C4 —— 受影响资产规划
 
 先标记阶段开始：
@@ -153,6 +167,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_d
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" merge-incremental \
   --baseline-dir "<baseline_dir>" \
   --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" revalidate-coverage \
+  --run-dir "<run_dir>" --baseline-dir "<baseline_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5 --status passed --agent incremental-designer

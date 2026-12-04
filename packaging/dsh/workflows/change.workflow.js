@@ -98,6 +98,18 @@ requirePass(
   'C3',
 )
 
+phase('C3.5 覆盖义务重验证')
+requirePass(
+  parseJson(
+    await ask(
+      'C3.5',
+      `${common}\n调用 atd_revalidate_coverage --run-dir ${runDir} ` +
+        `--baseline-dir ${baseline}。返回 {"status":"pass"}。`,
+    ),
+  ),
+  'C3.5',
+)
+
 phase('C4 变更规划')
 const plan = requirePass(
   parseJson(
@@ -142,7 +154,8 @@ for (const batch of chunk(modules, cap)) {
 }
 
 const mergePrompt = `${common}\n调用 atd_merge_incremental --baseline-dir ` +
-  `${baseline} --run-dir ${runDir}；然后 atd_validate、atd_build_traceability、` +
+  `${baseline} --run-dir ${runDir}；然后 atd_revalidate_coverage --run-dir ` +
+  `${runDir} --baseline-dir ${baseline}、atd_validate、atd_build_traceability、` +
   `atd_change_set_from_run --baseline-dir ${baseline} --run-dir ${runDir} ` +
   `--impact ${runDir}/artifacts/impact-ir.json --out ` +
   `${runDir}/artifacts/change-set.json；最后再执行 atd_validate。返回 {"status":"pass"}。`

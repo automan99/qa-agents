@@ -191,6 +191,24 @@ v2 把“测试设计完整性”从“每条需求至少被一个测试点碰�
   CRITICAL 需要双人审批且默认 14 天有效。`ledger_digest` 变化、义务 stale 或过期
   会使豁免自动失效。代理运行环境不得持有 `ATD_LEDGER_KEY`。
 
+### 已知限制（v1）
+
+- **豁免批准人身份**：v1 只以 OS 用户 + HMAC key ID 标识批准人，不接 QA/发布/
+  安全/合规角色注册表。因此不声明 AC27 的角色强制力；`approve-waiver` 会在审计事件
+  中写入 `identity_enforcement: os_user_and_key_only` 与
+  `role_registry_enforced: false`，让限制可见。职责分离、双人审批和有效期仍由字段
+  校验强制执行。
+- **评审员路径防护**：工具平面提供的是“净化副本 + `review-input-manifest.json` +
+  审计”三件套，G4 会拒绝泄漏设计侧产物的清单。v1 不能从操作系统层面阻止评审代理
+  读取任意路径；宿主必须用沙箱/权限约束代理进程，运行目录防护只是纵深防御之一。
+- **`point_covered` 不发布**：G4 与 G5 对所有风险层都拒绝 `point_covered`；点级覆盖
+  只满足 G3。
+- **豁免生命周期**：`waiver_digest` 绑定 `(obligation_id, risk_level)`，不绑定易变的
+  `status`，避免应用豁免后自我失效；来源变化使义务 `stale` 时，已应用豁免同样失效。
+  HIGH/CRITICAL 豁免必须已有 N/A/pending 处置提议，不能用豁免替代处置。
+- **废弃来源**：`derive-obligations` 与迁移都会把 `deprecated` 来源写入台账
+  `exclusions[]`，不会通过删除来源对象降低分母。
+
 ### legacy profile
 
 旧运行如果 `run.json` 没有 `coverage_profile`，或显式标记 `coverage_profile: legacy`，

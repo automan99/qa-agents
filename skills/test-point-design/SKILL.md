@@ -94,3 +94,12 @@ Tier 只能升不能降；Risk IR 或评审员新增义务触发重生成时，�
 - `coverage_evidence[]`（按 `obligation_id` 键控）；
 - `dimension`；
 - 模块、类别、风险级别、设计方法、需求/规则 ID、`source_refs`。
+
+同时把无法设计的义务写成
+`<run_dir>/artifacts/coverage-disposition-ir.json` 的 N/A/pending 提议：
+
+- `obligation_id`、`requested_disposition`（`not_applicable`/`pending`）、
+  `rationale`、`source_refs`；
+- `pending` 还要写清 `question` 与 `owner`。
+
+工具平面会在 `check-coverage` 中调和这些提议；代理不得直接写台账或自报覆盖。

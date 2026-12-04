@@ -140,6 +140,18 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4 --status passed --agent test-modeler
 ```
 
+## A4.5 —— 覆盖义务生成（工具节点）
+
+新运行默认 `coverage_profile: obligation-v1`。台账由工具平面从来源 IR 与
+`coverage/catalog.yaml` 确定性生成，代理只读，不得反推或编辑。缺少台账时 G3/G4/G5
+会失败关闭。
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4.5 --status running --agent tool-plane
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" derive-obligations --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4.5 --status passed --agent tool-plane
+```
+
 ## A5 —— 测试点设计（G3）
 
 先标记阶段开始：
@@ -148,17 +160,20 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A5 --status running --agent test-point-designer
 ```
 
-用需求 IR、业务规则 IR、策略 IR、测试模型 IR、经验上下文以及以下内容启动
+用需求 IR、业务规则 IR、策略 IR、测试模型 IR、经验上下文、工具生成的
+`<run_dir>/artifacts/coverage-obligation-ir.json`（只读）以及以下内容启动
 `test-point-designer`：
 
 - `skills/test-point-design/SKILL.md`
 - `skills/coverage-analysis/SKILL.md`
 - 规则 `QA-COV-001`、`QA-TRACE-001`
 
-它写出 `test-point-ir.json`。
+它写出 `test-point-ir.json` 和 N/A/pending 处置提议
+`coverage-disposition-ir.json`。
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-coverage --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G3 --run-dir "<run_dir>"
 ```
 
@@ -209,10 +224,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_d
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A6 --status passed --agent module-case-designer
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7 --status passed --agent risk-explorer
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7.5 --status running --agent tool-plane
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" merge-risk-obligations --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7.5 --status passed --agent tool-plane
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" merge-cases --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<run_dir>"
 ```
+
+`merge-risk-obligations` 会把 Risk IR 抬升的风险层合并回台账，并补充新的高风险义务；
+如产生新义务，回到 A5.5 调和点/用例（最多一轮重生成）。
 
 如果合并报告重复或缺失的用例 ID，只重新运行受影响的模块设计器，并传入精确错误列表。
 
@@ -237,6 +258,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" review-obligations \
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-coverage --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G4 --run-dir "<run_dir>"
 ```
 

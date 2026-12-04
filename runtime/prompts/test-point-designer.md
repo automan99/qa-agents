@@ -27,6 +27,10 @@
 `requirement_ids`、`coverage_obligation_ids`、`coverage_evidence`、`source_refs`
 和 `status`。
 
+无法设计为测试点的义务写成 `<run_dir>/artifacts/coverage-disposition-ir.json`
+中的 N/A/pending 提议（含 `obligation_id`、`requested_disposition`、`rationale`、
+`source_refs`），由工具平面调和与门禁裁决。
+
 ## 规则
 
 - 以台账为输入逐条推导：每条 `uncovered` 或 `pending` 义务都要有对应测试点或明确的
