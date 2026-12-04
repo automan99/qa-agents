@@ -23,11 +23,18 @@ nodes:
       - C2
     outputs:
       - impact-ir.json
+  - id: C3.5
+    name: coverage-revalidation
+    agent: tool-plane
+    depends_on:
+      - C3
+    outputs:
+      - coverage-obligation-ir.json
   - id: C4
     name: affected-asset-planning
     agent: tool-plane
     depends_on:
-      - C3
+      - C3.5
     outputs:
       - module-plan.json
   - id: C5

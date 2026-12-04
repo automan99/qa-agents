@@ -35,11 +35,18 @@ nodes:
       - A3
     outputs:
       - test-model-ir.json
+  - id: A4.5
+    name: coverage-obligation-generation
+    agent: tool-plane
+    depends_on:
+      - A4
+    outputs:
+      - coverage-obligation-ir.json
   - id: A5
     name: test-point-design
     agent: test-point-designer
     depends_on:
-      - A4
+      - A4.5
       - A2
     outputs:
       - test-point-ir.json
@@ -61,12 +68,20 @@ nodes:
     parallel_group: modules
     outputs:
       - risk-ir.json
+  - id: A5.5
+    name: coverage-reconciliation
+    agent: tool-plane
+    depends_on:
+      - A5
+      - A7
+    outputs:
+      - coverage-obligation-ir.json
   - id: A8
     name: independent-review
     agent: independent-reviewer
     depends_on:
       - A6
-      - A7
+      - A5.5
     outputs:
       - review-report.json
     gate_after: G4
@@ -93,5 +108,7 @@ repair_loop:
   after: A8
   max_rounds: 2
   targets:
+    - A5.5
+    - A5
     - A6
   gate: G4

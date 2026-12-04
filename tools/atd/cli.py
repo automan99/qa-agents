@@ -6,6 +6,8 @@ import json
 import sys
 from pathlib import Path
 
+import yaml
+
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -19,6 +21,12 @@ from tools.atd.common import (
     utc_now,
     write_json_atomic,
     write_text_atomic,
+)
+from tools.atd.coverage import (
+    build_ledger,
+    derive_obligations,
+    load_catalog as load_coverage_catalog,
+    load_coverage_context,
 )
 from tools.atd.doc_diff import build_document_diff_ir
 from tools.atd.documents import build_document_ir, build_interface_ir, extract_text
@@ -69,6 +77,163 @@ SCHEMAS_DIR = ROOT / "schemas"
 
 def _load_artifacts(run_dir: Path) -> dict[str, dict]:
     return load_run_artifacts(run_dir)
+
+
+def _coverage_source_artifacts(artifacts: dict[str, dict]) -> dict[str, dict]:
+    """覆盖义务只从来源 IR 生成，不复用旧的覆盖台账/处置/豁免产物。"""
+    return {
+        key: value
+        for key, value in artifacts.items()
+        if not key.startswith("coverage_")
+    }
+
+
+def _build_coverage_artifact(
+    run: dict,
+    ledger: dict,
+    existing: object,
+    generated_at: str,
+) -> dict:
+    envelope = existing if isinstance(existing, dict) else {}
+    run_id = str(run.get("run_id") or "RUN")
+    artifact = dict(ledger)
+    artifact.update(
+        {
+            "artifact_id": envelope.get("artifact_id") or f"COB-IR-{run_id}",
+            "artifact_type": "coverage_obligation_ir",
+            "schema_version": "1.0",
+            "project_id": str(run.get("project_id") or "UNKNOWN"),
+            "task_id": str(run.get("task_id") or run_id),
+            "source_refs": envelope.get("source_refs")
+            or [
+                {
+                    "document": "coverage-catalog",
+                    "version": str(ledger.get("catalog_version") or "unknown"),
+                }
+            ],
+            "created_by": envelope.get("created_by") or "atd-tool-plane",
+            "created_at": envelope.get("created_at") or generated_at,
+            "version": envelope.get("version") or 1,
+            "status": envelope.get("status") or "draft",
+            "quality_status": envelope.get("quality_status") or "pending",
+            "lineage": envelope.get("lineage") or [],
+            "supersedes": envelope.get("supersedes"),
+        }
+    )
+    seal_artifact(artifact)
+    return artifact
+
+
+def _cmd_derive_obligations(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    source_artifacts = _coverage_source_artifacts(artifacts)
+    catalog_path = (
+        Path(args.catalog)
+        if args.catalog
+        else ROOT / "coverage" / "catalog.yaml"
+    )
+    try:
+        catalog = load_coverage_catalog(catalog_path)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        print(f"derive-obligations：{exc}", file=sys.stderr)
+        return 1
+
+    obligations = derive_obligations(source_artifacts, catalog)
+    generated_at = _run_created_at(run_dir)
+    ledger = build_ledger(
+        obligations,
+        source_artifacts,
+        catalog_version=str(catalog.get("catalog_version") or "unknown"),
+        generated_at=generated_at,
+    )
+    existing = artifacts.get("coverage_obligation_ir")
+    artifact = _build_coverage_artifact(
+        _load_run_json(run_dir), ledger, existing, generated_at
+    )
+    output = (
+        Path(args.out)
+        if args.out
+        else run_dir / "artifacts" / "coverage-obligation-ir.json"
+    )
+    write_json_atomic(output, artifact)
+    print(json.dumps(artifact["summary"], ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_check_coverage(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    existing = artifacts.get("coverage_obligation_ir")
+    if not isinstance(existing, dict):
+        print(
+            "check-coverage：未找到覆盖义务台账；请先运行 derive-obligations",
+            file=sys.stderr,
+        )
+        return 1
+
+    # 请求方必须显式传入经 waiver.verify_waiver 校验的豁免；
+    # Task 10/12 接入之前这里保持空列表，原始 waiver 产物不会生效。
+    context = load_coverage_context(artifacts, verified_waivers=[])
+    artifact = _build_coverage_artifact(
+        _load_run_json(run_dir),
+        context["ledger"],
+        existing,
+        _run_created_at(run_dir),
+    )
+    write_json_atomic(
+        run_dir / "artifacts" / "coverage-obligation-ir.json", artifact
+    )
+
+    summary = artifact["summary"]
+    metrics = context["metrics"]
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "summary": summary,
+                    "metrics": metrics,
+                    "gaps": context["gaps"],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(
+            "覆盖义务："
+            f"总数 {summary['total']}，"
+            f"已覆盖 {summary['covered']}，"
+            f"点级覆盖 {summary['point_covered']}，"
+            f"待确认 {summary['pending']}，"
+            f"N/A {summary['not_applicable']}，"
+            f"豁免 {summary['waived']}，"
+            f"未覆盖 {summary['uncovered']}，"
+            f"失效 {summary['stale']}"
+        )
+        print(
+            "覆盖指标："
+            f"L2 点级 {metrics['point_obligation_coverage']:.1%}，"
+            f"用例证据 {metrics['obligation_evidence_coverage']:.1%}，"
+            "处置完整度 "
+            f"{metrics['obligation_disposition_completeness']:.1%}，"
+            f"L3 风险加权 {metrics['risk_coverage_weighted']:.1%}，"
+            f"L4 组合 {metrics['tuple_coverage']:.1%}"
+        )
+        print(f"覆盖缺口：{len(context['gaps'])} 条")
+
+    blocking = summary.get("uncovered", 0) + summary.get("stale", 0)
+    return 1 if blocking else 0
+
+
+def _load_run_json(run_dir: Path) -> dict:
+    run_path = run_dir / "run.json"
+    return load_json(run_path) if run_path.exists() else {}
+
+
+def _run_created_at(run_dir: Path) -> str:
+    created_at = _load_run_json(run_dir).get("created_at")
+    return created_at if isinstance(created_at, str) and created_at else utc_now()
 
 
 def _cmd_init_run(args: argparse.Namespace) -> int:
@@ -1030,6 +1195,21 @@ def build_parser() -> argparse.ArgumentParser:
     render_parser = subparsers.add_parser("render-doc", help="渲染设计文档")
     render_parser.add_argument("--run-dir", required=True)
     render_parser.set_defaults(func=_cmd_render_doc)
+
+    derive_obligations_parser = subparsers.add_parser(
+        "derive-obligations", help="从来源 IR 生成覆盖义务台账"
+    )
+    derive_obligations_parser.add_argument("--run-dir", required=True)
+    derive_obligations_parser.add_argument("--catalog")
+    derive_obligations_parser.add_argument("--out")
+    derive_obligations_parser.set_defaults(func=_cmd_derive_obligations)
+
+    check_coverage_parser = subparsers.add_parser(
+        "check-coverage", help="调和覆盖义务并计算覆盖指标"
+    )
+    check_coverage_parser.add_argument("--run-dir", required=True)
+    check_coverage_parser.add_argument("--json", action="store_true")
+    check_coverage_parser.set_defaults(func=_cmd_check_coverage)
 
     plan_parser = subparsers.add_parser("plan", help="计算下一批 DAG 任务")
     plan_parser.add_argument("--run-dir", required=True)
