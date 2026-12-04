@@ -57,6 +57,10 @@
               "evidence_ref": { "type": "string", "minLength": 1 },
               "schedule": { "type": "string", "minLength": 1 }
             },
+            "anyOf": [
+              { "required": ["evidence_ref"] },
+              { "required": ["schedule"] }
+            ],
             "additionalProperties": true
           }
         },

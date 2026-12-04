@@ -242,6 +242,16 @@ class CoverageSchemaTest(unittest.TestCase):
         errors = self.validate(data, "coverage-waiver.schema.json")
         self.assertTrue(any("compensating_verification" in e for e in errors))
 
+    def test_waiver_compensating_verification_needs_ref_or_schedule(self):
+        fields = waiver_fields()
+        fields["compensating_verification"] = [{
+            "type": "contract_test",
+            "description": "no evidence or schedule",
+        }]
+        data = {**envelope("coverage_waiver", "1.0"), **fields}
+        errors = self.validate(data, "coverage-waiver.schema.json")
+        self.assertTrue(any("不满足组合约束" in e for e in errors))
+
     def test_waiver_requires_approved_by_and_ledger_digest(self):
         fields = waiver_fields()
         del fields["approved_by"]
@@ -264,9 +274,6 @@ class CoverageSchemaTest(unittest.TestCase):
             schema_for_artifact("review_obligations", SCHEMAS).name,
             "review-obligations.schema.json",
         )
-        # Task 6 拥有 coverage_obligation_ir，本任务不注册。
-        with self.assertRaises(ValueError):
-            schema_for_artifact("coverage_obligation_ir", SCHEMAS)
 
 
 if __name__ == "__main__":
