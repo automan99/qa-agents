@@ -40,6 +40,7 @@ from tools.atd.methods import build_method_selection, load_catalog
 from tools.atd.migrate import migrate_run
 from tools.atd.model_output import validate_model_output
 from tools.atd.modules import build_module_plan, group_test_points
+from tools.atd.progress import update_module
 from tools.atd.redaction import (
     load_patterns,
     patterns_from_env,
@@ -206,6 +207,14 @@ def _cmd_update_phase(args: argparse.Namespace) -> int:
             phase=args.phase, agent=args.agent, status=args.status,
         )
     print(json.dumps(run["phases"][args.phase], ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_update_module(args: argparse.Namespace) -> int:
+    entry = update_module(
+        Path(args.run_dir), args.phase, args.module, args.status, agent=args.agent
+    )
+    print(json.dumps(entry, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -1018,6 +1027,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     update_phase_parser.add_argument("--agent")
     update_phase_parser.set_defaults(func=_cmd_update_phase)
+
+    module_parser = subparsers.add_parser("update-module", help="记录模块进度")
+    module_parser.add_argument("--run-dir", required=True)
+    module_parser.add_argument("--phase", required=True)
+    module_parser.add_argument("--module", required=True)
+    module_parser.add_argument(
+        "--status", required=True, choices=["running", "passed", "failed"]
+    )
+    module_parser.add_argument("--agent")
+    module_parser.set_defaults(func=_cmd_update_module)
 
     emit_parser = subparsers.add_parser("emit-event", help="追加结构化进度事件")
     emit_parser.add_argument("--run-dir", required=True)

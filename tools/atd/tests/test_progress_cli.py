@@ -65,6 +65,28 @@ class ProgressCliTest(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 2)
 
+    def test_update_module_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            doc = root / "prd.md"
+            doc.write_text("# PRD", encoding="utf-8")
+            run_dir = init_run(root / ".atd", "P1", "RUN-1", [doc])
+            result = run_cli(
+                "update-module", "--run-dir", str(run_dir), "--phase", "A6",
+                "--module", "order", "--status", "running",
+                "--agent", "module-case-designer",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            progress = json.loads(
+                (run_dir / "artifacts" / "module-progress.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(progress["modules"]["order"]["status"], "running")
+            events = [
+                json.loads(line)
+                for line in (run_dir / "logs" / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertEqual(events[-1]["event"], "module_started")
+
     def test_check_gate_emits_gate_event(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
