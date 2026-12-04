@@ -278,6 +278,10 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" verify-lifecycle --run-dir "<ru
 
 草稿产物保持 `draft`；任何非草稿产物都必须与 `run.json` 生命周期台账一致，且已发布载荷不可变。
 
+## 豁免审批隔离
+
+人工豁免审批（`approve-waiver`）必须在独立操作员进程中运行，并由该进程环境提供 `ATD_LEDGER_KEY`。代理运行环境不得注入该密钥；代理只能发起审批请求，不能自行生成或签署 waiver。
+
 ## 最终报告
 
 报告：

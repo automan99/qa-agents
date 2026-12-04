@@ -86,7 +86,29 @@ class ReviewIndependenceTest(unittest.TestCase):
             excluded = {item["path"] for item in manifest["excluded_files"]}
             self.assertIn("test-case-ir.json", excluded)
             self.assertIn("test_case_ir", manifest["excluded"])
-            self.assertTrue((out / "artifacts" / "requirement-ir.json").exists())
+
+    def test_missing_catalog_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "artifacts").mkdir(parents=True)
+            with self.assertRaises(ValueError):
+                sanitize_review_input(
+                    run, Path(tmp) / "review-input",
+                    Path(tmp) / "missing-catalog.yaml",
+                )
+
+    def test_output_directory_is_recreated_clean(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "artifacts").mkdir(parents=True)
+            out = Path(tmp) / "review-input"
+            (out / "artifacts").mkdir(parents=True)
+            stale = out / "artifacts" / "test-case-ir.json"
+            stale.write_text("{}", encoding="utf-8")
+            sanitize_review_input(
+                run, out, ROOT / "coverage" / "catalog.yaml"
+            )
+            self.assertFalse(stale.exists())
             self.assertFalse((out / "artifacts" / "test-case-ir.json").exists())
 
 
@@ -147,6 +169,20 @@ class ReviewerObligationMergeTest(unittest.TestCase):
             }]},
         )
         self.assertEqual(len(original["obligations"]), 1)
+
+    def test_merge_skips_empty_target(self):
+        merged = merge_reviewer_obligations(
+            catalog_ledger(),
+            {"obligations": [{
+                "obligation_id": "COB-REV-EMPTY",
+                "family": "boundary",
+                "coverage_item": "max",
+                "target": {},
+                "source_refs": [{"document": "review"}],
+            }]},
+        )
+        ids = {row["obligation_id"] for row in merged["obligations"]}
+        self.assertNotIn("COB-REV-EMPTY", ids)
 
 
 class IntentHashTest(unittest.TestCase):

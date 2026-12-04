@@ -5,7 +5,10 @@ import hashlib
 import itertools
 import json
 import math
+import os
 import re
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -4339,11 +4342,12 @@ def _disposition_confirmed(disposition: dict) -> bool:
         if disposition.get(key) is True:
             return True
     for key in ("review_status", "reviewer_status", "status"):
-        value = str(disposition.get(key) or "").strip().lower()
-        if value in _CONFIRMED_VALUES:
+        value = disposition.get(key)
+        if isinstance(value, str) and value.strip().lower() in _CONFIRMED_VALUES:
             return True
     for key in ("confirmed_by", "reviewed_by", "reviewer"):
-        if _non_empty(disposition.get(key)):
+        value = disposition.get(key)
+        if isinstance(value, str) and value.strip():
             return True
     return False
 
@@ -4848,6 +4852,21 @@ def _sha256_bytes(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+def _write_bytes_atomic(path: Path, data: bytes) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(tmp_name, path)
+    finally:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+
+
 def sanitize_review_input(
     run_dir: Path,
     output_dir: Path,
@@ -4856,7 +4875,21 @@ def sanitize_review_input(
     """把独立评审第一遍可读的来源产物复制到 review-input/ 并写 manifest。"""
     run_dir = Path(run_dir)
     output_dir = Path(output_dir)
+    catalog = Path(catalog_path)
+    if not catalog.is_file():
+        raise ValueError(f"覆盖项目录不存在：{catalog}")
+
     allowed = set(REVIEW_INPUT_ALLOWED_TYPES)
+    # 输出目录必须是一次全新的净化快照；清除旧的 review-input，避免残留
+    # 设计侧产物被评审员读取。绝不允许覆盖运行目录本身或其产物目录。
+    run_resolved = run_dir.resolve()
+    out_resolved = output_dir.resolve()
+    if out_resolved == run_resolved or out_resolved in run_resolved.parents:
+        raise ValueError("评审输入输出目录不能是运行目录或其祖先")
+    if out_resolved == (run_resolved / "artifacts").resolve():
+        raise ValueError("评审输入输出目录不能覆盖运行产物目录")
+    if output_dir.exists():
+        shutil.rmtree(output_dir)
     artifacts_out = output_dir / "artifacts"
     artifacts_out.mkdir(parents=True, exist_ok=True)
 
@@ -4876,25 +4909,20 @@ def sanitize_review_input(
             })
             continue
         raw = path.read_bytes()
-        destination = artifacts_out / path.name
-        destination.write_bytes(raw)
+        _write_bytes_atomic(artifacts_out / path.name, raw)
         files.append({
             "path": f"artifacts/{path.name}",
             "artifact_type": artifact_type,
             "sha256": _sha256_bytes(raw),
         })
 
-    catalog = Path(catalog_path)
-    if catalog.is_file():
-        raw = catalog.read_bytes()
-        catalog_out = output_dir / "coverage" / "catalog.yaml"
-        catalog_out.parent.mkdir(parents=True, exist_ok=True)
-        catalog_out.write_bytes(raw)
-        files.append({
-            "path": "coverage/catalog.yaml",
-            "artifact_type": "coverage_catalog",
-            "sha256": _sha256_bytes(raw),
-        })
+    raw = catalog.read_bytes()
+    _write_bytes_atomic(output_dir / "coverage" / "catalog.yaml", raw)
+    files.append({
+        "path": "coverage/catalog.yaml",
+        "artifact_type": "coverage_catalog",
+        "sha256": _sha256_bytes(raw),
+    })
 
     manifest = {
         "files": sorted(files, key=lambda item: item["path"]),
@@ -4910,10 +4938,9 @@ def sanitize_review_input(
         "excluded_files": sorted(excluded, key=lambda item: item["path"]),
         "excluded_types": list(REVIEW_INPUT_EXCLUDED_TYPES),
     }
-    output_dir.mkdir(parents=True, exist_ok=True)
-    (output_dir / "manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
+    _write_bytes_atomic(
+        output_dir / "manifest.json",
+        (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
     )
     return manifest
 
@@ -4963,6 +4990,10 @@ def merge_reviewer_obligations(
     for row in _dicts(rows):
         obligation_id = row.get("obligation_id")
         if not isinstance(obligation_id, str) or not obligation_id:
+            continue
+        # target 是 schema 必填且必须非空；空目标会产生非法台账，直接跳过。
+        target = row.get("target")
+        if not isinstance(target, dict) or not target:
             continue
         existing = index.get(obligation_id)
         if existing is not None:

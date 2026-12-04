@@ -258,6 +258,46 @@ class CoverageCliTest(unittest.TestCase):
             audit = (run / "logs" / "audit.jsonl").read_text(encoding="utf-8")
             self.assertIn("review_obligations_merged", audit)
 
+    def test_sanitize_review_input_cli_writes_manifest_artifact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "artifacts").mkdir(parents=True)
+            (run / "run.json").write_text(
+                json.dumps({
+                    "run_id": "R-SAN",
+                    "project_id": "P1",
+                    "created_at": "2026-12-04T10:00:00Z",
+                }),
+                encoding="utf-8",
+            )
+            (run / "artifacts" / "requirement-ir.json").write_text(
+                json.dumps({"artifact_type": "requirement_ir"}),
+                encoding="utf-8",
+            )
+            (run / "artifacts" / "test-case-ir.json").write_text(
+                json.dumps({"artifact_type": "test_case_ir"}),
+                encoding="utf-8",
+            )
+            out = Path(tmp) / "review-input"
+            result = run_cli(
+                "sanitize-review-input", "--run-dir", str(run),
+                "--out", str(out),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((out / "manifest.json").exists())
+            self.assertFalse((run / "review-input" / "manifest.json").exists())
+            artifact = json.loads(
+                (run / "artifacts" / "review-input-manifest.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(
+                artifact["artifact_type"], "review_input_manifest"
+            )
+            types = {entry["artifact_type"] for entry in artifact["files"]}
+            self.assertIn("requirement_ir", types)
+            self.assertNotIn("test_case_ir", types)
+
 
 if __name__ == "__main__":
     unittest.main()

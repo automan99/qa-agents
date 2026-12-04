@@ -257,3 +257,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 ```
 
 报告基线路径、变更集、受影响资产、回归结论以及任何未解决的冲突。
+
+## 豁免审批隔离
+
+人工豁免审批（`approve-waiver`）必须在独立操作员进程中运行，并由该进程环境提供 `ATD_LEDGER_KEY`。代理运行环境不得注入该密钥；代理只能发起审批请求，不能自行生成或签署 waiver。

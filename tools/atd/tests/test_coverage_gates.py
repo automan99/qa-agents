@@ -1,13 +1,40 @@
 """G3–G5 覆盖义务门禁测试。"""
 import os
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from tools.atd.gate import check_gate
+from tools.atd.lifecycle import seal_artifact
 from tools.atd.waiver import create_waiver
 
+_NOW = datetime.now(timezone.utc).replace(microsecond=0)
 
-def artifacts(obligation_status="uncovered", case_evidence=True, waiver=None):
+
+def ts(days: int) -> str:
+    return (_NOW + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+APPROVED_AT = ts(0)
+
+
+def review_manifest(**overrides):
+    data = {
+        "artifact_type": "review_input_manifest",
+        "files": [{
+            "path": "artifacts/requirement-ir.json",
+            "artifact_type": "requirement_ir",
+            "sha256": "sha256:" + "1" * 64,
+        }],
+        "allowed": ["requirement_ir"],
+        "excluded": [],
+        "excluded_types": [],
+    }
+    data.update(overrides)
+    return data
+
+
+def artifacts(obligation_status="uncovered", case_evidence=True):
     ledger = {"obligations": [{
         "obligation_id": "COB-1", "family": "boundary",
         "coverage_item": "min", "risk_level": "CRITICAL",
@@ -47,10 +74,22 @@ def artifacts(obligation_status="uncovered", case_evidence=True, waiver=None):
             "verdict": "pass", "review_status": "complete",
             "blockers": [], "score": 95, "coverage_review": {},
         },
+        "review_input_manifest": review_manifest(),
     }
-    if waiver:
-        data["coverage_waiver"] = {"waivers": [waiver]}
+    seal_artifact(ledger)
     return data
+
+
+def reseal(data):
+    seal_artifact(data["coverage_obligation_ir"])
+    return data
+
+
+def seal_g5(data):
+    data["coverage_obligation_ir"]["summary"] = {
+        "total": 1, "covered": 1,
+    }
+    return reseal(data)
 
 
 def waiver_request(risk="HIGH", **overrides):
@@ -68,11 +107,11 @@ def waiver_request(risk="HIGH", **overrides):
             "evidence_ref": "TC-1",
         }],
         "remediation_plan": {
-            "description": "add env", "target_date": "2027-01-01",
+            "description": "add env", "target_date": ts(60),
         },
         "approved_by": ["qa@example.com"],
-        "approved_at": "2026-12-04T10:00:00Z",
-        "expires_at": "2027-01-03T10:00:00Z",
+        "approved_at": APPROVED_AT,
+        "expires_at": ts(30),
     }
     data.update(overrides)
     return data
@@ -82,17 +121,9 @@ def critical_request(**overrides):
     return waiver_request(
         "CRITICAL",
         approved_by=["qa@example.com", "release@example.com"],
-        expires_at="2026-12-18T10:00:00Z",
+        expires_at=ts(14),
         **overrides,
     )
-
-
-def seal_g5(data):
-    data["coverage_obligation_ir"]["summary"] = {
-        "total": 1, "covered": 1,
-    }
-    data["coverage_obligation_ir"]["content_hash"] = "sha256:" + "a" * 64
-    return data
 
 
 class CoverageGateTest(unittest.TestCase):
@@ -118,6 +149,15 @@ class CoverageGateTest(unittest.TestCase):
         self.assertEqual(result["status"], "fail")
         self.assertTrue(any("COB-UNKNOWN" in b for b in result["blockers"]))
 
+    def test_g3_blocks_point_evidence_mismatch(self):
+        data = artifacts("point_covered")
+        data["test_point_ir"]["test_points"][0]["coverage_evidence"][0][
+            "boundary_value"
+        ] = 999
+        result = check_gate("G3", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(any("测试点证据" in b for b in result["blockers"]))
+
     def test_g3_enforces_declared_point_target(self):
         data = artifacts("point_covered")
         data["coverage_obligation_ir"]["obligations"].append({
@@ -125,12 +165,22 @@ class CoverageGateTest(unittest.TestCase):
             "coverage_item": "requirement", "risk_level": "LOW",
             "status": "uncovered",
         })
+        reseal(data)
         data["strategy_ir"] = {
             "coverage_targets": {"point_obligation_coverage_min": 1.0}
         }
         result = check_gate("G3", data)
         self.assertEqual(result["status"], "fail")
         self.assertTrue(any("点级覆盖率" in b for b in result["blockers"]))
+
+    def test_g3_blocks_tampered_ledger(self):
+        data = artifacts("point_covered")
+        data["coverage_obligation_ir"]["obligations"][0]["status"] = "covered"
+        result = check_gate("G3", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(
+            any("封存校验失败" in b for b in result["blockers"])
+        )
 
     def test_g4_blocks_covered_without_evidence(self):
         result = check_gate("G4", artifacts("covered", case_evidence=False))
@@ -153,25 +203,42 @@ class CoverageGateTest(unittest.TestCase):
         data["coverage_obligation_ir"]["obligations"][0]["risk_level"] = "MEDIUM"
         data["test_point_ir"]["test_points"][0]["coverage_evidence"] = []
         data["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
+        reseal(data)
         result = check_gate("G4", data)
         self.assertEqual(result["status"], "pass", result["blockers"])
         self.assertTrue(any("残余风险" in w for w in result["warnings"]))
 
-    def test_g4_requires_confirmation_for_low_na(self):
+    def _low_na(self, **disposition_extra):
         data = artifacts("not_applicable_proposed")
         data["coverage_obligation_ir"]["obligations"][0]["risk_level"] = "LOW"
         data["test_point_ir"]["test_points"][0]["coverage_evidence"] = []
         data["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
+        reseal(data)
         data["coverage_disposition_ir"] = {"dispositions": [{
             "obligation_id": "COB-1",
             "requested_disposition": "not_applicable",
             "rationale": "not used",
+            **disposition_extra,
         }]}
-        self.assertEqual(check_gate("G4", data)["status"], "fail")
-        data["coverage_disposition_ir"]["dispositions"][0]["reviewer_confirmed"] = True
+        return data
+
+    def test_g4_requires_confirmation_for_low_na(self):
+        self.assertEqual(check_gate("G4", self._low_na())["status"], "fail")
+        confirmed = self._low_na(reviewer_confirmed=True)
         self.assertEqual(
-            check_gate("G4", data)["status"], "pass",
-            check_gate("G4", data)["blockers"],
+            check_gate("G4", confirmed)["status"], "pass",
+            check_gate("G4", confirmed)["blockers"],
+        )
+
+    def test_g4_rejects_falsy_confirmation_fields(self):
+        for extra in ({"confirmed_by": False}, {"reviewer": 0}):
+            with self.subTest(extra=extra):
+                result = check_gate("G4", self._low_na(**extra))
+                self.assertEqual(result["status"], "fail")
+        string_confirm = self._low_na(confirmed_by="reviewer@example.com")
+        self.assertEqual(
+            check_gate("G4", string_confirm)["status"], "pass",
+            check_gate("G4", string_confirm)["blockers"],
         )
 
     def test_g4_accepts_high_na_with_verified_waiver(self):
@@ -179,7 +246,8 @@ class CoverageGateTest(unittest.TestCase):
         data["test_point_ir"]["test_points"][0]["coverage_evidence"] = []
         data["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
         waiver = create_waiver(
-            critical_request(), data["coverage_obligation_ir"], key="k"
+            critical_request(), data["coverage_obligation_ir"],
+            key="k", now=APPROVED_AT,
         )
         data["coverage_waiver"] = {"waivers": [waiver]}
         with mock.patch.dict(os.environ, {"ATD_LEDGER_KEY": "k"}):
@@ -191,7 +259,8 @@ class CoverageGateTest(unittest.TestCase):
         data["test_point_ir"]["test_points"][0]["coverage_evidence"] = []
         data["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
         waiver = create_waiver(
-            critical_request(), data["coverage_obligation_ir"], key="k"
+            critical_request(), data["coverage_obligation_ir"],
+            key="k", now=APPROVED_AT,
         )
         data["coverage_waiver"] = {"waivers": [waiver]}
         env = {
@@ -215,6 +284,7 @@ class CoverageGateTest(unittest.TestCase):
             "source_refs": [{"document": "review"}],
             "status": "uncovered",
         })
+        reseal(data)
         result = check_gate("G4", data)
         self.assertEqual(result["status"], "fail")
         self.assertTrue(any("COB-REV-1" in b for b in result["blockers"]))
@@ -225,6 +295,33 @@ class CoverageGateTest(unittest.TestCase):
         result = check_gate("G4", data)
         self.assertEqual(result["status"], "fail")
         self.assertTrue(any("coverage_review" in b for b in result["blockers"]))
+
+    def test_g4_requires_review_input_manifest(self):
+        data = artifacts("covered")
+        del data["review_input_manifest"]
+        result = check_gate("G4", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(any("review-input-manifest" in b for b in result["blockers"]))
+
+    def test_g4_blocks_manifest_with_excluded_artifact(self):
+        data = artifacts("covered")
+        data["review_input_manifest"] = review_manifest(files=[{
+            "path": "artifacts/test-case-ir.json",
+            "artifact_type": "test_case_ir",
+            "sha256": "sha256:" + "2" * 64,
+        }])
+        result = check_gate("G4", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(any("禁止产物" in b for b in result["blockers"]))
+
+    def test_g4_blocks_tampered_ledger(self):
+        data = artifacts("covered")
+        data["coverage_obligation_ir"]["obligations"][0]["risk_level"] = "LOW"
+        result = check_gate("G4", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(
+            any("封存校验失败" in b for b in result["blockers"])
+        )
 
     def test_g3_legacy_v1_skips_coverage_checks(self):
         data = artifacts("uncovered")
@@ -238,22 +335,30 @@ class CoverageGateTest(unittest.TestCase):
         self.assertEqual(result["status"], "pass", result["blockers"])
 
     def test_g5_blocks_uncovered_and_stale(self):
+        uncovered = artifacts("uncovered")
+        uncovered["test_point_ir"]["test_points"][0]["coverage_evidence"] = []
+        uncovered["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
         self.assertEqual(
-            check_gate("G5", seal_g5(artifacts("uncovered")))["status"], "fail"
+            check_gate("G5", seal_g5(uncovered))["status"], "fail"
         )
         self.assertEqual(
             check_gate("G5", seal_g5(artifacts("stale")))["status"], "fail"
         )
 
-    def test_g5_blocks_unsealed_ledger(self):
+    def test_g5_blocks_tampered_ledger(self):
         data = seal_g5(artifacts("covered"))
-        del data["coverage_obligation_ir"]["content_hash"]
-        self.assertEqual(check_gate("G5", data)["status"], "fail")
+        data["coverage_obligation_ir"]["obligations"][0]["status"] = "uncovered"
+        result = check_gate("G5", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(
+            any("封存校验失败" in b for b in result["blockers"])
+        )
 
     def test_g5_blocks_expired_waiver(self):
         data = artifacts("covered")
         data["coverage_obligation_ir"]["obligations"][0]["risk_level"] = "HIGH"
         data["coverage_obligation_ir"]["obligations"][0]["status"] = "waived"
+        seal_g5(data)
         waiver = create_waiver(
             waiver_request(
                 approved_at="2020-01-01T00:00:00Z",
@@ -264,31 +369,89 @@ class CoverageGateTest(unittest.TestCase):
             now="2020-01-01T00:00:00Z",
         )
         data["coverage_waiver"] = {"waivers": [waiver]}
-        seal_g5(data)
         with mock.patch.dict(os.environ, {"ATD_LEDGER_KEY": "k"}):
             result = check_gate("G5", data)
         self.assertEqual(result["status"], "fail")
         self.assertTrue(any("过期" in b for b in result["blockers"]))
 
+    def test_g5_accepts_valid_waiver_for_raw_uncovered(self):
+        data = artifacts("uncovered")
+        data["test_point_ir"]["test_points"][0]["coverage_evidence"] = []
+        data["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
+        seal_g5(data)
+        waiver = create_waiver(
+            critical_request(release_signoff={
+                "approved_by": "release-lead@example.com",
+            }),
+            data["coverage_obligation_ir"],
+            key="k", now=APPROVED_AT,
+        )
+        data["coverage_waiver"] = {"waivers": [waiver]}
+        with mock.patch.dict(os.environ, {"ATD_LEDGER_KEY": "k"}):
+            result = check_gate("G5", data)
+        self.assertEqual(result["status"], "pass", result["blockers"])
+
+        without = {
+            key: value for key, value in data.items()
+            if key != "coverage_waiver"
+        }
+        with mock.patch.dict(os.environ, {"ATD_LEDGER_KEY": "k"}):
+            self.assertEqual(check_gate("G5", without)["status"], "fail")
+
+    def test_g5_fails_closed_when_key_missing_for_waiver(self):
+        data = artifacts("uncovered")
+        data["test_point_ir"]["test_points"][0]["coverage_evidence"] = []
+        data["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
+        seal_g5(data)
+        waiver = create_waiver(
+            critical_request(release_signoff={
+                "approved_by": "release-lead@example.com",
+            }),
+            data["coverage_obligation_ir"],
+            key="k", now=APPROVED_AT,
+        )
+        data["coverage_waiver"] = {"waivers": [waiver]}
+        env = {
+            key: value for key, value in os.environ.items()
+            if key != "ATD_LEDGER_KEY"
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            result = check_gate("G5", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(any("ATD_LEDGER_KEY" in b for b in result["blockers"]))
+
     def test_g5_critical_waiver_requires_release_signoff(self):
         data = artifacts("covered")
         data["coverage_obligation_ir"]["obligations"][0]["status"] = "waived"
+        seal_g5(data)
         waiver = create_waiver(
-            critical_request(), data["coverage_obligation_ir"], key="k"
+            critical_request(), data["coverage_obligation_ir"],
+            key="k", now=APPROVED_AT,
         )
         data["coverage_waiver"] = {"waivers": [waiver]}
-        seal_g5(data)
         with mock.patch.dict(os.environ, {"ATD_LEDGER_KEY": "k"}):
             result = check_gate("G5", data)
         self.assertEqual(result["status"], "fail")
         self.assertTrue(any("release_signoff" in b for b in result["blockers"]))
+
+        for junk in (False, 0, {"approved_by": False}):
+            with self.subTest(junk=junk):
+                signed = create_waiver(
+                    critical_request(release_signoff=junk),
+                    data["coverage_obligation_ir"],
+                    key="k", now=APPROVED_AT,
+                )
+                data["coverage_waiver"] = {"waivers": [signed]}
+                with mock.patch.dict(os.environ, {"ATD_LEDGER_KEY": "k"}):
+                    result = check_gate("G5", data)
+                self.assertEqual(result["status"], "fail")
 
         signed = create_waiver(
             critical_request(release_signoff={
                 "approved_by": "release-lead@example.com",
             }),
             data["coverage_obligation_ir"],
-            key="k",
+            key="k", now=APPROVED_AT,
         )
         data["coverage_waiver"] = {"waivers": [signed]}
         with mock.patch.dict(os.environ, {"ATD_LEDGER_KEY": "k"}):

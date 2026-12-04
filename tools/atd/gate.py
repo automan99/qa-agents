@@ -7,11 +7,12 @@ from . import waiver as waiver_module
 from .common import utc_now
 from .coverage import (
     OBLIGATION_STATUSES,
+    REVIEW_INPUT_EXCLUDED_TYPES,
     coverage_metrics,
     load_coverage_context,
     verify_evidence,
 )
-from .lifecycle import LEDGER_KEY_ENV
+from .lifecycle import LEDGER_KEY_ENV, verify_content_hash
 from .traceability import build_traceability
 
 
@@ -155,11 +156,14 @@ def _disposition_confirmed(disposition: dict | None) -> bool:
         if disposition.get(key) is True:
             return True
     for key in ("review_status", "reviewer_status", "status"):
-        value = str(disposition.get(key) or "").strip().lower()
-        if value in {"confirmed", "approved", "accepted", "complete", "done"}:
+        value = disposition.get(key)
+        if isinstance(value, str) and value.strip().lower() in {
+            "confirmed", "approved", "accepted", "complete", "done",
+        }:
             return True
     for key in ("confirmed_by", "reviewed_by", "reviewer"):
-        if _non_empty(disposition.get(key)):
+        value = disposition.get(key)
+        if isinstance(value, str) and value.strip():
             return True
     return False
 
@@ -184,6 +188,73 @@ def _review_rows(artifacts: dict) -> list[dict]:
     for key in ("review_obligations", "review_obligation_ir"):
         rows.extend(_rows(artifacts, key, "obligations"))
     return rows
+
+
+def _point_evidence_index(artifacts: dict) -> dict[str, list[dict]]:
+    index: dict[str, list[dict]] = {}
+    for point in _rows(artifacts, "test_point_ir", "test_points"):
+        evidence = point.get("coverage_evidence")
+        if not isinstance(evidence, list):
+            continue
+        for entry in evidence:
+            if not isinstance(entry, dict):
+                continue
+            obligation_id = entry.get("obligation_id")
+            if isinstance(obligation_id, str) and obligation_id:
+                index.setdefault(obligation_id, []).append(entry)
+    return index
+
+
+def _sealed_ledger_blockers(ledger: dict) -> list[str]:
+    return [
+        f"台账封存校验失败：{error}"
+        for error in verify_content_hash(ledger)
+    ]
+
+
+def _valid_release_signoff(value: object) -> bool:
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, dict):
+        approved_by = value.get("approved_by")
+        return isinstance(approved_by, str) and bool(approved_by.strip())
+    return False
+
+
+def _review_manifest_blockers(artifacts: dict) -> list[str]:
+    """G4 必须消费净化清单，且清单不得泄漏设计侧产物。"""
+    manifest = artifacts.get("review_input_manifest")
+    if not isinstance(manifest, dict):
+        return ["缺少评审输入净化清单 review-input-manifest.json"]
+    blockers: list[str] = []
+    excluded_types = set(REVIEW_INPUT_EXCLUDED_TYPES)
+    allowed = manifest.get("allowed")
+    if isinstance(allowed, list):
+        leaked = sorted(
+            str(item) for item in allowed if item in excluded_types
+        )
+        if leaked:
+            blockers.append(
+                f"评审输入清单允许列表包含禁止产物：{leaked}"
+            )
+    files = manifest.get("files")
+    if not isinstance(files, list) or not files:
+        blockers.append("评审输入清单缺少 files")
+        return blockers
+    for entry in files:
+        if not isinstance(entry, dict):
+            blockers.append("评审输入清单文件项不是对象")
+            continue
+        artifact_type = entry.get("artifact_type")
+        if artifact_type in excluded_types:
+            blockers.append(
+                f"评审输入清单包含禁止产物 {artifact_type}"
+            )
+        if not entry.get("path") or not entry.get("sha256"):
+            blockers.append(
+                "评审输入清单文件项缺少 path 或 sha256"
+            )
+    return blockers
 
 
 def _verified_waivers(
@@ -410,6 +481,8 @@ def _check_g4(artifacts: dict[str, dict]) -> tuple[list[str], list[str]]:
 
     if _coverage_active(artifacts):
         ledger = artifacts["coverage_obligation_ir"]
+        blockers.extend(_sealed_ledger_blockers(ledger))
+        blockers.extend(_review_manifest_blockers(artifacts))
         obligations = _rows(artifacts, "coverage_obligation_ir", "obligations")
         known_ids = {
             _obligation_id(obligation) for obligation in obligations
@@ -596,8 +669,46 @@ def _check_g5(artifacts: dict[str, dict]) -> tuple[list[str], list[str]]:
 
     if _coverage_active(artifacts):
         ledger = artifacts["coverage_obligation_ir"]
-        obligations = _rows(artifacts, "coverage_obligation_ir", "obligations")
-        for obligation in obligations:
+        blockers.extend(_sealed_ledger_blockers(ledger))
+        key = os.environ.get(LEDGER_KEY_ENV)
+        waiver_rows = _waiver_rows(artifacts)
+        waiver_artifact = artifacts.get("coverage_waiver")
+        artifact_signoff = (
+            waiver_artifact.get("release_signoff")
+            if isinstance(waiver_artifact, dict)
+            else None
+        )
+
+        if waiver_rows and not key:
+            blockers.append(
+                f"存在豁免但未设置 {LEDGER_KEY_ENV}，发布进程必须提供密钥"
+                "以验证签名"
+            )
+
+        verified_waivers: list[dict] = []
+        for index, row in enumerate(waiver_rows):
+            label = str(
+                row.get("waiver_id")
+                or row.get("obligation_id")
+                or f"<waiver-{index}>"
+            )
+            errors = waiver_module.verify_waiver(row, ledger, key=key)
+            for error in errors:
+                blockers.append(f"{label}：豁免校验失败：{error}")
+            if not errors:
+                verified_waivers.append(row)
+            if str(row.get("risk_level") or "").upper() == "CRITICAL":
+                signoff = row.get("release_signoff") or artifact_signoff
+                if not _valid_release_signoff(signoff):
+                    blockers.append(
+                        f"{label}：CRITICAL 豁免缺少发布签核 release_signoff"
+                    )
+
+        # 发布门禁必须应用已验证 waiver 的调和视图，而不是原始状态。
+        context = load_coverage_context(
+            artifacts, verified_waivers=verified_waivers
+        )
+        for obligation in context["obligations"]:
             obligation_id = _obligation_id(obligation)
             status = obligation.get("status")
             risk = str(obligation.get("risk_level") or "").upper()
@@ -610,39 +721,9 @@ def _check_g5(artifacts: dict[str, dict]) -> tuple[list[str], list[str]]:
                     f"{obligation_id}：{risk} 义务仍为 pending"
                 )
 
-        key = os.environ.get(LEDGER_KEY_ENV)
-        waiver_artifact = artifacts.get("coverage_waiver")
-        artifact_signoff = (
-            waiver_artifact.get("release_signoff")
-            if isinstance(waiver_artifact, dict)
-            else None
-        )
-        for index, row in enumerate(_waiver_rows(artifacts)):
-            label = str(
-                row.get("waiver_id")
-                or row.get("obligation_id")
-                or f"<waiver-{index}>"
-            )
-            errors = waiver_module.verify_waiver(row, ledger, key=key)
-            if key is None:
-                errors = [
-                    error for error in errors
-                    if error != waiver_module.MISSING_KEY_MESSAGE
-                ]
-            for error in errors:
-                blockers.append(f"{label}：豁免校验失败：{error}")
-            if str(row.get("risk_level") or "").upper() == "CRITICAL":
-                signoff = row.get("release_signoff") or artifact_signoff
-                if not _non_empty(signoff):
-                    blockers.append(
-                        f"{label}：CRITICAL 豁免缺少发布签核 release_signoff"
-                    )
-
         summary = ledger.get("summary")
         if not isinstance(summary, dict) or not summary:
             blockers.append("台账缺少 summary")
-        if not _non_empty(ledger.get("content_hash")):
-            blockers.append("台账未封存（缺少 content_hash）")
 
     return blockers, warnings
 
@@ -749,6 +830,7 @@ def _check_g3(artifacts: dict[str, dict]) -> tuple[list[str], list[str]]:
 
     if _coverage_active(artifacts):
         ledger = artifacts["coverage_obligation_ir"]
+        blockers.extend(_sealed_ledger_blockers(ledger))
         obligations = _rows(artifacts, "coverage_obligation_ir", "obligations")
         if not obligations:
             blockers.append("覆盖义务台账为空")
@@ -779,12 +861,22 @@ def _check_g3(artifacts: dict[str, dict]) -> tuple[list[str], list[str]]:
                         f"{obligation_id}"
                     )
 
+        point_evidence = _point_evidence_index(artifacts)
         for obligation in obligations:
+            obligation_id = _obligation_id(obligation)
+            status = obligation.get("status")
+            if status == "point_covered":
+                entries = point_evidence.get(obligation_id, [])
+                if not entries or not any(
+                    verify_evidence(obligation, entry) for entry in entries
+                ):
+                    blockers.append(
+                        f"{obligation_id}：point_covered 义务缺少匹配的"
+                        "测试点证据"
+                    )
             risk = str(obligation.get("risk_level") or "").upper()
             if risk not in _HIGH_RISK:
                 continue
-            status = obligation.get("status")
-            obligation_id = _obligation_id(obligation)
             if status == "uncovered":
                 blockers.append(
                     f"{obligation_id}：{risk} 义务在 G3 仍未覆盖"

@@ -31,6 +31,7 @@ from tools.atd.coverage import (
     load_catalog as load_coverage_catalog,
     load_coverage_context,
     merge_reviewer_obligations,
+    sanitize_review_input,
 )
 from tools.atd.doc_diff import build_document_diff_ir
 from tools.atd.documents import build_document_ir, build_interface_ir, extract_text
@@ -307,8 +308,33 @@ def _cmd_approve_waiver(args: argparse.Namespace) -> int:
         or os.environ.get("USERNAME")
         or "operator"
     )
-    artifact = {
-        "artifact_id": f"COV-WVR-{run_id}",
+
+    existing_artifact = artifacts.get("coverage_waiver")
+    existing_waivers = (
+        [
+            row for row in existing_artifact.get("waivers", [])
+            if isinstance(row, dict) and row.get("waiver_id")
+        ]
+        if isinstance(existing_artifact, dict)
+        else []
+    )
+    new_ids = [waiver["waiver_id"] for waiver in waivers]
+    if len(set(new_ids)) != len(new_ids):
+        print("approve-waiver：请求中存在重复 waiver_id", file=sys.stderr)
+        return 1
+    existing_ids = {row["waiver_id"] for row in existing_waivers}
+    duplicates = sorted(existing_ids & set(new_ids))
+    if duplicates:
+        print(
+            f"approve-waiver：waiver_id 已存在，拒绝覆盖：{duplicates}",
+            file=sys.stderr,
+        )
+        return 1
+    combined = existing_waivers + waivers
+
+    artifact = dict(existing_artifact) if isinstance(existing_artifact, dict) else {}
+    artifact.update({
+        "artifact_id": artifact.get("artifact_id") or f"COV-WVR-{run_id}",
         "artifact_type": "coverage_waiver",
         "schema_version": "1.0",
         "project_id": str(run.get("project_id") or "UNKNOWN"),
@@ -316,18 +342,18 @@ def _cmd_approve_waiver(args: argparse.Namespace) -> int:
         "source_refs": [
             {
                 "document": "coverage-waiver",
-                "waiver_ids": [waiver["waiver_id"] for waiver in waivers],
+                "waiver_ids": [waiver["waiver_id"] for waiver in combined],
             }
         ],
-        "created_by": operator,
-        "created_at": now,
-        "version": 1,
-        "status": "draft",
-        "quality_status": "pending",
-        "lineage": [],
-        "supersedes": None,
-        "waivers": waivers,
-    }
+        "created_by": artifact.get("created_by") or operator,
+        "created_at": artifact.get("created_at") or now,
+        "version": artifact.get("version") or 1,
+        "status": artifact.get("status") or "draft",
+        "quality_status": artifact.get("quality_status") or "pending",
+        "lineage": artifact.get("lineage") or [],
+        "supersedes": artifact.get("supersedes"),
+        "waivers": combined,
+    })
     seal_artifact(artifact)
     output = (
         Path(args.out)
@@ -337,7 +363,10 @@ def _cmd_approve_waiver(args: argparse.Namespace) -> int:
     write_json_atomic(output, artifact)
     print(
         json.dumps(
-            {"waivers": [waiver["waiver_id"] for waiver in waivers]},
+            {
+                "waivers": new_ids,
+                "total": len(combined),
+            },
             ensure_ascii=False,
         )
     )
@@ -397,6 +426,60 @@ def _cmd_review_obligations(args: argparse.Namespace) -> int:
                 "added": len(after - before),
                 "total": len(after),
                 "event": appended_event["event"],
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def _cmd_sanitize_review_input(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    output_dir = (
+        Path(args.out) if args.out else run_dir / "review-input"
+    )
+    catalog_path = (
+        Path(args.catalog)
+        if args.catalog
+        else ROOT / "coverage" / "catalog.yaml"
+    )
+    try:
+        manifest = sanitize_review_input(
+            run_dir, output_dir, catalog_path
+        )
+    except (OSError, ValueError) as exc:
+        print(f"sanitize-review-input：{exc}", file=sys.stderr)
+        return 1
+
+    run = _load_run_json(run_dir)
+    run_id = str(run.get("run_id") or "RUN")
+    artifact = {
+        "artifact_id": f"REVIEW-INPUT-{run_id}",
+        "artifact_type": "review_input_manifest",
+        "schema_version": "1.0",
+        "project_id": str(run.get("project_id") or "UNKNOWN"),
+        "task_id": str(run.get("task_id") or run_id),
+        "source_refs": [
+            {"document": "review-input", "path": str(output_dir)}
+        ],
+        "created_by": "atd-tool-plane",
+        "created_at": str(run.get("created_at") or "1970-01-01T00:00:00Z"),
+        "version": 1,
+        "status": "draft",
+        "quality_status": "pending",
+        "lineage": [],
+        "supersedes": None,
+        **manifest,
+    }
+    seal_artifact(artifact)
+    write_json_atomic(
+        run_dir / "artifacts" / "review-input-manifest.json", artifact
+    )
+    print(
+        json.dumps(
+            {
+                "files": len(manifest["files"]),
+                "excluded": len(manifest["excluded_files"]),
             },
             ensure_ascii=False,
         )
@@ -1407,6 +1490,15 @@ def build_parser() -> argparse.ArgumentParser:
     review_obligations_parser.add_argument("--run-dir", required=True)
     review_obligations_parser.add_argument("--input", required=True)
     review_obligations_parser.set_defaults(func=_cmd_review_obligations)
+
+    sanitize_review_parser = subparsers.add_parser(
+        "sanitize-review-input",
+        help="生成独立评审的净化输入目录与清单",
+    )
+    sanitize_review_parser.add_argument("--run-dir", required=True)
+    sanitize_review_parser.add_argument("--out")
+    sanitize_review_parser.add_argument("--catalog")
+    sanitize_review_parser.set_defaults(func=_cmd_sanitize_review_input)
 
     plan_parser = subparsers.add_parser("plan", help="计算下一批 DAG 任务")
     plan_parser.add_argument("--run-dir", required=True)
