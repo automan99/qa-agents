@@ -1109,19 +1109,18 @@ def _coverage_profile(artifacts: dict) -> str | None:
 
 
 def _quality_legacy(artifacts: dict) -> bool:
-    """依赖 v2 字段的质量/追溯规则在显式 legacy 时跳过。
+    """依赖 v2 字段的质量/追溯规则在 legacy 或缺失版本时跳过。
 
-    显式 ``schema_version`` 非 2.0 或 ``coverage_profile: legacy`` 视为 legacy；
-    缺少版本字段的夹具不跳过，便于对新产物与历史夹具统一执行 v1 兼容检查。
+    规范要求产物信封带 ``schema_version``；缺失视为无效/合成夹具，按 legacy
+    处理。显式非 ``"2.0"`` 或 ``coverage_profile: legacy`` 同样视为 legacy。
     """
     if _coverage_profile(artifacts) == "legacy":
         return True
     test_case_ir = artifacts.get("test_case_ir")
-    if isinstance(test_case_ir, dict):
-        version = test_case_ir.get("schema_version")
-        if version is not None and str(version) != "2.0":
-            return True
-    return False
+    if not isinstance(test_case_ir, dict):
+        return True
+    version = test_case_ir.get("schema_version")
+    return version is None or str(version) != "2.0"
 
 
 def _banned_hits(text: object, terms: tuple[str, ...] = _VAGUE_TERMS) -> list[str]:
@@ -1176,6 +1175,23 @@ def _value_is_specific(value: object) -> bool:
 
 def _row_is_specific(row: dict) -> bool:
     return any(_value_is_specific(value) for value in row.values())
+
+
+def _iter_string_values(value: object) -> list[str]:
+    """递归收集值中的字符串，用于禁用词命中判断。"""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        collected: list[str] = []
+        for item in value.values():
+            collected.extend(_iter_string_values(item))
+        return collected
+    if isinstance(value, (list, tuple)):
+        collected = []
+        for item in value:
+            collected.extend(_iter_string_values(item))
+        return collected
+    return []
 
 
 def _expected_list(value: object) -> list:
@@ -1261,9 +1277,11 @@ def _validate_precision_no_vague_terms(
         for index, row in enumerate(_expected_list(case.get("test_data"))):
             if not isinstance(row, dict):
                 continue
-            text = json.dumps(row, ensure_ascii=False, default=str)
-            hits = _banned_hits(text)
-            if hits and not _has_concrete_token(text):
+            hits: list[str] = []
+            for text in _iter_string_values(row):
+                hits.extend(_banned_hits(text))
+            # 具体性只看值本身；json.dumps 的结构引号不能算作具体值。
+            if hits and not _row_is_specific(row):
                 errors.append(
                     f"{case_id}：test_data {index + 1} 含无依据模糊词 "
                     f"{hits[0]!r}（规则 {rule_id}）"
@@ -1439,6 +1457,9 @@ def compute_case_intent_hash(case: dict) -> str:
 def _validate_case_intent_unique(
     rule: dict, artifacts: dict
 ) -> list[str]:
+    # 意图哈希包含 v2 的 coverage_obligation_ids；legacy 空字段会造成假重复。
+    if _quality_legacy(artifacts):
+        return []
     rule_id = rule.get("id", "<unknown>")
     errors: list[str] = []
     seen: dict[str, str] = {}
@@ -1694,11 +1715,9 @@ def _validate_waiver_signature_valid(
                     f"{label}：豁免缺少 {field}（规则 {rule_id}）"
                 )
         signature = waiver.get("signature")
-        if isinstance(signature, str) and ":" in signature:
-            prefix, _, payload = signature.partition(":")
-            if prefix != "hmac-sha256" or not re.fullmatch(
-                r"[0-9a-fA-F]+", payload
-            ):
+        if isinstance(signature, str) and signature:
+            # 最终密码学验签由 Task 12 的 waiver 模块负责；此处做结构格式检查。
+            if re.fullmatch(r"hmac-sha256:[0-9a-fA-F]+", signature) is None:
                 errors.append(
                     f"{label}：豁免签名格式无效（规则 {rule_id}）"
                 )

@@ -111,7 +111,10 @@ class QualityRulesTest(unittest.TestCase):
     def test_iso_fields_required(self):
         errors = check_rule_compliance(
             rule("QA-CASE-101", ["iso29119_fields_present"]),
-            {"test_case_ir": {"test_cases": [{"case_id": "TC-1"}]}},
+            {"test_case_ir": {
+                "schema_version": "2.0",
+                "test_cases": [{"case_id": "TC-1"}],
+            }},
         )
         self.assertGreaterEqual(len(errors), 1)
 
@@ -203,6 +206,32 @@ class QualityRulesTest(unittest.TestCase):
         self.assertEqual(
             check("QA-CASE-105", "test_data_specific",
                   case_artifacts(v2_case())),
+            [],
+        )
+
+    def test_precision_checks_test_data_even_when_steps_are_concrete(self):
+        case = {
+            "case_id": "TC-1",
+            "steps": ["提交订单"],
+            "test_data": [{"note": "valid data"}],
+        }
+        errors = check(
+            "QA-CASE-103", "precision_no_vague_terms",
+            {"test_case_ir": {"schema_version": "2.0",
+                              "test_cases": [case]}},
+        )
+        self.assertTrue(any("TC-1" in e for e in errors))
+
+    def test_precision_accepts_vague_word_with_concrete_test_value(self):
+        case = {
+            "case_id": "TC-1",
+            "steps": ["提交订单"],
+            "test_data": [{"note": "valid data", "amount": 0}],
+        }
+        self.assertEqual(
+            check("QA-CASE-103", "precision_no_vague_terms",
+                  {"test_case_ir": {"schema_version": "2.0",
+                                    "test_cases": [case]}}),
             [],
         )
 
@@ -346,6 +375,33 @@ class QualityRulesTest(unittest.TestCase):
             check("QA-CASE-103", "precision_no_vague_terms", data)
         )
 
+    def test_missing_schema_version_is_treated_as_legacy(self):
+        data = {"test_case_ir": {"test_cases": [{
+            "case_id": "TC-1", "steps": ["提交订单"],
+        }]}}
+        for validation in (
+            "iso29119_fields_present",
+            "objective_traceable",
+            "environment_present",
+            "postconditions_present",
+            "pass_fail_criteria_present",
+            "case_intent_unique",
+            "nine_criteria_self_check",
+            "obligation_traceability",
+            "risk_traceability",
+            "coverage_evidence_source_refs",
+        ):
+            self.assertEqual(
+                check("QA-X", validation, data), [], msg=validation
+            )
+        # v1 兼容规则仍然执行。
+        vague = {"test_case_ir": {"test_cases": [{
+            "case_id": "TC-1", "steps": ["输入合适的金额"],
+        }]}}
+        self.assertTrue(
+            check("QA-CASE-103", "precision_no_vague_terms", vague)
+        )
+
     # -- QA-GOV-001 ----------------------------------------------------------
     def test_enabled_mandatory_rule_passes_scan(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -436,6 +492,18 @@ class QualityRulesTest(unittest.TestCase):
             waiver_artifacts(waiver(signature="")),
         )
         self.assertTrue(any("WVR-1" in e for e in errors))
+
+    def test_waiver_signature_must_be_hmac_sha256(self):
+        errors = check(
+            "QA-GOV-002", "waiver_signature_valid",
+            waiver_artifacts(waiver(signature="signed-by-human")),
+        )
+        self.assertTrue(any("WVR-1" in e for e in errors))
+        self.assertEqual(
+            check("QA-GOV-002", "waiver_signature_valid",
+                  waiver_artifacts(waiver(signature="hmac-sha256:deadbeef"))),
+            [],
+        )
 
     # -- QA-GOV-003 ----------------------------------------------------------
     def test_schema_profile_must_match(self):
