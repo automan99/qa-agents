@@ -14,7 +14,7 @@
   "created_by": "reference-v2",
   "created_at": "2026-12-05T00:00:00Z",
   "version": 1,
-  "content_hash": "sha256:aaf37164a644b43dd388ae4a8251455b487caab476cf558b9a348171153d3058",
+  "content_hash": "sha256:62f79e4410cfddad6efbfe9e960d186d4d468c00e1948a84e781554a8e0d5d55",
   "status": "draft",
   "quality_status": "passed",
   "lineage": [],
@@ -36,7 +36,7 @@
   "coverage_review": {
     "status": "pass",
     "ledger_artifact": "COB-IR-ORD-001-V2",
-    "ledger_content_hash": "sha256:b1f645832518e78c6843386d83c7e1b61f05dbcabb6d388c53980d503614e30c",
+    "ledger_content_hash": "sha256:a890be0fa1a846609344f6d9e4d9ffce256adb4a321d89fa67f2ec3227088606",
     "obligation_total": 12,
     "covered": 12,
     "point_covered": 0,

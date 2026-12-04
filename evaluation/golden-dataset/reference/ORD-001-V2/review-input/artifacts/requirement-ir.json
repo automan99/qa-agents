@@ -14,7 +14,7 @@
   "created_by": "reference-v2",
   "created_at": "2026-12-05T00:00:00Z",
   "version": 1,
-  "content_hash": "sha256:492feaeee9d16bedd03739ce8b113e967af22fbfe39cbe48ad7a677a8ac51383",
+  "content_hash": "sha256:35683e28bf56cc61aeaeeed7372fc84605c779618168990635023e44285e652d",
   "status": "draft",
   "quality_status": "passed",
   "lineage": [],
@@ -23,7 +23,7 @@
     {
       "id": "REQ-1",
       "title": "订单金额范围",
-      "description": "已登录用户单笔订单金额必须在 200 元（含）至 1000 元（含）之间；低于下限或高于上限时拒绝下单并返回对应错误码。",
+      "description": "源文档规定已登录用户单笔订单金额不得低于 200 元，低于时返回 ORDER_AMOUNT_TOO_LOW；参考样例在此基础上补充上限 1000 元与 ORDER_AMOUNT_TOO_HIGH 的 fixture 扩展。",
       "type": "functional",
       "priority": "P0",
       "acceptance_criteria": [
@@ -37,7 +37,8 @@
           "section": "规则"
         }
       ],
-      "trust_level": "explicit_requirement",
+      "trust_level": "design_fact",
+      "reference_fixture_note": "上限 1000 元与 ORDER_AMOUNT_TOO_HIGH 为参考样例补充，源文档仅规定下限 200 元与 ORDER_AMOUNT_TOO_LOW。",
       "confidence": 1.0,
       "status": "active",
       "boundaries": [

@@ -13,7 +13,7 @@
   "created_by": "reference-v2",
   "created_at": "2026-12-05T00:00:00Z",
   "version": 1,
-  "content_hash": "sha256:88d0ce89068116354bbc0fe205776ea14ae9a9ebc2ce6394348dfb6fa4882a60",
+  "content_hash": "sha256:9df2e91db4398502f8a5b889285e5ec658fc8b02d0759b4bae6ef022aac714a7",
   "status": "draft",
   "quality_status": "passed",
   "lineage": [],
@@ -27,7 +27,7 @@
     {
       "path": "artifacts/requirement-ir.json",
       "artifact_type": "requirement_ir",
-      "sha256": "sha256:53b069e9efb2b585933b15a34dd51eab3417c221b9e19c9f5cf52150a101b209"
+      "sha256": "sha256:58d655ae1abbe725f4a7218e7a7881e6ef7f702889865b53b5ef500af148d7b0"
     },
     {
       "path": "artifacts/strategy-ir.json",

@@ -13,7 +13,7 @@
   "created_by": "reference-v2",
   "created_at": "2026-12-05T00:00:00Z",
   "version": 1,
-  "content_hash": "sha256:b1f645832518e78c6843386d83c7e1b61f05dbcabb6d388c53980d503614e30c",
+  "content_hash": "sha256:a890be0fa1a846609344f6d9e4d9ffce256adb4a321d89fa67f2ec3227088606",
   "status": "draft",
   "quality_status": "passed",
   "lineage": [],
@@ -669,7 +669,7 @@
   "source_artifact_hashes": {
     "business_rule_ir": "sha256:ae39cb35d355e206013c56c4d3729722f682c7a44127984845f630ec46386059",
     "conflict_ir": "sha256:424d51165edd7dcd4dcc396d2efab3b1168fe1ba1ad88fea91124cad18d4e908",
-    "requirement_ir": "sha256:492feaeee9d16bedd03739ce8b113e967af22fbfe39cbe48ad7a677a8ac51383",
+    "requirement_ir": "sha256:35683e28bf56cc61aeaeeed7372fc84605c779618168990635023e44285e652d",
     "requirement_quality_report": "sha256:da3d5fe0c7e6cba747da864cf109436ac874f0cbd2f3dae17b9f76e944450561",
     "strategy_ir": "sha256:6297c9c2ea19c6b5fd7329370c6b58d6e7238eec852f620329ed24459cc0dfac",
     "test_model_ir": "sha256:a6fe9ec6e26a38d99fca418b69826e0238b7a2bb319ff05eb153a6fcfd1fa28d"

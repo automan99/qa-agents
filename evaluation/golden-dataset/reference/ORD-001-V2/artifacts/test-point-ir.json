@@ -14,7 +14,7 @@
   "created_by": "reference-v2",
   "created_at": "2026-12-05T00:00:00Z",
   "version": 1,
-  "content_hash": "sha256:b20c242e9452899fffe37ae80a04273f349183300386712d922ba75faea210c2",
+  "content_hash": "sha256:b944cd1e37ea2ebaa2dd378e853b66521f04a64a001b5861c14f3fdbd250d3dd",
   "status": "draft",
   "quality_status": "passed",
   "lineage": [],
@@ -308,7 +308,7 @@
           "obligation_id": "COB-FUNCTIONAL-2b0c0731bfc9",
           "test_point_id": "TP-EP-INVALID",
           "case_id": "TC-EP-INVALID",
-          "input_partition": "无效区间：amount < 200 或 amount > 1000",
+          "input_partition": "无效区间（下限侧）：amount < 200；上限侧由边界用例覆盖",
           "expected_outcome": "订单被拒绝，返回 ORDER_AMOUNT_TOO_LOW"
         }
       ],

@@ -8,7 +8,7 @@
     {
       "path": "artifacts/requirement-ir.json",
       "artifact_type": "requirement_ir",
-      "sha256": "sha256:53b069e9efb2b585933b15a34dd51eab3417c221b9e19c9f5cf52150a101b209"
+      "sha256": "sha256:58d655ae1abbe725f4a7218e7a7881e6ef7f702889865b53b5ef500af148d7b0"
     },
     {
       "path": "artifacts/strategy-ir.json",

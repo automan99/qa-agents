@@ -63,8 +63,11 @@ class GoldenDatasetTest(unittest.TestCase):
                 )
         self.assertGreaterEqual(documents, 20)
         self.assertLessEqual(documents, 30)
-        # Derive cardinality from the corpus so growing it does not break
-        # this invariant check; every entry must be a known kind.
+        # Bound the corpus size explicitly as well, so it cannot silently
+        # shrink or grow outside the supported 20-30 document range.
+        self.assertGreaterEqual(len(samples), 20)
+        self.assertLessEqual(len(samples), 30)
+        # Every entry must be a known kind; keep the count self-consistent.
         design_count = sum(
             1 for entry in samples if entry.get("kind") == "design"
         )
