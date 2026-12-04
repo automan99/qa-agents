@@ -35,6 +35,12 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" init-run \
 
 ## A1 —— 需求分析（G1）
 
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A1 --status running --agent requirement-analyzer
+```
+
 分析前先把每个输入文档解析为 Document IR 或 Interface IR：
 
 ```bash
@@ -67,9 +73,21 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-rules --run-dir "<run_dir
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G1 --run-dir "<run_dir>"
 ```
 
-如果 G1 失败，报告未解决的歧义/冲突并停止。请用户确认或修正来源后再继续。
+如果 G1 失败，先记录待决策事件，再报告未解决的歧义/冲突并停止：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" emit-event --run-dir "<run_dir>" --event decision_required --phase A1 --agent requirement-analyzer --message "<未解决歧义/冲突摘要>"
+```
+
+请用户确认或修正来源后再继续。
 
 ## A2 —— 经验检索
+
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A2 --status running --agent experience-retriever
+```
 
 用运行目录、需求 IR、业务规则 IR 以及
 `${CLAUDE_PLUGIN_ROOT}/skills/experience-retrieval/SKILL.md` 启动
@@ -77,10 +95,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G1 --run-dir 
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A2 --status passed
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A2 --status passed --agent experience-retriever
 ```
 
 ## A3 —— 测试策略（G2）
+
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A3 --status running --agent test-strategist
+```
 
 在策略师之前运行确定性方法选择：
 
@@ -102,15 +126,27 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G2 --run-dir 
 
 ## A4 —— 测试建模
 
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4 --status running --agent test-modeler
+```
+
 用需求 IR、业务规则 IR、策略 IR 和
 `skills/test-modeling/SKILL.md` 启动 `test-modeler`。它写出 `test-model-ir.json`。
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4 --status passed
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4 --status passed --agent test-modeler
 ```
 
 ## A5 —— 测试点设计（G3）
+
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A5 --status running --agent test-point-designer
+```
 
 用需求 IR、业务规则 IR、策略 IR、测试模型 IR、经验上下文以及以下内容启动
 `test-point-designer`：
@@ -130,6 +166,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G3 --run-dir 
 
 ## A6 + A7 —— 模块用例设计与风险探索
 
+先标记阶段开始（A6 与 A7 并行）：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A6 --status running --agent module-case-designer
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7 --status running --agent risk-explorer
+```
+
 先把模块分组、排好并行计划：
 
 ```bash
@@ -141,8 +184,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" plan --run-dir "<run_dir>" --ma
 
 - 模块计划给出每个模块的测试点 ID 和 `case_id_prefix`。
 - 计划给出 `max_parallel`。同一批次启动的子代理数量绝不能超过该值。
-- 按不超过 `max_parallel` 的批次处理模块；把已完成的模块名记录到
-  `<run_dir>/artifacts/module-progress.json`，不要重复启动它们。
+- 按不超过 `max_parallel` 的批次处理模块；每个模块启动前和完成后分别记录进度，不要重复启动已完成的模块：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_dir>" --phase A6 --module "<module>" --status running --agent module-case-designer
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_dir>" --phase A6 --module "<module>" --status passed --agent module-case-designer
+```
+
 - 在第一批中启动 `risk-explorer`。
 
 每个模块用例设计器接收：
@@ -159,8 +207,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" plan --run-dir "<run_dir>" --ma
 所有批次完成后：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A6 --status passed
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7 --status passed
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A6 --status passed --agent module-case-designer
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7 --status passed --agent risk-explorer
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" merge-cases --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<run_dir>"
@@ -169,6 +217,12 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<
 如果合并报告重复或缺失的用例 ID，只重新运行受影响的模块设计器，并传入精确错误列表。
 
 ## A8 —— 独立评审（G4，最多两轮修复）
+
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A8 --status running --agent independent-reviewer
+```
 
 用需求 IR、业务规则 IR、策略 IR、测试模型 IR、测试点 IR、合并后的测试用例 IR、风险 IR、覆盖率、规则以及
 `skills/review-rubric/SKILL.md` 启动 `independent-reviewer`。它写出 `review-report.json`。
@@ -188,6 +242,12 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G4 --run-dir 
 不要让评审员修改产物，也不要把设计者推理传给它。
 
 ## A9 —— 文档装配（G5）
+
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A9 --status running --agent document-assembler
+```
 
 用所有 IR、风险 IR、评审报告和覆盖率启动 `document-assembler`。
 它写出 `assembly-narrative.json`。

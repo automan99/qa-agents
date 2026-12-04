@@ -34,6 +34,12 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" init-run \
 
 ## C1 —— 文档差异
 
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C1 --status running --agent tool-plane
+```
+
 运行确定性 diff 工具。不要让代理编写 diff：
 
 ```bash
@@ -51,10 +57,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" doc-diff \
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C1 --status passed
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C1 --status passed --agent tool-plane
 ```
 
 ## C2 —— 语义变更分析
+
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C2 --status running --agent change-analyzer
+```
 
 用文档差异 IR、需求 IR、业务规则 IR 和
 `skills/semantic-change-analysis/SKILL.md` 启动 `change-analyzer`。
@@ -62,12 +74,22 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C2 --status passed
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C2 --status passed --agent change-analyzer
 ```
 
-如果任何变更属于 `CONFLICT` 且 `requires_confirmation: true`，停止并请用户确认业务事实。
+如果任何变更属于 `CONFLICT` 且 `requires_confirmation: true`，先记录待决策事件，再停止并请用户确认业务事实：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" emit-event --run-dir "<run_dir>" --event decision_required --phase C2 --agent change-analyzer --message "<冲突变更摘要>"
+```
 
 ## C3 —— 影响分析
+
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3 --status running --agent tool-plane
+```
 
 在变更 IR 和可追溯性图上运行确定性 impact 工具：
 
@@ -82,18 +104,30 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" impact \
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3 --status passed
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3 --status passed --agent tool-plane
 ```
 
 ## C4 —— 受影响资产规划
 
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C4 --status running --agent tool-plane
+```
+
 按模块对 `impact-ir.json` 中的受影响资产分组。此步骤不构建变更集：增量用例尚不存在。把每个模块的受影响资产 ID 传给它对应的增量设计器。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C4 --status passed
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C4 --status passed --agent tool-plane
 ```
 
 ## C5 —— 增量设计
+
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5 --status running --agent incremental-designer
+```
 
 按模块对受影响资产分组。对每个受影响的模块，并行启动一个
 `incremental-designer`，传入：
@@ -106,6 +140,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 
 修改过的用例保留原 ID；新增用例获得新 ID；过时用例附原因。未受影响的用例不得出现在这些文件中。
 
+每个受影响模块启动前和完成后分别记录进度：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_dir>" --phase C5 --module "<module>" --status running --agent incremental-designer
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_dir>" --phase C5 --module "<module>" --status passed --agent incremental-designer
+```
+
 然后把基线用例与增量变更合并：
 
 ```bash
@@ -114,10 +155,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" merge-incremental \
   --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5 --status passed
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5 --status passed --agent incremental-designer
 ```
 
 ## C5B —— 构建变更集
+
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5B --status running --agent tool-plane
+```
 
 合并后的用例 IR 存在后，基于基线和合并后的用例构建变更集。这个顺序是强制的：在 C5 之前构建会把每个基线用例都标记为过时。
 
@@ -128,10 +175,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" change-set-from-run \
   --impact "<run_dir>/artifacts/impact-ir.json" \
   --out "<run_dir>/artifacts/change-set.json"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5B --status passed
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5B --status passed --agent tool-plane
 ```
 
 ## C6 —— 回归评审（C-G4）
+
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C6 --status running --agent regression-reviewer
+```
 
 在评审员之前运行确定性的未受影响用例校验：
 
@@ -171,12 +224,24 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" transition-artifact \
 
 ## C6B —— 渲染更新后的文档
 
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C6B --status running --agent tool-plane
+```
+
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" render-doc --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C6B --status passed
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C6B --status passed --agent tool-plane
 ```
 
 ## C7 —— 发布新基线
+
+先标记阶段开始：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C7 --status running --agent tool-plane
+```
 
 校验生命周期完整性，然后发布。发布过程会封存每个产物，并拒绝未通过必需门禁的运行：
 
@@ -188,7 +253,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" publish-baseline \
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" verify-lifecycle \
   --run-dir "<run_dir>" \
   --baseline-dir ".atd/projects/<project>/baselines/<new-baseline-id>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C7 --status passed
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C7 --status passed --agent tool-plane
 ```
 
 报告基线路径、变更集、受影响资产、回归结论以及任何未解决的冲突。
