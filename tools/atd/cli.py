@@ -59,6 +59,7 @@ from tools.atd.rules import (
 from tools.atd.run_state import record_gate, update_phase
 from tools.atd.scheduler import build_plan, load_dag
 from tools.atd.security import allowed_roots, check_path, enforce_args
+from tools.atd.status import build_run_status
 from tools.atd.traceability import build_traceability
 from tools.atd.validate import schema_for_artifact, validate_artifact
 
@@ -215,6 +216,21 @@ def _cmd_update_module(args: argparse.Namespace) -> int:
         Path(args.run_dir), args.phase, args.module, args.status, agent=args.agent
     )
     print(json.dumps(entry, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_run_status(args: argparse.Namespace) -> int:
+    status = build_run_status(Path(args.run_dir))
+    if args.json:
+        print(json.dumps(status, ensure_ascii=False, indent=2))
+    else:
+        phase = status["current_phase"] or "no active phase"
+        progress = status["progress"]
+        print(
+            f"{status['run_id']}: {phase} · "
+            f"modules {progress['finished_modules']}/{progress['total_modules']} · "
+            f"pending {len(status['pending_decisions'])}"
+        )
     return 0
 
 
@@ -1048,6 +1064,11 @@ def build_parser() -> argparse.ArgumentParser:
     emit_parser.add_argument("--message")
     emit_parser.add_argument("--artifact")
     emit_parser.set_defaults(func=_cmd_emit_event)
+
+    status_parser = subparsers.add_parser("run-status", help="输出运行进度摘要")
+    status_parser.add_argument("--run-dir", required=True)
+    status_parser.add_argument("--json", action="store_true")
+    status_parser.set_defaults(func=_cmd_run_status)
 
     group_parser = subparsers.add_parser(
         "group-modules", help="按模块对测试点分组"
