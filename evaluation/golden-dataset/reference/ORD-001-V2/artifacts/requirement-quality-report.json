@@ -1,0 +1,31 @@
+{
+  "artifact_id": "RQR-ORD-001-V2",
+  "artifact_type": "requirement_quality_report",
+  "schema_version": "1.0",
+  "project_id": "ORD",
+  "task_id": "ORD-001-V2",
+  "source_refs": [
+    {
+      "document": "requirements/ORD-001.md",
+      "version": "v2",
+      "section": "规则"
+    }
+  ],
+  "created_by": "reference-v2",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:da3d5fe0c7e6cba747da864cf109436ac874f0cbd2f3dae17b9f76e944450561",
+  "status": "draft",
+  "quality_status": "passed",
+  "lineage": [],
+  "supersedes": null,
+  "report_id": "RQR-ORD-001-V2",
+  "requirement_artifact": "REQ-IR-ORD-001-V2",
+  "completeness": {
+    "requirements": 1,
+    "acceptance_criteria": 2
+  },
+  "ambiguities": [],
+  "conflicts": [],
+  "blocking_items": []
+}

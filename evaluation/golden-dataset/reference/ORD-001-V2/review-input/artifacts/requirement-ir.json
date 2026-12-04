@@ -1,0 +1,57 @@
+{
+  "artifact_id": "REQ-IR-ORD-001-V2",
+  "artifact_type": "requirement_ir",
+  "schema_version": "2.0",
+  "project_id": "ORD",
+  "task_id": "ORD-001-V2",
+  "source_refs": [
+    {
+      "document": "requirements/ORD-001.md",
+      "version": "v2",
+      "section": "规则"
+    }
+  ],
+  "created_by": "reference-v2",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:492feaeee9d16bedd03739ce8b113e967af22fbfe39cbe48ad7a677a8ac51383",
+  "status": "draft",
+  "quality_status": "passed",
+  "lineage": [],
+  "supersedes": null,
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "title": "订单金额范围",
+      "description": "已登录用户单笔订单金额必须在 200 元（含）至 1000 元（含）之间；低于下限或高于上限时拒绝下单并返回对应错误码。",
+      "type": "functional",
+      "priority": "P0",
+      "acceptance_criteria": [
+        "提交 200 元订单成功，提交 1000 元订单成功。",
+        "提交 199 元订单被拒绝并返回 ORDER_AMOUNT_TOO_LOW；提交 1001 元订单被拒绝并返回 ORDER_AMOUNT_TOO_HIGH。"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "trust_level": "explicit_requirement",
+      "confidence": 1.0,
+      "status": "active",
+      "boundaries": [
+        {
+          "field": "amount",
+          "min": 200,
+          "max": 1000,
+          "inclusive_min": true,
+          "inclusive_max": true
+        }
+      ],
+      "exceptions": [
+        "amount 为 null"
+      ]
+    }
+  ]
+}

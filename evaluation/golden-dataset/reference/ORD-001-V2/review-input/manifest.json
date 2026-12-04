@@ -1,0 +1,82 @@
+{
+  "files": [
+    {
+      "path": "artifacts/business-rule-ir.json",
+      "artifact_type": "business_rule_ir",
+      "sha256": "sha256:52d33cfd9f66c68e9a09ea2bc09f71c3b9d3abb9f341ee139f8347662947767b"
+    },
+    {
+      "path": "artifacts/requirement-ir.json",
+      "artifact_type": "requirement_ir",
+      "sha256": "sha256:53b069e9efb2b585933b15a34dd51eab3417c221b9e19c9f5cf52150a101b209"
+    },
+    {
+      "path": "artifacts/strategy-ir.json",
+      "artifact_type": "strategy_ir",
+      "sha256": "sha256:0ff98a40bd512e52d0008827a8455a9508a1525fe4184f5918fb34c6db4d447f"
+    },
+    {
+      "path": "artifacts/test-model-ir.json",
+      "artifact_type": "test_model_ir",
+      "sha256": "sha256:9d93cea4f00e545cd6bc337e4e685ad32c2ac864a2015e26343a76afce788509"
+    },
+    {
+      "path": "coverage/catalog.yaml",
+      "artifact_type": "coverage_catalog",
+      "sha256": "sha256:109a9584e0002a305b830fa86970057d169a4050cb106e85b532a073264800cc"
+    }
+  ],
+  "allowed": [
+    "requirement_ir",
+    "business_rule_ir",
+    "document_ir",
+    "interface_ir",
+    "strategy_ir",
+    "test_model_ir",
+    "risk_ir",
+    "experience_context"
+  ],
+  "excluded": [
+    "conflict_ir",
+    "coverage_obligation_ir",
+    "requirement_quality_report",
+    "review_report",
+    "test_case_ir",
+    "test_point_ir"
+  ],
+  "excluded_files": [
+    {
+      "path": "conflict-ir.json",
+      "artifact_type": "conflict_ir"
+    },
+    {
+      "path": "coverage-obligation-ir.json",
+      "artifact_type": "coverage_obligation_ir"
+    },
+    {
+      "path": "requirement-quality-report.json",
+      "artifact_type": "requirement_quality_report"
+    },
+    {
+      "path": "review-report.json",
+      "artifact_type": "review_report"
+    },
+    {
+      "path": "test-case-ir.json",
+      "artifact_type": "test_case_ir"
+    },
+    {
+      "path": "test-point-ir.json",
+      "artifact_type": "test_point_ir"
+    }
+  ],
+  "excluded_types": [
+    "test_point_ir",
+    "test_case_ir",
+    "coverage_obligation_ir",
+    "coverage_disposition_ir",
+    "coverage_waiver",
+    "review_report",
+    "review_obligations"
+  ]
+}

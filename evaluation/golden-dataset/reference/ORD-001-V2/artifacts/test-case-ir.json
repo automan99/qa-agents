@@ -1,0 +1,1062 @@
+{
+  "artifact_id": "TC-IR-ORD-001-V2",
+  "artifact_type": "test_case_ir",
+  "schema_version": "2.0",
+  "project_id": "ORD",
+  "task_id": "ORD-001-V2",
+  "source_refs": [
+    {
+      "document": "requirements/ORD-001.md",
+      "version": "v2",
+      "section": "规则"
+    }
+  ],
+  "created_by": "reference-v2",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:69ef250c99b03d5410b2b24cc44c60928b143d936e491fd858b021af3caf850e",
+  "status": "draft",
+  "quality_status": "passed",
+  "lineage": [],
+  "supersedes": null,
+  "test_cases": [
+    {
+      "case_id": "TC-BVA-MAX",
+      "title": "金额上限 1000 元成功",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "boundary",
+      "design_method": "boundary-value",
+      "objective": "验证订单金额 1000 元时按边界规则处理。",
+      "preconditions": [
+        "用户已登录且账户状态正常"
+      ],
+      "test_data": [
+        {
+          "amount": 1000
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单创建成功，状态为 created"
+      ],
+      "postconditions": [
+        "订单状态为 created"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-BVA-MAX"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-4f8f73a7a4ca"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-4f8f73a7a4ca",
+          "test_point_id": "TP-BVA-MAX",
+          "case_id": "TC-BVA-MAX",
+          "boundary_field": "amount",
+          "boundary_value": 1000,
+          "expected_outcome": "订单创建成功，状态为 created"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "intent_hash": "4facb3cac5e00270fb385d87c01b8652ddc23b2d3d518a89dd3845f5b63921ea"
+    },
+    {
+      "case_id": "TC-BVA-MAX-INSIDE",
+      "title": "金额上限内侧 999 元成功",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "boundary",
+      "design_method": "boundary-value",
+      "objective": "验证订单金额 999 元时按边界规则处理。",
+      "preconditions": [
+        "用户已登录且账户状态正常"
+      ],
+      "test_data": [
+        {
+          "amount": 999
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单创建成功，状态为 created"
+      ],
+      "postconditions": [
+        "订单状态为 created"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-BVA-MAX-INSIDE"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-ff3b547fa973"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-ff3b547fa973",
+          "test_point_id": "TP-BVA-MAX-INSIDE",
+          "case_id": "TC-BVA-MAX-INSIDE",
+          "boundary_field": "amount",
+          "boundary_value": 999,
+          "expected_outcome": "订单创建成功，状态为 created"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "intent_hash": "034e890dbedaa2d566ea4a14159c6de02740ed687373435586db7becca5da138"
+    },
+    {
+      "case_id": "TC-BVA-MAX-OUTSIDE",
+      "title": "金额上限外侧 1001 元被拒绝",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "boundary",
+      "design_method": "boundary-value",
+      "objective": "验证订单金额 1001 元时按边界规则处理。",
+      "preconditions": [
+        "用户已登录且账户状态正常"
+      ],
+      "test_data": [
+        {
+          "amount": 1001
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单被拒绝，返回 ORDER_AMOUNT_TOO_HIGH"
+      ],
+      "postconditions": [
+        "订单未创建"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-BVA-MAX-OUTSIDE"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-933d76644733"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-933d76644733",
+          "test_point_id": "TP-BVA-MAX-OUTSIDE",
+          "case_id": "TC-BVA-MAX-OUTSIDE",
+          "boundary_field": "amount",
+          "boundary_value": 1001,
+          "expected_outcome": "订单被拒绝，返回 ORDER_AMOUNT_TOO_HIGH"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "intent_hash": "7f1ee22a9ed999fabe572f40cdc2485f02dcab0ada2844d51bd5f7b8bf6d2c4d"
+    },
+    {
+      "case_id": "TC-BVA-MIN",
+      "title": "金额下限 200 元成功",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "boundary",
+      "design_method": "boundary-value",
+      "objective": "验证订单金额 200 元时按边界规则处理。",
+      "preconditions": [
+        "用户已登录且账户状态正常"
+      ],
+      "test_data": [
+        {
+          "amount": 200
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单创建成功，状态为 created"
+      ],
+      "postconditions": [
+        "订单状态为 created"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-BVA-MIN"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-55f838bf2a32"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-55f838bf2a32",
+          "test_point_id": "TP-BVA-MIN",
+          "case_id": "TC-BVA-MIN",
+          "boundary_field": "amount",
+          "boundary_value": 200,
+          "expected_outcome": "订单创建成功，状态为 created"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "intent_hash": "0579badd4f2bc46ad0af8f878738c38bfcf55cf3970f6d759fb97d6396064bfb"
+    },
+    {
+      "case_id": "TC-BVA-MIN-INSIDE",
+      "title": "金额下限内侧 201 元成功",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "boundary",
+      "design_method": "boundary-value",
+      "objective": "验证订单金额 201 元时按边界规则处理。",
+      "preconditions": [
+        "用户已登录且账户状态正常"
+      ],
+      "test_data": [
+        {
+          "amount": 201
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单创建成功，状态为 created"
+      ],
+      "postconditions": [
+        "订单状态为 created"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-BVA-MIN-INSIDE"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-e009444d33eb"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-e009444d33eb",
+          "test_point_id": "TP-BVA-MIN-INSIDE",
+          "case_id": "TC-BVA-MIN-INSIDE",
+          "boundary_field": "amount",
+          "boundary_value": 201,
+          "expected_outcome": "订单创建成功，状态为 created"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "intent_hash": "e4b26b2c3d0b1fc5490be19441d1efa0cd20d62033f5b6d02df5a1f5dc2b7a0d"
+    },
+    {
+      "case_id": "TC-BVA-MIN-OUTSIDE",
+      "title": "金额下限外侧 199 元被拒绝",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "boundary",
+      "design_method": "boundary-value",
+      "objective": "验证订单金额 199 元时按边界规则处理。",
+      "preconditions": [
+        "用户已登录且账户状态正常"
+      ],
+      "test_data": [
+        {
+          "amount": 199
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单被拒绝，返回 ORDER_AMOUNT_TOO_LOW"
+      ],
+      "postconditions": [
+        "订单未创建"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-BVA-MIN-OUTSIDE"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-87e227d7ccf0"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-87e227d7ccf0",
+          "test_point_id": "TP-BVA-MIN-OUTSIDE",
+          "case_id": "TC-BVA-MIN-OUTSIDE",
+          "boundary_field": "amount",
+          "boundary_value": 199,
+          "expected_outcome": "订单被拒绝，返回 ORDER_AMOUNT_TOO_LOW"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "intent_hash": "ea868092d0f8172b5acfb4892db887c3e8ede2460374707c5ea8aca1e37a7977"
+    },
+    {
+      "case_id": "TC-EXC-NULL",
+      "title": "amount 为 null 被拒绝",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "exception",
+      "design_method": "equivalence-partitioning",
+      "objective": "验证 amount 缺失时返回必填错误。",
+      "preconditions": [
+        "用户已登录",
+        "请求体未提供 amount 字段"
+      ],
+      "test_data": [
+        {
+          "amount": null
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单被拒绝，返回 ORDER_AMOUNT_REQUIRED"
+      ],
+      "postconditions": [
+        "订单未创建"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-EXC-NULL"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-EXCEPTION-78638982106b"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-EXCEPTION-78638982106b",
+          "test_point_id": "TP-EXC-NULL",
+          "case_id": "TC-EXC-NULL",
+          "invalid_input": "amount = null",
+          "expected_error": "ORDER_AMOUNT_REQUIRED"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "intent_hash": "57ff26b6b0d9f81a7e520b43ec6f307af80d73a6e6154ce4152856eecf0073a4"
+    },
+    {
+      "case_id": "TC-EP-INVALID",
+      "title": "无效区间 150 元被拒绝",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "negative",
+      "design_method": "equivalence-partitioning",
+      "objective": "验证无效等价类（小于 200 元）被拒绝。",
+      "preconditions": [
+        "用户已登录且账户状态正常"
+      ],
+      "test_data": [
+        {
+          "amount": 150
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单被拒绝，返回 ORDER_AMOUNT_TOO_LOW"
+      ],
+      "postconditions": [
+        "订单未创建"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-EP-INVALID"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-FUNCTIONAL-2b0c0731bfc9"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-FUNCTIONAL-2b0c0731bfc9",
+          "test_point_id": "TP-EP-INVALID",
+          "case_id": "TC-EP-INVALID",
+          "input_partition": "无效区间：amount < 200 或 amount > 1000",
+          "expected_outcome": "订单被拒绝，返回 ORDER_AMOUNT_TOO_LOW"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "intent_hash": "13a398834122a27542016b341e1b01ca1598f888a465e4bf37b2dd89043b725b"
+    },
+    {
+      "case_id": "TC-EP-VALID",
+      "title": "有效区间 500 元成功",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "positive",
+      "design_method": "equivalence-partitioning",
+      "objective": "验证有效等价类（200-1000 元）可以创建订单。",
+      "preconditions": [
+        "用户已登录且账户状态正常"
+      ],
+      "test_data": [
+        {
+          "amount": 500
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单创建成功，状态为 created"
+      ],
+      "postconditions": [
+        "订单状态为 created"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-EP-VALID"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-FUNCTIONAL-9b331ca1c361"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-FUNCTIONAL-9b331ca1c361",
+          "test_point_id": "TP-EP-VALID",
+          "case_id": "TC-EP-VALID",
+          "input_partition": "有效区间：200 ≤ amount ≤ 1000",
+          "expected_outcome": "订单创建成功，状态为 created"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "rule_ids": [
+        "BR-AMOUNT-001"
+      ],
+      "intent_hash": "832b7b043c953436476a4e78ada2dccfcd5eb3009889ae8d21dd2ce524e0fb42"
+    },
+    {
+      "case_id": "TC-AC-1",
+      "title": "验收标准一：边界值成功",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "acceptance",
+      "design_method": "boundary-value",
+      "objective": "验证验收标准一：200 元与 1000 元订单均成功。",
+      "preconditions": [
+        "用户已登录且账户状态正常"
+      ],
+      "test_data": [
+        {
+          "amount": 200
+        },
+        {
+          "amount": 1000
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单创建成功，状态为 created",
+        "订单创建成功，状态为 created"
+      ],
+      "postconditions": [
+        "订单状态为 created"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-AC-1"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-REQUIREMENT-18582ecb25bd"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-REQUIREMENT-18582ecb25bd",
+          "test_point_id": "TP-AC-1",
+          "case_id": "TC-AC-1",
+          "requirement_id": "REQ-1"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "intent_hash": "83225134991147597bb6d91db0977c44ff08484873ff4fcf543b16ca39b9ac32"
+    },
+    {
+      "case_id": "TC-AC-2",
+      "title": "验收标准二：越界值被拒绝",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "acceptance",
+      "design_method": "boundary-value",
+      "objective": "验证验收标准二：199 元与 1001 元订单均被拒绝并返回对应错误码。",
+      "preconditions": [
+        "用户已登录且账户状态正常"
+      ],
+      "test_data": [
+        {
+          "amount": 199
+        },
+        {
+          "amount": 1001
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单被拒绝，返回 ORDER_AMOUNT_TOO_LOW",
+        "订单被拒绝，返回 ORDER_AMOUNT_TOO_HIGH"
+      ],
+      "postconditions": [
+        "订单未创建"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-AC-2"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-REQUIREMENT-361c790e35ed"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-REQUIREMENT-361c790e35ed",
+          "test_point_id": "TP-AC-2",
+          "case_id": "TC-AC-2",
+          "requirement_id": "REQ-1"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "intent_hash": "b10eb19b934acde8e8191cbd36e22d6da8dde194e05528c55706c3e2c99f9f0b"
+    },
+    {
+      "case_id": "TC-REQ",
+      "title": "订单金额范围需求端到端验证",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "positive",
+      "design_method": "equivalence-partitioning",
+      "objective": "验证订单金额范围需求在代表值 500 元时端到端成立。",
+      "preconditions": [
+        "用户已登录且账户状态正常"
+      ],
+      "test_data": [
+        {
+          "amount": 500
+        }
+      ],
+      "steps": [
+        "构造订单请求",
+        "提交订单",
+        "校验响应结果与预期一致"
+      ],
+      "expected_results": [
+        "订单创建成功，状态为 created"
+      ],
+      "postconditions": [
+        "订单状态为 created"
+      ],
+      "environment": [
+        "test",
+        "order-service"
+      ],
+      "pass_fail_criteria": [
+        "实际结果与 expected_results 完全一致"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-REQ"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "coverage_obligation_ids": [
+        "COB-REQUIREMENT-ba9a61d55d97"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-REQUIREMENT-ba9a61d55d97",
+          "test_point_id": "TP-REQ",
+          "case_id": "TC-REQ",
+          "requirement_id": "REQ-1"
+        }
+      ],
+      "quality_self_check": {
+        "correctness": "pass",
+        "feasibility": "pass",
+        "necessity": "pass",
+        "understandability": "pass",
+        "traceability": "pass",
+        "consistency": "pass",
+        "precision": "pass",
+        "completeness": "pass",
+        "conciseness": "pass",
+        "source_refs": [
+          {
+            "document": "requirements/ORD-001.md",
+            "version": "v2",
+            "section": "规则"
+          }
+        ],
+        "version": 1,
+        "change_status": "NEW",
+        "status": "covered"
+      },
+      "rule_ids": [
+        "BR-AMOUNT-001"
+      ],
+      "intent_hash": "5089fd4cdd9155b372fa63d29c5f31eccf5877ce2ab01129c2dfa1f46184dae6"
+    }
+  ]
+}

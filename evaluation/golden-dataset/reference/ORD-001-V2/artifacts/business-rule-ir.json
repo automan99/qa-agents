@@ -1,0 +1,40 @@
+{
+  "artifact_id": "BR-IR-ORD-001-V2",
+  "artifact_type": "business_rule_ir",
+  "schema_version": "1.0",
+  "project_id": "ORD",
+  "task_id": "ORD-001-V2",
+  "source_refs": [
+    {
+      "document": "requirements/ORD-001.md",
+      "version": "v2",
+      "section": "规则"
+    }
+  ],
+  "created_by": "reference-v2",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:ae39cb35d355e206013c56c4d3729722f682c7a44127984845f630ec46386059",
+  "status": "draft",
+  "quality_status": "passed",
+  "lineage": [],
+  "supersedes": null,
+  "rules": [
+    {
+      "id": "BR-AMOUNT-001",
+      "content": "订单金额必须在 200 元至 1000 元之间（含边界）。",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "confidence": 1.0,
+      "status": "active"
+    }
+  ]
+}
