@@ -2,12 +2,16 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { ConsoleConfig } from './config.js';
 import { authHook } from './auth.js';
 import { healthRoutes } from './routes/health.js';
+import { runRoutes } from './routes/runs.js';
 import { HttpError } from './errors.js';
 
 export function buildServer(config: ConsoleConfig): FastifyInstance {
   const app = Fastify({ logger: false });
   app.addHook('preHandler', authHook(config));
   app.register(healthRoutes);
+  app.register(async (instance) => {
+    await runRoutes(instance, config);
+  });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof HttpError) {
       return reply
