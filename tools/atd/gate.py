@@ -89,14 +89,18 @@ def _coverage_profile(artifacts: dict) -> str | None:
 def _coverage_active(artifacts: dict) -> bool:
     """台账在场且不是显式 legacy 运行。
 
-    缺少 ``schema_version`` 的合成夹具（含 v2 标记）仍执行覆盖检查；显式
-    非 ``2.0`` 或 ``coverage_profile: legacy`` 跳过，保留旧门禁行为。
+    显式 ``obligation-v1`` + 台账即激活 v2 覆盖检查；这覆盖“迁移后测试用例
+    仍为 schema 1.0”的过渡态，使迁移缺口进入阻塞。缺少 profile 的合成夹具
+    保持原行为：有台账且 schema 缺失/为 ``2.0`` 时激活；显式非 ``2.0`` 跳过。
     """
-    if _coverage_profile(artifacts) == "legacy":
+    profile = _coverage_profile(artifacts)
+    if profile == "legacy":
         return False
     ledger = artifacts.get("coverage_obligation_ir")
     if not isinstance(ledger, dict):
         return False
+    if profile == "obligation-v1":
+        return True
     test_case_ir = artifacts.get("test_case_ir")
     if isinstance(test_case_ir, dict):
         version = test_case_ir.get("schema_version")

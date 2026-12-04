@@ -6,8 +6,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from tools.atd.lifecycle import seal_artifact
+
 ROOT = Path(__file__).resolve().parents[3]
 CLI = ROOT / "tools" / "atd" / "cli.py"
+RULES = ROOT / "rules"
 
 
 def run_cli(*args: str) -> subprocess.CompletedProcess:
@@ -329,6 +332,168 @@ class CoverageCliTest(unittest.TestCase):
             result = run_cli("validate", "--run-dir", str(run))
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("excluded_files", result.stdout + result.stderr)
+
+
+class RunProfileCliTest(unittest.TestCase):
+    """生产 CLI 必须把 run.json.coverage_profile 注入门禁与规则。"""
+
+    def _run_dir(self, tmp: str, profile: str | None) -> Path:
+        run = Path(tmp) / "run"
+        (run / "artifacts").mkdir(parents=True)
+        (run / "gates").mkdir()
+        run_data = {
+            "run_id": "R1",
+            "project_id": "P1",
+            "phases": {},
+            "artifacts": [],
+            "gates": {},
+        }
+        if profile is not None:
+            run_data["coverage_profile"] = profile
+        (run / "run.json").write_text(
+            json.dumps(run_data), encoding="utf-8"
+        )
+        return run
+
+    def _write_g3_artifacts(self, run: Path) -> None:
+        requirement = {
+            "artifact_type": "requirement_ir",
+            "schema_version": "1.0",
+            "requirements": [{"id": "REQ-1", "priority": "P2"}],
+        }
+        point = {
+            "artifact_type": "test_point_ir",
+            "schema_version": "1.0",
+            "test_points": [{
+                "id": "TP-1",
+                "requirement_ids": ["REQ-1"],
+            }],
+        }
+        ledger = {
+            "artifact_type": "coverage_obligation_ir",
+            "obligations": [{
+                "obligation_id": "COB-H1",
+                "origin": "catalog",
+                "family": "boundary",
+                "dimension_id": "bva",
+                "coverage_item": "min",
+                "technique": "bva",
+                "target": {"type": "requirement", "id": "REQ-1"},
+                "risk_level": "HIGH",
+                "required_evidence": [],
+                "source_refs": [],
+                "status": "uncovered",
+                "covered_by": {
+                    "test_point_ids": [], "test_case_ids": [],
+                },
+                "disposition": None,
+            }],
+            "summary": {},
+            "gaps": [],
+        }
+        seal_artifact(ledger)
+        for name, data in (
+            ("requirement-ir.json", requirement),
+            ("test-point-ir.json", point),
+            ("coverage-obligation-ir.json", ledger),
+        ):
+            (run / "artifacts" / name).write_text(
+                json.dumps(data), encoding="utf-8"
+            )
+
+    def test_check_gate_activates_v2_for_migrated_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self._run_dir(tmp, "obligation-v1")
+            self._write_g3_artifacts(run)
+            result = run_cli(
+                "check-gate", "--gate", "G3", "--run-dir", str(run)
+            )
+            self.assertEqual(result.returncode, 1, result.stdout)
+            report = json.loads(result.stdout)
+            self.assertTrue(
+                any("仍未覆盖" in blocker for blocker in report["blockers"]),
+                report["blockers"],
+            )
+
+    def test_check_gate_skips_v2_for_explicit_legacy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self._run_dir(tmp, "legacy")
+            self._write_g3_artifacts(run)
+            result = run_cli(
+                "check-gate", "--gate", "G3", "--run-dir", str(run)
+            )
+            self.assertEqual(result.returncode, 0, result.stdout)
+            report = json.loads(result.stdout)
+            self.assertFalse(
+                any("仍未覆盖" in blocker for blocker in report["blockers"]),
+                report["blockers"],
+            )
+
+    def test_check_gate_reports_malformed_run_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self._run_dir(tmp, None)
+            (run / "run.json").write_text("{not-json", encoding="utf-8")
+            result = run_cli(
+                "check-gate", "--gate", "G3", "--run-dir", str(run)
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("run.json", result.stderr)
+            self.assertEqual(result.stdout, "")
+
+    def _write_rules_artifacts(self, run: Path, with_ledger: bool) -> None:
+        test_case_ir = {
+            "artifact_type": "test_case_ir",
+            "schema_version": "1.0",
+            "test_cases": [],
+        }
+        (run / "artifacts" / "test-case-ir.json").write_text(
+            json.dumps(test_case_ir), encoding="utf-8"
+        )
+        if with_ledger:
+            (run / "artifacts" / "coverage-obligation-ir.json").write_text(
+                json.dumps({
+                    "artifact_type": "coverage_obligation_ir",
+                    "obligations": [],
+                    "summary": {},
+                    "gaps": [],
+                }),
+                encoding="utf-8",
+            )
+
+    def _run_rules(self, run: Path) -> subprocess.CompletedProcess:
+        return run_cli(
+            "check-rules", "--run-dir", str(run), "--rules-root", str(RULES)
+        )
+
+    def test_check_rules_allows_migration_pending_with_ledger(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self._run_dir(tmp, "obligation-v1")
+            self._write_rules_artifacts(run, with_ledger=True)
+            result = self._run_rules(run)
+            report = json.loads(result.stdout)
+            self.assertFalse(
+                any("QA-GOV-003" in error for error in report["errors"]),
+                report["errors"],
+            )
+
+    def test_check_rules_blocks_migrated_profile_without_ledger(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self._run_dir(tmp, "obligation-v1")
+            self._write_rules_artifacts(run, with_ledger=False)
+            result = self._run_rules(run)
+            report = json.loads(result.stdout)
+            self.assertTrue(
+                any("QA-GOV-003" in error for error in report["errors"]),
+                report["errors"],
+            )
+
+    def test_check_rules_reports_malformed_run_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self._run_dir(tmp, None)
+            (run / "run.json").write_text("{not-json", encoding="utf-8")
+            result = self._run_rules(run)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("run.json", result.stderr)
 
 
 if __name__ == "__main__":

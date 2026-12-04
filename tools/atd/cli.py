@@ -497,6 +497,33 @@ def _load_run_json(run_dir: Path) -> dict:
     return load_json(run_path) if run_path.exists() else {}
 
 
+def _load_run_metadata(run_dir: Path) -> tuple[dict, str | None]:
+    """为门禁/规则读取 run.json；缺失返回空元数据，损坏返回显式错误。"""
+    run_path = Path(run_dir) / "run.json"
+    if not run_path.exists():
+        return {}, None
+    try:
+        data = load_json(run_path)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return {}, f"run.json：JSON 无效（{exc}）"
+    if not isinstance(data, dict):
+        return {}, "run.json：顶层必须是对象"
+    return data, None
+
+
+def _artifacts_with_run_metadata(
+    run_dir: Path,
+) -> tuple[dict | None, str | None]:
+    """加载产物并注入 run.json；run.json 损坏时拒绝继续评估。"""
+    artifacts = _load_artifacts(run_dir)
+    run, error = _load_run_metadata(run_dir)
+    if error is not None:
+        return None, error
+    if run:
+        artifacts["run"] = run
+    return artifacts, None
+
+
 def _run_created_at(run_dir: Path) -> str:
     created_at = _load_run_json(run_dir).get("created_at")
     if isinstance(created_at, str) and created_at:
@@ -602,7 +629,10 @@ def _cmd_build_traceability(args: argparse.Namespace) -> int:
 
 def _cmd_check_gate(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir)
-    artifacts = _load_artifacts(run_dir)
+    artifacts, run_error = _artifacts_with_run_metadata(run_dir)
+    if run_error is not None:
+        print(run_error, file=sys.stderr)
+        return 1
     result = check_gate(args.gate, artifacts)
     write_json_atomic(run_dir / "gates" / f"{result['gate']}.json", result)
     record_gate(run_dir, result["gate"], result["status"])
@@ -1214,7 +1244,10 @@ def _cmd_check_rules(args: argparse.Namespace) -> int:
     scopes = args.scope or list(SCOPES)
     facts = set(args.facts) if args.facts else None
     selected, _ = select_rules_layered(effective, scopes, facts)
-    artifacts = _load_artifacts(run_dir)
+    artifacts, run_error = _artifacts_with_run_metadata(run_dir)
+    if run_error is not None:
+        print(run_error, file=sys.stderr)
+        return 1
     errors: list[str] = []
     for rule in selected:
         errors.extend(check_rule_compliance(rule, artifacts))

@@ -484,5 +484,27 @@ class CoverageGateTest(unittest.TestCase):
         self.assertEqual(result["status"], "pass", result["blockers"])
 
 
+    def test_obligation_profile_activates_v2_for_schema_1_cases(self):
+        data = artifacts(obligation_status="uncovered")
+        data["test_case_ir"]["schema_version"] = "1.0"
+        data["run"] = {"coverage_profile": "obligation-v1"}
+
+        result = check_gate("G3", data)
+
+        self.assertEqual(result["status"], "fail", result["blockers"])
+        self.assertTrue(
+            any("仍未覆盖" in blocker for blocker in result["blockers"]),
+            result["blockers"],
+        )
+
+    def test_legacy_profile_skips_v2_even_with_ledger(self):
+        data = artifacts(obligation_status="uncovered")
+        data["run"] = {"coverage_profile": "legacy"}
+
+        result = check_gate("G3", data)
+
+        self.assertEqual(result["status"], "pass", result["blockers"])
+
+
 if __name__ == "__main__":
     unittest.main()

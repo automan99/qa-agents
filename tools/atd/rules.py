@@ -331,12 +331,21 @@ def _test_case_ir_is_legacy(test_case_ir: object) -> bool:
 
 
 def _coverage_ledger(artifacts: dict) -> dict | None:
-    """返回可校验的覆盖义务台账；legacy 运行返回 None（所有校验器跳过）。"""
+    """返回可校验的覆盖义务台账；legacy 运行返回 None（所有校验器跳过）。
+
+    显式 ``obligation-v1`` 即使在 schema 1.0 的迁移过渡态也返回台账，使覆盖
+    与追溯规则运行；显式 ``legacy`` 始终跳过。缺少 profile 时保留原判断。
+    """
     if not isinstance(artifacts, dict):
         return None
     ledger = artifacts.get("coverage_obligation_ir")
     if not isinstance(ledger, dict):
         return None
+    profile = _coverage_profile(artifacts)
+    if profile == "legacy":
+        return None
+    if profile == "obligation-v1":
+        return ledger
     if _test_case_ir_is_legacy(artifacts.get("test_case_ir")):
         return None
     return ledger
@@ -1110,13 +1119,17 @@ def _coverage_profile(artifacts: dict) -> str | None:
 
 
 def _quality_legacy(artifacts: dict) -> bool:
-    """依赖 v2 字段的质量/追溯规则在 legacy 或缺失版本时跳过。
+    """依赖 v2 字段的质量/追溯规则在 legacy 运行时跳过。
 
-    规范要求产物信封带 ``schema_version``；缺失视为无效/合成夹具，按 legacy
-    处理。显式非 ``"2.0"`` 或 ``coverage_profile: legacy`` 同样视为 legacy。
+    只有显式 ``coverage_profile: legacy``，或完全没有 profile 且测试用例不是
+    ``2.0`` 时才跳过。显式 ``obligation-v1`` 即使测试用例仍是 schema 1.0（迁移
+    过渡态）也运行 v2 规则，让迁移缺口成为阻塞。
     """
-    if _coverage_profile(artifacts) == "legacy":
+    profile = _coverage_profile(artifacts)
+    if profile == "legacy":
         return True
+    if profile is not None:
+        return False
     test_case_ir = artifacts.get("test_case_ir")
     if not isinstance(test_case_ir, dict):
         return True
@@ -1695,26 +1708,33 @@ def _validate_schema_version_profile(
     rule: dict, artifacts: dict
 ) -> list[str]:
     rule_id = rule.get("id", "<unknown>")
-    test_case_ir = artifacts.get("test_case_ir")
-    if not isinstance(test_case_ir, dict):
-        return []
     profile = _coverage_profile(artifacts)
     if profile is None:
+        return []
+    test_case_ir = artifacts.get("test_case_ir")
+    if not isinstance(test_case_ir, dict):
         return []
     version = test_case_ir.get("schema_version")
     if version is None:
         return []
     version = str(version)
-    if profile == "legacy" and version == "2.0":
+    if profile == "legacy":
+        # 唯一例外不存在：legacy 运行不得声称 2.0 用例 schema。
+        if version == "2.0":
+            return [
+                f"coverage_profile=legacy 与 test_case_ir.schema_version=2.0 "
+                f"不一致（规则 {rule_id}）"
+            ]
+        return []
+    if profile == "obligation-v1":
+        if version == "2.0":
+            return []
+        # 迁移过渡态：schema 1.0 可以接受，但必须有台账承接 pending 义务。
+        if isinstance(artifacts.get("coverage_obligation_ir"), dict):
+            return []
         return [
-            f"coverage_profile=legacy 与 test_case_ir.schema_version=2.0 "
-            f"不一致（规则 {rule_id}）"
-        ]
-    if profile == "obligation-v1" and version != "2.0":
-        return [
-            f"coverage_profile=obligation-v1 与 "
-            f"test_case_ir.schema_version={version} 不一致"
-            f"（规则 {rule_id}）"
+            f"coverage_profile=obligation-v1 但缺少 "
+            f"coverage_obligation_ir 台账（规则 {rule_id}）"
         ]
     return []
 

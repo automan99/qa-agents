@@ -521,6 +521,28 @@ class QualityRulesTest(unittest.TestCase):
             check("QA-GOV-003", "schema_version_profile", data)
         )
 
+    def test_schema_profile_allows_migration_pending_with_ledger(self):
+        data = {
+            "coverage_profile": "obligation-v1",
+            "test_case_ir": {"schema_version": "1.0", "test_cases": []},
+            "coverage_obligation_ir": {"obligations": []},
+        }
+        self.assertEqual(
+            check("QA-GOV-003", "schema_version_profile", data), []
+        )
+
+    def test_obligation_profile_runs_v2_quality_rules_on_schema_1(self):
+        data = {
+            "coverage_profile": "obligation-v1",
+            "test_case_ir": {
+                "schema_version": "1.0",
+                "test_cases": [{"case_id": "TC-1", "steps": ["提交订单"]}],
+            },
+        }
+        errors = check("QA-CASE-101", "iso29119_fields_present", data)
+        self.assertTrue(errors)
+        self.assertTrue(any("ISO 29119-3" in error for error in errors))
+
     # -- 分发表与规则文件 ----------------------------------------------------
     def test_validator_dispatch_table_covers_all_quality_names(self):
         expected = {
