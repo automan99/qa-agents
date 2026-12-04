@@ -33,7 +33,7 @@ describe('app routes and shell', () => {
     const runLink = within(sidebar).getByRole('link', { name: '运行列表' });
 
     expect(runLink).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByText('运行列表尚未实现')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '运行列表' })).toBeInTheDocument();
   });
 
   it('navigates through the sidebar', () => {
