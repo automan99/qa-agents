@@ -1402,6 +1402,7 @@ def _generate_state(
                     continue
                 guards = transition.get("guards")
                 guard = guards if isinstance(guards, list) and guards else transition.get("guard")
+                transition_pending = _is_pending(transition)
                 add(
                     {
                         **base_target,
@@ -1416,6 +1417,12 @@ def _generate_state(
                         "to_state": item["to"],
                         "guard": guard,
                     },
+                    status="pending" if transition_pending else None,
+                    question=(
+                        f"迁移 {item['from']} -{item['event']}-> {item['to']} "
+                        "状态为 pending_confirmation，请确认后再生成覆盖义务。"
+                        if transition_pending else None
+                    ),
                 )
             continue
 
@@ -1425,6 +1432,7 @@ def _generate_state(
                 side_effects = transition.get("side_effects")
                 if not (isinstance(side_effects, list) and side_effects):
                     continue
+                transition_pending = _is_pending(transition)
                 add(
                     {
                         **base_target,
@@ -1438,6 +1446,12 @@ def _generate_state(
                         "event": item["event"],
                         "expected_effect": side_effects,
                     },
+                    status="pending" if transition_pending else None,
+                    question=(
+                        f"迁移 {item['from']} -{item['event']}-> {item['to']} "
+                        "状态为 pending_confirmation，请确认后再生成覆盖义务。"
+                        if transition_pending else None
+                    ),
                 )
             continue
 
