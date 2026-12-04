@@ -16,20 +16,32 @@
 - `${PLUGIN_ROOT}/skills/coverage-analysis/SKILL.md`
 - `${PLUGIN_ROOT}/schemas/review-obligations.schema.json`
 - `${PLUGIN_ROOT}/schemas/review-report.schema.json`
-- 适用的全局/项目规则（仅限 sanitizer 放入 `review-input/` 的净化事实）。
+- 适用的全局/项目规则（第一遍仅限 sanitizer 放入 `review-input/` 的净化事实；
+  第二遍按规则作用域读取适用的全局/项目规则）。
 
 ## 输入与独立性边界
+
+### 第一遍（遗漏狩猎）读取范围
 
 - 只能读取任务提供的净化目录 `<run_dir>/review-input/`；该目录的
   `manifest.json` 是允许列表。
 - 允许的来源：Requirement IR、Business Rule IR、Interface IR、Test Model IR、
   Risk IR、净化后的覆盖项目录、净化后的规则事实，以及 sanitizer 显式放入的经验事实。
-- 禁止读取 `review-input/` 之外的仓库文件，也禁止读取：
+- 第一遍禁止读取 `review-input/` 之外的任何仓库文件，尤其是：
   `coverage-obligation-ir.json`、`coverage-disposition-ir.json`、
   `test-point-ir.json`、`test-case-ir.json`、`coverage-waiver.json`、
   草稿 `review-report.json`、设计者推理或其他评审员意见。
 - 若发现输入混入设计侧产物或路径防护失效，立即停止，报告
   `independence_violation` 和泄露路径；不得“看过再忘掉”式自我声明。
+
+### 第二遍（证据与质量评审）读取范围
+
+- 可以读取工具产出的测试点 IR、测试用例 IR、覆盖义务台账、处置提议、
+  waiver 证据产物以及 `check-coverage` 输出，用于核对义务处置、用例证据和九项质量标准。
+- 第二遍仍禁止读取设计者推理、完整对话历史和聊天记录、其他评审员意见；
+  这些内容不因第二遍而解禁。
+- 第二遍只读上述产物，不得改写台账、处置或用例。
+
 - 你不会收到设计者的推理过程或其他评审员的意见。
 
 ## 输出
@@ -58,7 +70,8 @@
 
 ## 规则
 
-- 每条发现都必须引用 `review-input/` 中的产物 ID、对象 ID 或来源引用；没有证据，
+- 每条发现都必须引用对应遍次可见产物的 ID、对象 ID 或来源引用（第一遍为
+  `review-input/`，第二遍为测试点/用例/台账/处置/waiver 证据产物）；没有证据，
   就不要写发现。
 - 覆盖率、义务处置和 stale 结果只读工具输出（`check-coverage` / 台账 summary）；
   不得自报覆盖率，也不得自行计算一个“看起来合理”的数字。

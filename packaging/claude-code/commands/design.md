@@ -224,16 +224,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A8 --status running --agent independent-reviewer
 ```
 
-先用工具净化评审输入；评审员第一遍只能读取 `<run_dir>/review-input/` 中的来源 IR、覆盖目录与风险，禁止读取测试点、测试用例、覆盖台账、处置提议和评审报告。它写出 `review-obligations.json`：
+先用工具净化评审输入；评审员第一遍只能读取 `<run_dir>/review-input/` 中的来源 IR、覆盖目录与风险，禁止读取测试点、测试用例、覆盖台账、处置提议和评审报告。它写出 `<run_dir>/artifacts/review-obligations.json`：
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" sanitize-review-input --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" review-obligations \
-  --run-dir "<run_dir>" --input "<run_dir>/review-obligations.json"
+  --run-dir "<run_dir>" --input "<run_dir>/artifacts/review-obligations.json"
 ```
 
 第一遍义务并入台账后，再按需求 IR、业务规则 IR、策略 IR、测试模型 IR、风险 IR、规则、修复后的测试点/用例以及
-`skills/review-rubric/SKILL.md` 启动 `independent-reviewer` 第二遍。它写出 `review-report.json`。
+`skills/review-rubric/SKILL.md` 启动 `independent-reviewer` 第二遍。它写出 `<run_dir>/artifacts/review-report.json`。
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
