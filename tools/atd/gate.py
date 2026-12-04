@@ -71,6 +71,9 @@ def _non_empty(value: object) -> bool:
     return True
 
 
+_RECOGNIZED_COVERAGE_PROFILES = frozenset({"legacy", "obligation-v1"})
+
+
 def _coverage_profile(artifacts: dict) -> str | None:
     value = artifacts.get("coverage_profile")
     if isinstance(value, str):
@@ -90,7 +93,8 @@ def _coverage_active(artifacts: dict) -> bool:
     """台账在场且不是显式 legacy 运行。
 
     显式 ``obligation-v1`` + 台账即激活 v2 覆盖检查；这覆盖“迁移后测试用例
-    仍为 schema 1.0”的过渡态，使迁移缺口进入阻塞。缺少 profile 的合成夹具
+    仍为 schema 1.0”的过渡态，使迁移缺口进入阻塞。未知 profile 只要有台账也
+    按 v2 检查（fail closed），不会被当作 legacy 放过。缺少 profile 的合成夹具
     保持原行为：有台账且 schema 缺失/为 ``2.0`` 时激活；显式非 ``2.0`` 跳过。
     """
     profile = _coverage_profile(artifacts)
@@ -100,6 +104,9 @@ def _coverage_active(artifacts: dict) -> bool:
     if not isinstance(ledger, dict):
         return False
     if profile == "obligation-v1":
+        return True
+    if profile is not None and profile not in _RECOGNIZED_COVERAGE_PROFILES:
+        # 未知 profile 不按 legacy 放过；有台账即按 v2 检查（fail closed）。
         return True
     test_case_ir = artifacts.get("test_case_ir")
     if isinstance(test_case_ir, dict):

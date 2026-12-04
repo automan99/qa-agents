@@ -531,6 +531,28 @@ class QualityRulesTest(unittest.TestCase):
             check("QA-GOV-003", "schema_version_profile", data), []
         )
 
+    def test_schema_profile_blocks_v2_without_ledger(self):
+        data = {
+            "coverage_profile": "obligation-v1",
+            "test_case_ir": {"schema_version": "2.0", "test_cases": []},
+        }
+        errors = check("QA-GOV-003", "schema_version_profile", data)
+        self.assertTrue(
+            any("coverage_obligation_ir" in error for error in errors),
+            errors,
+        )
+
+    def test_schema_profile_blocks_unknown_profile(self):
+        data = {
+            "coverage_profile": "obligation-v2",
+            "test_case_ir": {"schema_version": "1.0", "test_cases": []},
+        }
+        errors = check("QA-GOV-003", "schema_version_profile", data)
+        self.assertTrue(
+            any("未知 coverage_profile" in error for error in errors),
+            errors,
+        )
+
     def test_obligation_profile_runs_v2_quality_rules_on_schema_1(self):
         data = {
             "coverage_profile": "obligation-v1",

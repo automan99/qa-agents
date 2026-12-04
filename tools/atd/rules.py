@@ -1100,6 +1100,9 @@ def _case_label(case: dict) -> str:
     return str(case.get("case_id") or "<unknown>")
 
 
+RECOGNIZED_COVERAGE_PROFILES = frozenset({"legacy", "obligation-v1"})
+
+
 def _coverage_profile(artifacts: dict) -> str | None:
     """读取 coverage_profile，兼容直接字段与 run 产物包裹。"""
     value = artifacts.get("coverage_profile")
@@ -1123,7 +1126,8 @@ def _quality_legacy(artifacts: dict) -> bool:
 
     只有显式 ``coverage_profile: legacy``，或完全没有 profile 且测试用例不是
     ``2.0`` 时才跳过。显式 ``obligation-v1`` 即使测试用例仍是 schema 1.0（迁移
-    过渡态）也运行 v2 规则，让迁移缺口成为阻塞。
+    过渡态）也运行 v2 规则，让迁移缺口成为阻塞。未知 profile 一律不当作
+    legacy（fail closed），从而继续执行业务质量规则。
     """
     profile = _coverage_profile(artifacts)
     if profile == "legacy":
@@ -1711,6 +1715,8 @@ def _validate_schema_version_profile(
     profile = _coverage_profile(artifacts)
     if profile is None:
         return []
+    if profile not in RECOGNIZED_COVERAGE_PROFILES:
+        return [f"未知 coverage_profile={profile!r}（规则 {rule_id}）"]
     test_case_ir = artifacts.get("test_case_ir")
     if not isinstance(test_case_ir, dict):
         return []
@@ -1727,14 +1733,21 @@ def _validate_schema_version_profile(
             ]
         return []
     if profile == "obligation-v1":
-        if version == "2.0":
-            return []
-        # 迁移过渡态：schema 1.0 可以接受，但必须有台账承接 pending 义务。
-        if isinstance(artifacts.get("coverage_obligation_ir"), dict):
+        has_ledger = isinstance(
+            artifacts.get("coverage_obligation_ir"), dict
+        )
+        if not has_ledger:
+            return [
+                f"coverage_profile=obligation-v1 但缺少 "
+                f"coverage_obligation_ir 台账（规则 {rule_id}）"
+            ]
+        # 迁移过渡态：schema 1.0 可以接受，只要有台账承接 pending 义务。
+        if version in {"1.0", "2.0"}:
             return []
         return [
-            f"coverage_profile=obligation-v1 但缺少 "
-            f"coverage_obligation_ir 台账（规则 {rule_id}）"
+            f"coverage_profile=obligation-v1 与未知 "
+            f"test_case_ir.schema_version={version} 不一致"
+            f"（规则 {rule_id}）"
         ]
     return []
 

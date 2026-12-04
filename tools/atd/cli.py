@@ -497,17 +497,18 @@ def _load_run_json(run_dir: Path) -> dict:
     return load_json(run_path) if run_path.exists() else {}
 
 
-def _load_run_metadata(run_dir: Path) -> tuple[dict, str | None]:
-    """为门禁/规则读取 run.json；缺失返回空元数据，损坏返回显式错误。"""
+def _load_run_metadata(run_dir: Path) -> tuple[dict | None, str | None]:
+    """为门禁/规则读取 run.json；缺失返回 None，损坏返回显式错误。"""
     run_path = Path(run_dir) / "run.json"
     if not run_path.exists():
-        return {}, None
+        return None, None
     try:
         data = load_json(run_path)
-    except (OSError, ValueError, json.JSONDecodeError) as exc:
-        return {}, f"run.json：JSON 无效（{exc}）"
+    except (OSError, ValueError) as exc:
+        return None, f"run.json：JSON 无效（{exc}）"
     if not isinstance(data, dict):
-        return {}, "run.json：顶层必须是对象"
+        # 合法 JSON 但不是对象：拒绝继续评估（fail closed）。
+        return None, "run.json：顶层必须是对象"
     return data, None
 
 
@@ -519,7 +520,8 @@ def _artifacts_with_run_metadata(
     run, error = _load_run_metadata(run_dir)
     if error is not None:
         return None, error
-    if run:
+    if run is not None:
+        # 空对象也是“已声明无 profile”，仍需注入以表明 run.json 在场。
         artifacts["run"] = run
     return artifacts, None
 

@@ -440,6 +440,17 @@ class RunProfileCliTest(unittest.TestCase):
             self.assertIn("run.json", result.stderr)
             self.assertEqual(result.stdout, "")
 
+    def test_empty_run_json_is_still_injected(self):
+        from tools.atd import cli as cli_module
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self._run_dir(tmp, None)
+            (run / "run.json").write_text("{}", encoding="utf-8")
+            artifacts, error = cli_module._artifacts_with_run_metadata(run)
+            self.assertIsNone(error)
+            self.assertIn("run", artifacts)
+            self.assertEqual(artifacts["run"], {})
+
     def _write_rules_artifacts(self, run: Path, with_ledger: bool) -> None:
         test_case_ir = {
             "artifact_type": "test_case_ir",

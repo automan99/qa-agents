@@ -7,9 +7,10 @@ type: mandatory
 condition:
   - artifact_contains_test_case
 instruction:
-  - coverage_profile 与 test_case_ir.schema_version 必须一致
+  - coverage_profile 必须是 legacy 或 obligation-v1；未知值一律阻塞
   - legacy 运行不得声称 2.0 用例 schema
-  - obligation-v1 运行必须使用 2.0 用例 schema
+  - obligation-v1 迁移过渡态允许 test_case_ir.schema_version 1.0，但必须存在 coverage_obligation_ir 台账
+  - obligation-v1 缺少台账时一律阻塞（schema 1.0 与 2.0 均不例外）
 validation:
   - schema_version_profile
 severity: blocker
