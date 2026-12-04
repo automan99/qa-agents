@@ -154,12 +154,32 @@ def _check_summary_counts(ledger: dict, obligations: list[dict]) -> list[str]:
     return problems
 
 
+def _coverage_profile(artifacts: dict) -> str | None:
+    """读取显式覆盖 profile；兼容直接字段与 run 元数据包裹。"""
+    value = artifacts.get("coverage_profile")
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        profile = value.get("coverage_profile") or value.get("profile")
+        if isinstance(profile, str):
+            return profile
+    for key in ("run", "run_manifest", "run_json", "run_metadata"):
+        row = artifacts.get(key)
+        if isinstance(row, dict) and isinstance(
+            row.get("coverage_profile"), str
+        ):
+            return row["coverage_profile"]
+    return None
+
+
 def check_coverage_invariants(
     artifacts: dict[str, dict], invariants: dict
 ) -> list[str]:
-    """校验覆盖义务台账一致性；没有台账时视为不适用。"""
+    """校验覆盖义务台账一致性；legacy 或没有台账时视为不适用。"""
     config = invariants.get("coverage")
     if not isinstance(config, dict):
+        return []
+    if _coverage_profile(artifacts) == "legacy":
         return []
     ledger = artifacts.get("coverage_obligation_ir")
     if not isinstance(ledger, dict):
@@ -257,6 +277,17 @@ def main() -> int:
     run_dir = Path(args.run_dir)
     invariants = load_json(INVARIANTS)
     artifacts = load_artifacts(run_dir)
+    run_path = run_dir / "run.json"
+    run_metadata = None
+    if run_path.is_file():
+        try:
+            run_metadata = load_json(run_path)
+        except (OSError, ValueError):
+            run_metadata = None
+    gate_artifacts = dict(artifacts)
+    if isinstance(run_metadata, dict):
+        # 让门禁和覆盖不变量读取 run.json 的 coverage_profile。
+        gate_artifacts["run"] = run_metadata
     problems: list[str] = []
 
     for artifact_type in invariants["required_artifacts"]:
@@ -277,9 +308,9 @@ def main() -> int:
         for case_id in traceability["orphans"]["test_cases"]:
             problems.append(f"orphan test case: {case_id}")
 
-    problems.extend(check_coverage_invariants(artifacts, invariants))
+    problems.extend(check_coverage_invariants(gate_artifacts, invariants))
 
-    g1 = check_gate("G1", artifacts)
+    g1 = check_gate("G1", gate_artifacts)
     if g1["status"] != invariants["expected_gate_g1"]:
         problems.append(
             f"G1 expected {invariants['expected_gate_g1']}, got {g1['status']}"

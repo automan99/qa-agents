@@ -71,6 +71,7 @@ def init_run(
         "created_at": utc_now(),
         "schema_version": versions.get("core_schema_version", "1.0"),
         "tool_contract_version": versions.get("tool_contract_version", "1.0"),
+        "coverage_profile": "obligation-v1",
         "inputs": inputs,
         "phases": {
             phase: {"status": "pending"}

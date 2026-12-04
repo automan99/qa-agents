@@ -144,11 +144,14 @@ python3 tools/atd/cli.py transition-artifact \
 python3 tools/atd/cli.py verify-lifecycle --run-dir <run> [--baseline-dir <baseline>]
 python3 tools/atd/cli.py recover-lifecycle --run-dir <run>
 python3 tools/atd/cli.py migrate-run --run-dir <run> [--apply]
+python3 -m tools.atd.migrate coverage-profile --run-dir <run> [--apply]
 ```
 
 `draft → validating` 会封存 `content_hash`；批准需要 `quality_status: passed`、评审门禁（首次设计为 `G4`，变更为 `C-G4`），以及通过的 `review_report`/`regression_report`。当评审报告的 `target_artifacts` 包含该产物时，以该定向报告为准。发布需要运行门禁（`G5` 或 `C-G4`）。每次状态迁移都会持有排他运行锁，并写入恢复日志，所以中断的迁移可以由 `recover-lifecycle` 接着完成。设置 `ATD_LEDGER_KEY` 可对生命周期台账做 HMAC 签名；此后 `verify-lifecycle` 能发现台账篡改，也会拒绝在缺少密钥时校验已签名的运行。已发布载荷不可变，并会与 `run.json` 台账核对。`publish-baseline` 会封存每个复制的产物；`verify-lifecycle --baseline-dir` 会重新校验基线 `manifest.json` 中的文件哈希，并拒绝未列出或被修改的文件。
 
 `migrate-run` 先做 dry-run，检查哪些非草稿产物使用了非标准哈希或缺少台账条目；确认后再用 `--apply` 封存并补记。若产物哈希与现有台账条目对不上，就视为被篡改，直接拒绝。
+
+`migrate-coverage-profile` 同样默认 dry-run：它只报告将要写入的 profile、由可解析结构化来源生成的义务台账、无法推导而保留为 `pending` 的义务，以及被标记为废弃的来源。加 `--apply` 后才会设置 `run.json.coverage_profile: obligation-v1` 并写出确定性的 `coverage-obligation-ir.json`。迁移不会删除来源：废弃条目只是记录进台账的 `exclusions[]`，因此分母不会被悄悄降低；无法从来源推导的事实保持 `pending`，绝不伪造覆盖。若完全没有可解析的结构化来源 IR，迁移会拒绝写入，而不是产出零分母台账。
 
 ## v2 覆盖义务与质量标准
 
@@ -190,9 +193,17 @@ v2 把“测试设计完整性”从“每条需求至少被一个测试点碰�
 
 ### legacy profile
 
-旧运行在 `run.json` 中标记 `coverage_profile: legacy`；G3/G4 跳过 v2 义务规则，
-保留原有覆盖率与可追溯性检查。新运行默认 `coverage_profile: obligation-v1`。
-legacy 默认永久可读，但新运行不再产生 legacy。
+旧运行如果 `run.json` 没有 `coverage_profile`，或显式标记 `coverage_profile: legacy`，
+或 `test_case_ir.schema_version` 显式为非 `2.0` 版本，就按 legacy 读取：G3/G4 跳过
+v2 义务规则，保留原有覆盖率与可追溯性检查。显式 `schema_version: "1.0"` 本身就足以
+声明 legacy，无需改动旧目录。新运行由 `init-run` 默认写入
+`coverage_profile: obligation-v1`；迁移后的运行同样使用该 profile。legacy 默认
+永久可读，但新运行不再产生 legacy。
+
+`conformance/run_conformance.py` 与 `evaluation/run_golden_eval.py` 会读取
+`run.json.coverage_profile`：legacy 运行跳过覆盖不变量检查；v2 运行（显式
+`obligation-v1` 或 `test_case_ir.schema_version: "2.0"`）必须提供
+`coverage-obligation-ir.json`，否则黄金评估直接报缺失。
 
 ## 进度
 
