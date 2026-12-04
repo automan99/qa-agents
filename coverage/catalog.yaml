@@ -1,0 +1,338 @@
+catalog_version: "1.0.0"
+
+defaults:
+  required_evidence_fields: [test_point_id, expected_result]
+  not_applicable_requires: [rationale, source_refs]
+  waiver_requires_human_approval_at: [CRITICAL, HIGH]
+  pending_blocks_at: [CRITICAL, HIGH]
+
+predicates:
+  always: "所有目标"
+  has_ordered_boundary: "需求或接口参数存在 min/max/length/range"
+  has_condition_combinations: "业务规则有 conditions，或存在 decision_table 模型"
+  has_state_model: "存在 state_transition 模型或 requirement.states"
+  has_roles: "存在角色/权限声明或 role_permission 模型"
+  has_data_entity: "存在数据实体、字段约束或 data_relation 模型"
+  has_parameter_model: "存在 parameter_model 模型或接口参数组合"
+  has_interface_operation: "存在 Interface IR operation"
+  has_exception_path: "requirement.exceptions 或 rule.exceptions 非空"
+  has_temporal_field: "存在日期/时间/到期/调度字段"
+  has_locale_field: "存在货币/语言/地区/文本长度敏感字段"
+  has_file_field: "存在上传/下载字段"
+  has_event_contract: "存在事件/消息/队列契约"
+  has_nonfunctional: "requirement.type=nonfunctional"
+  has_security: "存在认证/授权/敏感数据要求"
+  has_history: "经验库有适用缺陷模式"
+
+families:
+  - id: requirement
+    dimensions:
+      - id: REQ
+        technique: requirement-coverage
+        applies_when: always
+        coverage_items:
+          - {id: requirement, label: 每条需求}
+        required_evidence:
+          - {field: requirement_id}
+          - {field: test_point_id}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: AC
+        technique: acceptance-criteria-coverage
+        applies_when: always
+        coverage_items:
+          - {id: acceptance_criterion, label: 每条验收标准}
+        required_evidence:
+          - {field: requirement_id}
+          - {field: test_point_id}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+
+  - id: functional
+    dimensions:
+      - id: EP-VALID
+        technique: equivalence-partitioning
+        applies_when: always
+        coverage_items:
+          - {id: valid_partition, label: 有效分区}
+        required_evidence:
+          - {field: input_partition}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: [valid_partition]
+          LOW: [valid_partition]
+      - id: EP-INVALID
+        technique: equivalence-partitioning
+        applies_when: always
+        coverage_items:
+          - {id: invalid_partition, label: 无效分区}
+        required_evidence:
+          - {field: input_partition}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: [invalid_partition]
+          LOW: all
+      - id: RULE
+        technique: decision-table
+        applies_when: has_condition_combinations
+        coverage_items:
+          - {id: business_rule, label: 业务规则}
+        required_evidence:
+          - {field: condition_values}
+          - {field: expected_action}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: [business_rule]
+          LOW: [business_rule]
+
+  - id: boundary
+    dimensions:
+      - id: BVA
+        technique: boundary-value
+        applies_when: has_ordered_boundary
+        coverage_items:
+          - {id: min, label: 最小值}
+          - {id: min_inside, label: 最小值内侧}
+          - {id: min_outside, label: 最小值外侧}
+          - {id: max, label: 最大值}
+          - {id: max_inside, label: 最大值内侧}
+          - {id: max_outside, label: 最大值外侧}
+        required_evidence:
+          - {field: boundary_field}
+          - {field: boundary_value}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: [min, max, min_outside, max_outside]
+          LOW: [min, max]
+      - id: LENGTH
+        technique: boundary-value
+        applies_when: has_ordered_boundary
+        coverage_items:
+          - {id: min_length, label: 最小长度}
+          - {id: max_length, label: 最大长度}
+          - {id: max_length_plus_one, label: 最大长度 +1}
+        required_evidence:
+          - {field: boundary_field}
+          - {field: boundary_value}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: [min_length, max_length]
+          LOW: [min_length]
+      - id: COLLECTION
+        technique: collection-coverage
+        applies_when: has_data_entity
+        coverage_items:
+          - {id: empty, label: 空集合}
+          - {id: single, label: 单元素}
+          - {id: max, label: 最大集合}
+          - {id: max_plus_one, label: 最大集合 +1}
+        required_evidence:
+          - {field: boundary_field}
+          - {field: boundary_value}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: [empty, single, max]
+          LOW: [empty]
+      - id: DECIMAL
+        technique: boundary-value
+        applies_when: has_ordered_boundary
+        coverage_items:
+          - {id: precision, label: 精度}
+        required_evidence:
+          - {field: boundary_field}
+          - {field: boundary_value}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: [precision]
+          LOW: [precision]
+
+  - id: exception
+    dimensions:
+      - id: "NULL"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: "null", label: 空值/缺失}
+        required_evidence:
+          - {field: invalid_input}
+          - {field: expected_error}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "FORMAT"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: format, label: 格式错误}
+        required_evidence:
+          - {field: invalid_input}
+          - {field: expected_error}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "TYPE"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: type, label: 类型错误}
+        required_evidence:
+          - {field: invalid_input}
+          - {field: expected_error}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "RANGE"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: range, label: 越界}
+        required_evidence:
+          - {field: invalid_input}
+          - {field: expected_error}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "TIMEOUT"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: timeout, label: 超时}
+        required_evidence:
+          - {field: failure_mode}
+          - {field: expected_error}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "NETWORK"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: network, label: 断网}
+        required_evidence:
+          - {field: failure_mode}
+          - {field: expected_recovery}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "RETRY"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: retry, label: 重试}
+        required_evidence:
+          - {field: failure_mode}
+          - {field: expected_recovery}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "PARTIAL"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: partial, label: 部分成功}
+        required_evidence:
+          - {field: failure_mode}
+          - {field: expected_recovery}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "CONCURRENCY"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: concurrency, label: 并发冲突}
+        required_evidence:
+          - {field: failure_mode}
+          - {field: expected_error}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "RESOURCE"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: resource, label: 资源耗尽}
+        required_evidence:
+          - {field: failure_mode}
+          - {field: expected_recovery}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "RECOVERY"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: recovery, label: 恢复}
+        required_evidence:
+          - {field: failure_mode}
+          - {field: expected_recovery}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "CANCEL"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: cancel, label: 取消}
+        required_evidence:
+          - {field: failure_mode}
+          - {field: expected_recovery}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: "DEPENDENCY"
+        technique: exception-handling
+        applies_when: has_exception_path
+        coverage_items:
+          - {id: dependency, label: 依赖失败}
+        required_evidence:
+          - {field: failure_mode}
+          - {field: expected_error}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
