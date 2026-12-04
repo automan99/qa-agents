@@ -14,7 +14,8 @@ class CoverageCatalogTest(unittest.TestCase):
             {family["id"] for family in catalog["families"]},
             {
                 "requirement", "functional", "boundary", "exception",
-                "decision", "state", "permission",
+                "decision", "state", "permission", "data", "interface",
+                "quality", "security", "time", "i18n",
             },
         )
 

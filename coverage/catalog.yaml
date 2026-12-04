@@ -15,7 +15,7 @@ predicates:
   has_state_model: "存在 state_transition 模型或 requirement.states"
   has_roles: "存在角色/权限声明或 role_permission 模型"
   has_data_entity: "存在数据实体、字段约束或 data_relation 模型"
-  has_parameter_model: "存在 parameter_model 模型或接口参数组合"
+  has_parameter_model: "存在 parameter_model 模型或接口含至少 3 个参数"
   has_interface_operation: "存在 Interface IR operation"
   has_exception_path: "requirement.exceptions 或 rule.exceptions 非空"
   has_temporal_field: "存在日期/时间/到期/调度字段"
@@ -592,3 +592,794 @@ families:
           HIGH: all
           MEDIUM: []
           LOW: []
+
+  - id: data
+    dimensions:
+      - id: CRUD
+        technique: data-lifecycle
+        applies_when: has_data_entity
+        coverage_items:
+          - {id: create, label: 创建}
+          - {id: read, label: 读取}
+          - {id: update, label: 更新}
+          - {id: delete, label: 删除}
+        required_evidence:
+          - {field: entity}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: CONSTRAINT
+        technique: data-constraint
+        applies_when: has_data_entity
+        coverage_items:
+          - {id: required, label: 必填}
+          - {id: unique, label: 唯一}
+          - {id: referential, label: 引用完整性}
+          - {id: consistency, label: 一致性}
+        required_evidence:
+          - {field: entity}
+          - {field: constraint_type}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: IDEMPOTENCY
+        technique: data-lifecycle
+        applies_when: has_data_entity
+        coverage_items:
+          - {id: idempotency, label: 幂等}
+        required_evidence:
+          - {field: operation}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: TRANSACTION
+        technique: data-lifecycle
+        applies_when: has_data_entity
+        coverage_items:
+          - {id: transaction, label: 事务}
+        required_evidence:
+          - {field: operation}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: ROLLBACK
+        technique: data-lifecycle
+        applies_when: has_data_entity
+        coverage_items:
+          - {id: rollback, label: 回滚}
+        required_evidence:
+          - {field: operation}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: MIGRATION
+        technique: data-lifecycle
+        applies_when: has_data_entity
+        coverage_items:
+          - {id: migration, label: 数据迁移}
+        required_evidence:
+          - {field: entity}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: RETENTION
+        technique: data-lifecycle
+        applies_when: has_data_entity
+        coverage_items:
+          - {id: retention, label: 数据保留}
+        required_evidence:
+          - {field: entity}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: SOFT-DELETE
+        technique: data-lifecycle
+        applies_when: has_data_entity
+        coverage_items:
+          - {id: soft_delete, label: 软删除}
+        required_evidence:
+          - {field: entity}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: AUDIT
+        technique: data-lifecycle
+        applies_when: has_data_entity
+        coverage_items:
+          - {id: audit, label: 审计}
+        required_evidence:
+          - {field: entity}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: PARAM
+        technique: combinatorial
+        applies_when: has_parameter_model
+        coverage_items:
+          - {id: param_tuple, label: 参数组合元组}
+        required_evidence:
+          - {field: parameter_values}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+
+  - id: interface
+    dimensions:
+      - id: OP
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: operation, label: 每个接口操作}
+        required_evidence:
+          - {field: operation_id}
+          - {field: method}
+          - {field: path}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: PARAM-REQUIRED
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: parameter_required, label: 必填参数}
+        required_evidence:
+          - {field: operation_id}
+          - {field: parameter_name}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: PARAM-OPTIONAL
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: parameter_optional, label: 可选参数}
+        required_evidence:
+          - {field: operation_id}
+          - {field: parameter_name}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: ENUM
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: enum, label: 枚举参数}
+        required_evidence:
+          - {field: operation_id}
+          - {field: parameter_name}
+          - {field: allowed_values}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: FORMAT
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: format, label: 格式约束}
+        required_evidence:
+          - {field: operation_id}
+          - {field: parameter_name}
+          - {field: expected_format}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: BOUNDARY
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: parameter_boundary, label: 参数边界}
+        required_evidence:
+          - {field: operation_id}
+          - {field: parameter_name}
+          - {field: boundary_field}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: BODY
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: body, label: 请求体}
+        required_evidence:
+          - {field: operation_id}
+          - {field: parameter_name}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: STATUS-2XX
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: status_2xx, label: 2xx 响应}
+        required_evidence:
+          - {field: operation_id}
+          - {field: status_code}
+          - {field: expected_status}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: STATUS-4XX
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: status_4xx, label: 4xx 响应}
+        required_evidence:
+          - {field: operation_id}
+          - {field: status_code}
+          - {field: expected_status}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: STATUS-5XX
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: status_5xx, label: 5xx 响应}
+        required_evidence:
+          - {field: operation_id}
+          - {field: status_code}
+          - {field: expected_status}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: ERROR-BODY
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: error_body, label: 错误响应体}
+        required_evidence:
+          - {field: operation_id}
+          - {field: expected_status}
+          - {field: expected_schema}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: AUTHN
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: authn, label: 认证}
+        required_evidence:
+          - {field: operation_id}
+          - {field: security_control}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: AUTHZ
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: authz, label: 授权}
+        required_evidence:
+          - {field: operation_id}
+          - {field: security_control}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: CONTENT-TYPE
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: content_type, label: 内容类型}
+        required_evidence:
+          - {field: operation_id}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: IDEMPOTENCY
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: idempotency, label: 幂等}
+        required_evidence:
+          - {field: operation_id}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: PAGINATION
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: pagination, label: 分页}
+        required_evidence:
+          - {field: operation_id}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: SORT-FILTER
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: sort_filter, label: 排序过滤}
+        required_evidence:
+          - {field: operation_id}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: VERSION
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: version, label: 版本}
+        required_evidence:
+          - {field: operation_id}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: RATE-LIMIT
+        technique: interface-coverage
+        applies_when: has_interface_operation
+        coverage_items:
+          - {id: rate_limit, label: 限流}
+        required_evidence:
+          - {field: operation_id}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+
+  - id: quality
+    dimensions:
+      - id: PERF
+        technique: nonfunctional-coverage
+        applies_when: has_nonfunctional
+        coverage_items:
+          - {id: perf, label: 性能}
+        required_evidence:
+          - {field: requirement_id}
+          - {field: expected_threshold}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: RELIABILITY
+        technique: nonfunctional-coverage
+        applies_when: has_nonfunctional
+        coverage_items:
+          - {id: reliability, label: 可靠性}
+        required_evidence:
+          - {field: requirement_id}
+          - {field: expected_threshold}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: COMPATIBILITY
+        technique: nonfunctional-coverage
+        applies_when: has_nonfunctional
+        coverage_items:
+          - {id: compatibility, label: 兼容性}
+        required_evidence:
+          - {field: requirement_id}
+          - {field: expected_threshold}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: INTERACTION
+        technique: nonfunctional-coverage
+        applies_when: has_nonfunctional
+        coverage_items:
+          - {id: interaction, label: 交互}
+        required_evidence:
+          - {field: requirement_id}
+          - {field: expected_threshold}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: MAINTAINABILITY
+        technique: nonfunctional-coverage
+        applies_when: has_nonfunctional
+        coverage_items:
+          - {id: maintainability, label: 可维护性}
+        required_evidence:
+          - {field: requirement_id}
+          - {field: expected_threshold}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: FLEXIBILITY
+        technique: nonfunctional-coverage
+        applies_when: has_nonfunctional
+        coverage_items:
+          - {id: flexibility, label: 灵活性}
+        required_evidence:
+          - {field: requirement_id}
+          - {field: expected_threshold}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: SAFETY
+        technique: nonfunctional-coverage
+        applies_when: has_nonfunctional
+        coverage_items:
+          - {id: safety, label: 安全性保障}
+        required_evidence:
+          - {field: requirement_id}
+          - {field: expected_threshold}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: OBSERVABILITY
+        technique: nonfunctional-coverage
+        applies_when: has_nonfunctional
+        coverage_items:
+          - {id: observability, label: 可观测性}
+        required_evidence:
+          - {field: requirement_id}
+          - {field: expected_threshold}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+
+  - id: security
+    dimensions:
+      - id: AUTHN
+        technique: security-coverage
+        applies_when: has_security
+        coverage_items:
+          - {id: authn, label: 认证}
+        required_evidence:
+          - {field: security_control}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: AUTHZ
+        technique: security-coverage
+        applies_when: has_security
+        coverage_items:
+          - {id: authz, label: 授权}
+        required_evidence:
+          - {field: security_control}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: SESSION
+        technique: security-coverage
+        applies_when: has_security
+        coverage_items:
+          - {id: session, label: 会话}
+        required_evidence:
+          - {field: security_control}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: INPUT
+        technique: security-coverage
+        applies_when: has_security
+        coverage_items:
+          - {id: input, label: 输入安全}
+        required_evidence:
+          - {field: security_control}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: BUSINESS-LOGIC
+        technique: security-coverage
+        applies_when: has_security
+        coverage_items:
+          - {id: business_logic, label: 业务逻辑安全}
+        required_evidence:
+          - {field: security_control}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: ERROR-LEAK
+        technique: security-coverage
+        applies_when: has_security
+        coverage_items:
+          - {id: error_leak, label: 错误信息泄露}
+        required_evidence:
+          - {field: security_control}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: CRYPTO
+        technique: security-coverage
+        applies_when: has_security
+        coverage_items:
+          - {id: crypto, label: 密码学}
+        required_evidence:
+          - {field: security_control}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: CLIENT
+        technique: security-coverage
+        applies_when: has_security
+        coverage_items:
+          - {id: client, label: 客户端安全}
+        required_evidence:
+          - {field: security_control}
+          - {field: expected_outcome}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+
+  - id: time
+    dimensions:
+      - id: TZ
+        technique: temporal-coverage
+        applies_when: has_temporal_field
+        coverage_items:
+          - {id: tz, label: 时区}
+        required_evidence:
+          - {field: temporal_field}
+          - {field: timezone}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: DST
+        technique: temporal-coverage
+        applies_when: has_temporal_field
+        coverage_items:
+          - {id: dst, label: 夏令时}
+        required_evidence:
+          - {field: temporal_field}
+          - {field: timezone}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: LEAP
+        technique: temporal-coverage
+        applies_when: has_temporal_field
+        coverage_items:
+          - {id: leap, label: 闰年闰日}
+        required_evidence:
+          - {field: temporal_field}
+          - {field: expected_behavior}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: MONTH-END
+        technique: temporal-coverage
+        applies_when: has_temporal_field
+        coverage_items:
+          - {id: month_end, label: 月末}
+        required_evidence:
+          - {field: temporal_field}
+          - {field: expected_behavior}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: EXPIRY
+        technique: temporal-coverage
+        applies_when: has_temporal_field
+        coverage_items:
+          - {id: expiry, label: 到期}
+        required_evidence:
+          - {field: temporal_field}
+          - {field: expected_behavior}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: SCHEDULE
+        technique: temporal-coverage
+        applies_when: has_temporal_field
+        coverage_items:
+          - {id: schedule, label: 调度}
+        required_evidence:
+          - {field: temporal_field}
+          - {field: expected_behavior}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: CLOCK-SKEW
+        technique: temporal-coverage
+        applies_when: has_temporal_field
+        coverage_items:
+          - {id: clock_skew, label: 时钟偏移}
+        required_evidence:
+          - {field: temporal_field}
+          - {field: expected_behavior}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+
+  - id: i18n
+    dimensions:
+      - id: UNICODE
+        technique: i18n-coverage
+        applies_when: has_locale_field
+        coverage_items:
+          - {id: unicode, label: Unicode}
+        required_evidence:
+          - {field: locale_field}
+          - {field: expected_behavior}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: RTL
+        technique: i18n-coverage
+        applies_when: has_locale_field
+        coverage_items:
+          - {id: rtl, label: 从右到左}
+        required_evidence:
+          - {field: locale_field}
+          - {field: expected_behavior}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: LOCALE-FORMAT
+        technique: i18n-coverage
+        applies_when: has_locale_field
+        coverage_items:
+          - {id: locale_format, label: 地区格式}
+        required_evidence:
+          - {field: locale_field}
+          - {field: expected_behavior}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: CURRENCY
+        technique: i18n-coverage
+        applies_when: has_locale_field
+        coverage_items:
+          - {id: currency, label: 货币}
+        required_evidence:
+          - {field: locale_field}
+          - {field: expected_behavior}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: TEXT-LENGTH
+        technique: i18n-coverage
+        applies_when: has_locale_field
+        coverage_items:
+          - {id: text_length, label: 文本长度}
+        required_evidence:
+          - {field: locale_field}
+          - {field: expected_behavior}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: COLLATION
+        technique: i18n-coverage
+        applies_when: has_locale_field
+        coverage_items:
+          - {id: collation, label: 排序规则}
+        required_evidence:
+          - {field: locale_field}
+          - {field: expected_behavior}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all

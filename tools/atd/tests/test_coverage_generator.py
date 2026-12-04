@@ -1,7 +1,14 @@
 import unittest
 from pathlib import Path
 
-from tools.atd.coverage import derive_obligations, load_catalog, typed_target_key
+from tools.atd.coverage import (
+    covered_tuples,
+    derive_obligations,
+    extract_parameters,
+    generate_tuples,
+    load_catalog,
+    typed_target_key,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 CATALOG = load_catalog(ROOT / "coverage" / "catalog.yaml")
@@ -620,3 +627,202 @@ class StateDecisionPermissionTest(unittest.TestCase):
             conflicts[0]["expected_values"]["condition_values"],
             {"vip": True},
         )
+
+
+def interface_artifacts():
+    return {
+        "interface_ir": {
+            "interfaces": [{
+                "id": "IF-1",
+                "operation_id": "IF-ORDER-API.createOrder",
+                "method": "POST",
+                "path": "/orders",
+                "parameters": [
+                    {"name": "amount", "in": "body", "required": True,
+                     "schema": {"type": "number", "minimum": 0.01, "maximum": 100000}},
+                ],
+                "responses": ["200", "400", "500"],
+                "response_details": {
+                    "200": {"description": "ok"},
+                    "400": {"description": "bad request"},
+                    "500": {"description": "server error"},
+                },
+                "source_refs": SOURCE,
+            }],
+        },
+        "requirement_ir": {"requirements": [{
+            "id": "REQ-IF", "title": "create order", "description": "d",
+            "type": "functional", "priority": "P0",
+            "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+            "trust_level": "explicit_requirement", "confidence": 1.0,
+            "status": "active",
+            "interfaces": [{"operation_id": "IF-ORDER-API.createOrder",
+                            "method": "POST", "path": "/orders"}],
+        }]},
+    }
+
+
+class DataInterfaceTest(unittest.TestCase):
+    def test_interface_operation_and_status_codes(self):
+        obligations = derive_obligations(interface_artifacts(), CATALOG)
+        items = {o["coverage_item"] for o in obligations if o["family"] == "interface"}
+        self.assertTrue({"operation", "parameter_required", "status_2xx",
+                         "status_4xx", "status_5xx"} <= items)
+
+    def test_interface_missing_response_produces_pending(self):
+        artifacts = interface_artifacts()
+        artifacts["interface_ir"]["interfaces"][0]["responses"].remove("400")
+        artifacts["interface_ir"]["interfaces"][0]["response_details"].pop("400")
+        obligations = derive_obligations(artifacts, CATALOG)
+        self.assertTrue(any(
+            o["family"] == "interface" and o["status"] == "pending"
+            for o in obligations
+        ))
+
+    def test_data_crud_and_constraints(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-DATA", "type": "data_relation",
+                "description": "order entity",
+                "entities": [{
+                    "name": "order",
+                    "fields": ["id", "amount"],
+                    "constraints": [
+                        {"type": "unique", "field": "order_no"},
+                        {"type": "required", "field": "amount"},
+                    ],
+                }],
+            }]},
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-DATA", "title": "order data", "description": "d",
+                "type": "functional", "priority": "P1",
+                "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+                "trust_level": "explicit_requirement", "confidence": 1.0,
+                "status": "active",
+                "data_constraints": [{
+                    "id": "DC-1", "entity": "order", "field": "order_no",
+                    "constraint": "unique",
+                }],
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        items = {o["coverage_item"] for o in obligations if o["family"] == "data"}
+        self.assertTrue({"create", "read", "update", "delete",
+                         "unique", "required"} <= items)
+
+    def test_collection_boundary_is_not_empty_for_data_entity(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-COLL", "type": "data_relation",
+                "entities": [{
+                    "name": "order", "fields": ["id", "amount"],
+                    "max_items": 5,
+                }],
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG, tier_override="CRITICAL")
+        collection = {
+            o["coverage_item"]: o for o in obligations
+            if o["family"] == "boundary" and o["dimension_id"] == "COLLECTION"
+        }
+        self.assertEqual(
+            set(collection), {"empty", "single", "max", "max_plus_one"}
+        )
+        self.assertEqual(
+            collection["max"]["expected_values"]["boundary_value"], 5
+        )
+        self.assertEqual(
+            collection["max_plus_one"]["expected_values"]["boundary_value"], 6
+        )
+
+
+class QualityTimeI18nTest(unittest.TestCase):
+    def test_performance_without_threshold_is_pending(self):
+        artifacts = {
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-PERF", "title": "fast", "description": "respond quickly",
+                "type": "nonfunctional", "priority": "P1",
+                "acceptance_criteria": ["fast"], "source_refs": SOURCE,
+                "trust_level": "explicit_requirement", "confidence": 1.0,
+                "status": "active",
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        perf = [o for o in obligations if o["family"] == "quality"]
+        self.assertTrue(any(o["status"] == "pending" for o in perf))
+
+    def test_timezone_missing_is_pending(self):
+        artifacts = {
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-TIME", "title": "expiry", "description": "expires",
+                "type": "functional", "priority": "P1",
+                "acceptance_criteria": ["expires"], "source_refs": SOURCE,
+                "trust_level": "explicit_requirement", "confidence": 1.0,
+                "status": "active",
+                "temporal_fields": [{"field": "expire_at", "format": "ISO-8601",
+                                     "timezone": "unknown"}],
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        self.assertTrue(any(
+            o["family"] == "time" and o["status"] == "pending"
+            for o in obligations
+        ))
+
+    def test_parameter_model_generates_pairwise_tuples(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-PARAMS", "type": "parameter_model",
+                "description": "checkout",
+                "parameters": [
+                    {"name": "channel", "levels": ["web", "app", "api"]},
+                    {"name": "currency", "levels": ["CNY", "USD"]},
+                    {"name": "vip", "levels": [True, False]},
+                ],
+                "constraints": [],
+                "strength": 2,
+            }]},
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-PARAM", "title": "checkout", "description": "d",
+                "type": "functional", "priority": "P1",
+                "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+                "trust_level": "explicit_requirement", "confidence": 1.0,
+                "status": "active",
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        tuple_obligations = [o for o in obligations if o["family"] == "data"
+                             and o["coverage_item"].startswith("tuple:")]
+        self.assertGreater(len(tuple_obligations), 0)
+
+    def test_extract_parameters_merges_interface_levels(self):
+        parameters = extract_parameters({
+            "interface_ir": {"interfaces": [{
+                "id": "IF-P", "parameters": [
+                    {"name": "channel", "schema": {"enum": ["web", "app"]}},
+                    {"name": "currency", "enum": ["CNY", "USD"]},
+                    {"name": "vip", "required": False},
+                ],
+            }]},
+        })
+        self.assertEqual(
+            {factor["name"] for factor in parameters["factors"]},
+            {"channel", "currency"},
+        )
+
+    def test_covered_tuples_requires_all_levels(self):
+        parameters = {"factors": [
+            {"name": "a", "levels": [1, 2]},
+            {"name": "b", "levels": ["x", "y"]},
+        ], "strength": 2}
+        tuples = generate_tuples(parameters)
+        covered = covered_tuples(
+            [{"test_data": {"a": 2, "b": "y"}}, {"test_data": {"a": 1}}],
+            tuples,
+        )
+        expected = {
+            item["index"] for item in tuples
+            if item["values"] == {"a": 2, "b": "y"}
+        }
+        self.assertEqual(covered, expected)
+

@@ -5,6 +5,7 @@ import hashlib
 import itertools
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -132,11 +133,10 @@ def _predicate_has_data_entity(artifacts: dict, target: dict) -> bool:
 def _predicate_has_parameter_model(artifacts: dict, target: dict) -> bool:
     if any(model.get("type") == "parameter_model" for model in _models(artifacts)):
         return True
-    for interface in _interfaces(artifacts):
-        for parameter in _dicts(interface.get("parameters")):
-            if _has_any_key(parameter, ("levels", "enum", "constraints")):
-                return True
-    return False
+    return any(
+        len(_dicts(interface.get("parameters"))) >= 3
+        for interface in _interfaces(artifacts)
+    )
 
 
 def _predicate_has_interface_operation(artifacts: dict, target: dict) -> bool:
@@ -403,6 +403,7 @@ _FIELD_MATCH_DEFAULTS: dict[str, str] = {
     "action": "equals",
     "owner": "equals",
     "operation_id": "equals",
+    "operation": "equals",
     "expected_status": "equals",
     "expected_result": "equals",
     "expected_effect": "equals",
@@ -416,6 +417,20 @@ _FIELD_MATCH_DEFAULTS: dict[str, str] = {
     "expected_recovery": "non_empty",
     "expected_schema": "non_empty",
     "expected_state": "non_empty",
+    "method": "equals",
+    "path": "equals",
+    "parameter_name": "equals",
+    "status_code": "equals",
+    "allowed_values": "enum",
+    "expected_format": "equals",
+    "parameter_values": "equals",
+    "entity": "equals",
+    "constraint_type": "equals",
+    "security_control": "non_empty",
+    "temporal_field": "equals",
+    "timezone": "equals",
+    "locale_field": "equals",
+    "expected_behavior": "non_empty",
 }
 
 
@@ -792,9 +807,138 @@ def _boundary_value(
     raise KeyError(item_id)
 
 
-_BOUNDARY_DIMENSIONS = {"BVA", "LENGTH", "DECIMAL"}
+_BOUNDARY_DIMENSIONS = {"BVA", "LENGTH", "DECIMAL", "COLLECTION"}
 _LENGTH_ITEMS = ("min_length", "max_length", "max_length_plus_one")
 _DECIMAL_ITEMS = ("precision",)
+_COLLECTION_ITEMS = ("empty", "single", "max", "max_plus_one")
+_COLLECTION_MAX_KEYS = (
+    "max_items", "maxItems", "max_size", "maxSize",
+    "maxElements", "cardinality", "max_length", "maxLength",
+)
+
+
+def _collection_max(value: dict) -> int | float | None:
+    for key in _COLLECTION_MAX_KEYS:
+        candidate = value.get(key)
+        if isinstance(candidate, (int, float)) and not isinstance(candidate, bool):
+            return candidate
+    return None
+
+
+def _collection_sources(artifacts: dict) -> list[dict]:
+    sources: list[dict] = []
+    for entry in _data_source_entries(artifacts):
+        entity = entry.get("entity") or {}
+        sources.append({
+            "id": entry["name"],
+            "field": entry["name"],
+            "max": _collection_max(entity),
+            "source": entry.get("source") or entity,
+            "source_refs": entry.get("source_refs") or [],
+            "pending": _is_pending(entry.get("source")),
+        })
+    for requirement in _eligible(_requirements(artifacts)):
+        for boundary in _dicts(requirement.get("boundaries")):
+            if not (
+                boundary.get("collection") is True
+                or _collection_max(boundary) is not None
+            ):
+                continue
+            field = boundary.get("field") or boundary.get("name")
+            sources.append({
+                "id": str(field or boundary.get("id") or ""),
+                "field": field,
+                "max": _collection_max(boundary),
+                "source": requirement,
+                "source_refs": requirement.get("source_refs") or [],
+                "pending": _is_pending(requirement),
+            })
+    for interface in _eligible(_interfaces(artifacts)):
+        for parameter in _dicts(interface.get("parameters")):
+            schema = parameter.get("schema")
+            schema = schema if isinstance(schema, dict) else {}
+            max_value = _collection_max(parameter)
+            if max_value is None:
+                max_value = _collection_max(schema)
+            is_array = schema.get("type") in {"array", "list"} or parameter.get("type") in {
+                "array", "list",
+            }
+            if not is_array and max_value is None:
+                continue
+            sources.append({
+                "id": str(parameter.get("name") or interface.get("id") or ""),
+                "field": parameter.get("name"),
+                "max": max_value,
+                "source": interface,
+                "source_refs": interface.get("source_refs") or [],
+                "pending": _is_pending(interface),
+            })
+    return [source for source in sources if source.get("field")]
+
+
+def _generate_collection(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    obligations: list[dict] = []
+    sources = _collection_sources(artifacts)
+    if not sources:
+        target = {"type": "collection", "id": "collection"}
+        selected = {item.get("id") for item in items_for_tier(target)}
+        for item_id in _COLLECTION_ITEMS:
+            if item_id not in selected:
+                continue
+            obligations.append(_make_raw(
+                family="boundary",
+                dimension=dimension,
+                coverage_item=item_id,
+                target=target,
+                source_refs=[],
+                status="pending",
+                question="存在数据实体但缺少集合来源/容量声明，无法生成集合覆盖义务。",
+            ))
+        return obligations
+
+    for source in sources:
+        field = source["field"]
+        target = {"type": "collection", "id": str(field), "field": field}
+        selected = {item.get("id") for item in items_for_tier(target)}
+        maximum = source.get("max")
+        base_status = "pending" if source.get("pending") else "uncovered"
+        for item_id in _COLLECTION_ITEMS:
+            if item_id not in selected:
+                continue
+            status = base_status
+            question = None
+            expected: dict = {"boundary_field": field}
+            if item_id == "empty":
+                expected["boundary_value"] = 0
+            elif item_id == "single":
+                expected["boundary_value"] = 1
+            elif maximum is not None:
+                expected["boundary_value"] = (
+                    maximum if item_id == "max" else maximum + 1
+                )
+            else:
+                status = "pending"
+                question = (
+                    f"集合 {field} 缺少 max_items/max_length 等容量声明，"
+                    f"无法推导 {item_id} 的期望值。"
+                )
+            if base_status == "pending":
+                question = _pending_question(str(source.get("id") or field))
+            obligations.append(_make_raw(
+                family="boundary",
+                dimension=dimension,
+                coverage_item=item_id,
+                target=target,
+                source_refs=source.get("source_refs") or [],
+                status=status,
+                expected_values=expected,
+                question=question if status == "pending" else None,
+            ))
+    return obligations
 
 
 def _generate_boundary(
@@ -805,6 +949,8 @@ def _generate_boundary(
     dimension_id = dimension.get("id")
     if dimension_id not in _BOUNDARY_DIMENSIONS:
         return []
+    if dimension_id == "COLLECTION":
+        return _generate_collection(artifacts, dimension, items_for_tier)
     family = "boundary"
     obligations: list[dict] = []
     for requirement in _eligible(_requirements(artifacts)):
@@ -2039,6 +2185,1780 @@ def _generate_permission(
     return obligations
 
 
+# ---------------------------------------------------------------------------
+# data 生成器
+# ---------------------------------------------------------------------------
+
+_CRUD_ITEMS = ("create", "read", "update", "delete")
+_DATA_CONSTRAINT_ITEMS = ("required", "unique", "referential", "consistency")
+_DATA_CONSTRAINT_ALIASES = {
+    "required": "required",
+    "not_null": "required",
+    "notnull": "required",
+    "non_null": "required",
+    "mandatory": "required",
+    "unique": "unique",
+    "uniqueness": "unique",
+    "referential": "referential",
+    "reference": "referential",
+    "foreign_key": "referential",
+    "fk": "referential",
+    "consistency": "consistency",
+    "invariant": "consistency",
+    "balance": "consistency",
+    "check": "consistency",
+}
+_DATA_MUTATION_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+_DATA_MUTATION_KEYWORDS = (
+    "create", "add", "insert", "update", "modify", "edit", "delete",
+    "remove", "cancel", "pay", "refund", "submit", "approve", "reject",
+    "transfer", "settle", "publish", "archive",
+)
+_DATA_SIGNAL_KEYS: dict[str, tuple[str, ...]] = {
+    "MIGRATION": ("migrations", "migration", "schema_version", "schema_versions"),
+    "RETENTION": ("retention", "retention_days", "retention_policy", "ttl"),
+    "SOFT-DELETE": ("soft_delete", "soft-delete", "deleted_at", "is_deleted"),
+    "AUDIT": ("audit", "audit_fields", "audited", "created_by", "updated_by"),
+}
+_DATA_LIFECYCLE_ITEMS = {
+    "IDEMPOTENCY": "idempotency",
+    "TRANSACTION": "transaction",
+    "ROLLBACK": "rollback",
+    "MIGRATION": "migration",
+    "RETENTION": "retention",
+    "SOFT-DELETE": "soft_delete",
+    "AUDIT": "audit",
+}
+
+
+def _constraint_type(constraint: Any) -> str | None:
+    if isinstance(constraint, str):
+        raw = constraint
+    elif isinstance(constraint, dict):
+        raw = (
+            constraint.get("type")
+            or constraint.get("constraint")
+            or constraint.get("kind")
+        )
+    else:
+        return None
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    return raw.strip().lower()
+
+
+def _normalize_constraint(raw: str) -> str:
+    key = raw.replace("-", "_").replace(" ", "_")
+    return _DATA_CONSTRAINT_ALIASES.get(key, key)
+
+
+def _data_source_entries(artifacts: dict) -> list[dict]:
+    entries: list[dict] = []
+    by_name: dict[str, dict] = {}
+
+    def add_entry(
+        name: str,
+        entity: dict,
+        source: dict,
+        source_refs: list,
+        is_model: bool,
+        operations: Any,
+    ) -> dict:
+        existing = by_name.get(name)
+        if existing is not None:
+            existing["constraints"].extend(_dicts(entity.get("constraints")))
+            if not existing["fields"] and isinstance(entity.get("fields"), list):
+                existing["fields"] = entity["fields"]
+            if not existing["operations"] and operations:
+                existing["operations"] = operations
+            if source not in existing["requirements"]:
+                existing["requirements"].append(source)
+            return existing
+        entry = {
+            "name": name,
+            "entity": entity,
+            "fields": entity.get("fields") if isinstance(entity.get("fields"), list) else [],
+            "constraints": _dicts(entity.get("constraints")),
+            "operations": operations,
+            "source": source,
+            "source_refs": source_refs or [],
+            "is_model": is_model,
+            "requirements": [source],
+        }
+        entries.append(entry)
+        by_name[name] = entry
+        return entry
+
+    for model in _eligible(_models(artifacts)):
+        if model.get("type") != "data_relation":
+            continue
+        entities = _dicts(model.get("entities"))
+        if not entities:
+            single = model.get("entity")
+            if isinstance(single, dict):
+                entities = [single]
+            elif isinstance(single, str):
+                entities = [{"name": single}]
+            elif isinstance(model.get("name"), str):
+                entities = [{"name": model["name"]}]
+        for index, entity in enumerate(entities):
+            name = str(
+                entity.get("name")
+                or entity.get("id")
+                or model.get("name")
+                or f"entity-{index}"
+            )
+            add_entry(
+                name,
+                entity,
+                model,
+                entity.get("source_refs") or model.get("source_refs") or [],
+                True,
+                entity.get("operations") or model.get("operations"),
+            )
+
+    for requirement in _eligible(_requirements(artifacts)):
+        for index, entity in enumerate(_dicts(requirement.get("data_entities"))):
+            name = str(
+                entity.get("name") or entity.get("id") or f"entity-{index}"
+            )
+            add_entry(
+                name,
+                entity,
+                requirement,
+                entity.get("source_refs") or requirement.get("source_refs") or [],
+                False,
+                entity.get("operations") or requirement.get("operations"),
+            )
+        for index, constraint in enumerate(_dicts(requirement.get("data_constraints"))):
+            entity_name = (
+                constraint.get("entity")
+                or constraint.get("entity_name")
+                or constraint.get("table")
+            )
+            name = str(entity_name or f"constraint-{index}")
+            entry = by_name.get(name)
+            if entry is None:
+                entry = add_entry(
+                    name,
+                    {"name": name, "fields": [], "constraints": []},
+                    requirement,
+                    requirement.get("source_refs") or [],
+                    False,
+                    None,
+                )
+            entry["constraints"].append(constraint)
+            if requirement not in entry["requirements"]:
+                entry["requirements"].append(requirement)
+
+    return entries
+
+
+def _entry_sources(entry: dict) -> list[dict]:
+    sources = [entry.get("entity"), entry.get("source")]
+    sources.extend(entry.get("requirements") or [])
+    return [source for source in sources if isinstance(source, dict)]
+
+
+def _entry_has_signal(entry: dict, keys: tuple[str, ...]) -> bool:
+    return any(_has_any_key(source, keys) for source in _entry_sources(entry))
+
+
+def _is_mutation_name(name: str) -> bool:
+    lowered = name.lower()
+    return any(keyword in lowered for keyword in _DATA_MUTATION_KEYWORDS)
+
+
+def _entry_mutations(entry: dict) -> set[str]:
+    results: set[str] = set()
+    for source in _entry_sources(entry):
+        for key in (
+            "operations", "mutations", "mutating_operations",
+            "write_operations", "actions",
+        ):
+            value = source.get(key)
+            if isinstance(value, str):
+                value = [value]
+            if not isinstance(value, list):
+                continue
+            for item in value:
+                name = None
+                method = None
+                if isinstance(item, str):
+                    name = item
+                elif isinstance(item, dict):
+                    name = (
+                        item.get("name")
+                        or item.get("operation")
+                        or item.get("id")
+                        or item.get("action")
+                        or item.get("path")
+                    )
+                    method = item.get("method")
+                if not isinstance(name, str) or not name:
+                    continue
+                if (
+                    isinstance(method, str)
+                    and method.upper() in _DATA_MUTATION_METHODS
+                ) or _is_mutation_name(name):
+                    results.add(name)
+    return results
+
+
+def _generate_data(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    dimension_id = dimension.get("id")
+    if dimension_id == "PARAM":
+        return _generate_data_parameter(artifacts, dimension)
+    entries = _data_source_entries(artifacts)
+    obligations: list[dict] = []
+
+    if dimension_id == "CRUD":
+        for entry in entries:
+            name = entry["name"]
+            target = {"type": "data_entity", "id": name, "entity": name}
+            base_status = "pending" if _is_pending(entry["source"]) else "uncovered"
+            for item_id in _CRUD_ITEMS:
+                if not _item_selected(items_for_tier, target, item_id):
+                    continue
+                obligations.append(_make_raw(
+                    family="data",
+                    dimension=dimension,
+                    coverage_item=item_id,
+                    target=target,
+                    source_refs=entry["source_refs"],
+                    status=base_status,
+                    expected_values={"entity": name},
+                    question=(
+                        _pending_question(name) if base_status == "pending" else None
+                    ),
+                ))
+        return obligations
+
+    if dimension_id == "CONSTRAINT":
+        for entry in entries:
+            name = entry["name"]
+            base_target = {"type": "data_entity", "id": name, "entity": name}
+            base_status = "pending" if _is_pending(entry["source"]) else "uncovered"
+            if not entry["constraints"]:
+                if _item_selected(items_for_tier, base_target, "required"):
+                    obligations.append(_make_raw(
+                        family="data",
+                        dimension=dimension,
+                        coverage_item="required",
+                        target=base_target,
+                        source_refs=entry["source_refs"],
+                        status="pending",
+                        expected_values={"entity": name},
+                        question=(
+                            f"实体 {name} 缺少字段约束声明，无法生成约束覆盖义务。"
+                        ),
+                    ))
+                continue
+            for index, constraint in enumerate(entry["constraints"]):
+                raw_type = _constraint_type(constraint)
+                status = base_status
+                question = None
+                if raw_type is None:
+                    item_id = "consistency"
+                    status = "pending"
+                    question = (
+                        f"实体 {name} 的第 {index + 1} 个约束缺少 type/constraint，"
+                        "无法推导约束覆盖义务。"
+                    )
+                else:
+                    normalized = _normalize_constraint(raw_type)
+                    if normalized in _DATA_CONSTRAINT_ITEMS:
+                        item_id = normalized
+                    else:
+                        item_id = "consistency"
+                        status = "pending"
+                        question = (
+                            f"实体 {name} 的约束类型 {raw_type!r} 无法归类，"
+                            "请补充受支持的约束类型。"
+                        )
+                field = constraint.get("field") if isinstance(constraint, dict) else None
+                target = {**base_target, "constraint": item_id}
+                if field:
+                    target["field"] = str(field)
+                if not _item_selected(items_for_tier, target, item_id):
+                    continue
+                if base_status == "pending":
+                    question = _pending_question(name)
+                obligations.append(_make_raw(
+                    family="data",
+                    dimension=dimension,
+                    coverage_item=item_id,
+                    target=target,
+                    source_refs=entry["source_refs"],
+                    status=status,
+                    expected_values={
+                        "entity": name,
+                        "constraint_type": item_id,
+                    },
+                    question=question if status == "pending" else None,
+                ))
+        return obligations
+
+    if dimension_id in _DATA_LIFECYCLE_ITEMS:
+        item_id = _DATA_LIFECYCLE_ITEMS[dimension_id]
+        if dimension_id in {"IDEMPOTENCY", "TRANSACTION", "ROLLBACK"}:
+            mutate: set[str] = set()
+            for entry in entries:
+                mutate.update(_entry_mutations(entry))
+            if mutate:
+                for operation in sorted(mutate):
+                    target = {"type": "data_mutation", "id": operation}
+                    if not _item_selected(items_for_tier, target, item_id):
+                        continue
+                    obligations.append(_make_raw(
+                        family="data",
+                        dimension=dimension,
+                        coverage_item=item_id,
+                        target=target,
+                        source_refs=[],
+                        status="uncovered",
+                        expected_values={"operation": operation},
+                    ))
+                return obligations
+            for entry in entries:
+                name = entry["name"]
+                target = {"type": "data_entity", "id": name, "entity": name}
+                if not _item_selected(items_for_tier, target, item_id):
+                    continue
+                obligations.append(_make_raw(
+                    family="data",
+                    dimension=dimension,
+                    coverage_item=item_id,
+                    target=target,
+                    source_refs=entry["source_refs"],
+                    status="pending",
+                    expected_values={"entity": name},
+                    question=(
+                        f"实体 {name} 未声明 mutation 操作，"
+                        f"无法生成 {item_id} 覆盖义务。"
+                    ),
+                ))
+            if obligations:
+                return obligations
+        else:
+            keys = _DATA_SIGNAL_KEYS[dimension_id]
+            for entry in entries:
+                name = entry["name"]
+                declared = _entry_has_signal(entry, keys)
+                target = {"type": "data_entity", "id": name, "entity": name}
+                if not _item_selected(items_for_tier, target, item_id):
+                    continue
+                status = "uncovered" if declared else "pending"
+                obligations.append(_make_raw(
+                    family="data",
+                    dimension=dimension,
+                    coverage_item=item_id,
+                    target=target,
+                    source_refs=entry["source_refs"],
+                    status=status,
+                    expected_values={"entity": name},
+                    question=(
+                        None if declared else
+                        f"实体 {name} 缺少 {item_id} 相关声明，"
+                        "无法生成覆盖义务。"
+                    ),
+                ))
+            if obligations:
+                return obligations
+        if not obligations:
+            target = {"type": "data_entity", "id": "data"}
+            if _item_selected(items_for_tier, target, item_id):
+                obligations.append(_make_raw(
+                    family="data",
+                    dimension=dimension,
+                    coverage_item=item_id,
+                    target=target,
+                    source_refs=[],
+                    status="pending",
+                    question="缺少数据实体/操作声明，无法生成覆盖义务。",
+                ))
+        return obligations
+
+    return obligations
+
+
+# ---------------------------------------------------------------------------
+# interface 生成器
+# ---------------------------------------------------------------------------
+
+_STATUS_CODE_CLASSES = ("2xx", "4xx", "5xx")
+_INTERFACE_SECURITY_KEYS = (
+    "security", "security_schemes", "auth", "authn", "authentication",
+    "authorization", "authz", "scopes", "roles", "permissions",
+)
+
+
+def _interface_target(interface: dict) -> dict:
+    operation_id = str(
+        interface.get("operation_id")
+        or interface.get("id")
+        or interface.get("name")
+        or ""
+    )
+    target = {
+        "type": "interface_operation",
+        "id": operation_id,
+        "operation_id": operation_id,
+    }
+    method = interface.get("method")
+    path = interface.get("path") or interface.get("route")
+    if isinstance(method, str) and method:
+        target["method"] = method.upper()
+    if isinstance(path, str) and path:
+        target["path"] = path
+    return target
+
+
+def _interface_operations(artifacts: dict) -> list[dict]:
+    operations = list(_eligible(_interfaces(artifacts)))
+    if operations:
+        return operations
+    for requirement in _eligible(_requirements(artifacts)):
+        for index, declaration in enumerate(_dicts(requirement.get("interfaces"))):
+            if not isinstance(declaration, dict):
+                continue
+            operation = dict(declaration)
+            operation.setdefault(
+                "id",
+                operation.get("operation_id") or f"{requirement.get('id')}:{index}",
+            )
+            operation.setdefault("source_refs", requirement.get("source_refs") or [])
+            operations.append(operation)
+    return operations
+
+
+def _interface_schema(parameter: dict) -> dict:
+    schema = parameter.get("schema")
+    return schema if isinstance(schema, dict) else {}
+
+
+def _parameter_levels(parameter: dict) -> list | None:
+    for key in ("levels", "values", "enum"):
+        levels = parameter.get(key)
+        if isinstance(levels, list) and levels:
+            return levels
+    schema = _interface_schema(parameter)
+    levels = schema.get("enum")
+    if isinstance(levels, list) and levels:
+        return levels
+    return None
+
+
+def _parameter_required(parameter: dict) -> bool:
+    value = parameter.get("required")
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.lower() == "true"
+    return False
+
+
+def _response_codes(interface: dict) -> list[str]:
+    codes: set[str] = set()
+    responses = interface.get("responses")
+    values: list[Any] = []
+    if isinstance(responses, dict):
+        values = list(responses.keys())
+    elif isinstance(responses, list):
+        values = responses
+    for value in values:
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, (int, str)):
+            text = str(value)
+        elif isinstance(value, dict):
+            code = value.get("code") or value.get("status")
+            text = str(code) if code is not None else ""
+        else:
+            continue
+        if len(text) == 3 and text.isdigit():
+            codes.add(text)
+    details = interface.get("response_details")
+    if isinstance(details, dict):
+        for key in details.keys():
+            text = str(key)
+            if len(text) == 3 and text.isdigit():
+                codes.add(text)
+    return sorted(codes)
+
+
+def _status_class(code: str) -> str | None:
+    if len(code) == 3 and code.isdigit():
+        return code[0] + "xx"
+    return None
+
+
+def _interface_declares(interface: dict, keys: tuple[str, ...]) -> bool:
+    if _has_any_key(interface, keys):
+        return True
+    security = interface.get("security")
+    if isinstance(security, dict) and _has_any_key(security, keys):
+        return True
+    return False
+
+
+def _interface_param_names(interface: dict) -> list[str]:
+    names: list[str] = []
+    for parameter in _dicts(interface.get("parameters")):
+        name = parameter.get("name")
+        if isinstance(name, str) and name:
+            names.append(name)
+    return names
+
+
+def _generate_interface(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    dimension_id = dimension.get("id")
+    if dimension_id is None:
+        return []
+    obligations: list[dict] = []
+    for interface in _interface_operations(artifacts):
+        base_target = _interface_target(interface)
+        operation_id = base_target["operation_id"]
+        base_status = "pending" if _is_pending(interface) else "uncovered"
+        source_refs = interface.get("source_refs") or []
+        parameters = _dicts(interface.get("parameters"))
+
+        def add(
+            coverage_item: str,
+            target: dict,
+            expected: dict,
+            *,
+            status: str | None = None,
+            question: str | None = None,
+        ) -> None:
+            if not _item_selected(items_for_tier, target, coverage_item):
+                return
+            if status is None:
+                status = base_status
+            if status == "pending":
+                question = question or _pending_question(operation_id)
+            obligations.append(_make_raw(
+                family="interface",
+                dimension=dimension,
+                coverage_item=coverage_item,
+                target=target,
+                source_refs=source_refs,
+                status=status,
+                expected_values=expected,
+                question=question if status == "pending" else None,
+            ))
+
+        if dimension_id == "OP":
+            expected = {"operation_id": operation_id}
+            if "method" in base_target:
+                expected["method"] = base_target["method"]
+            if "path" in base_target:
+                expected["path"] = base_target["path"]
+            add("operation", base_target, expected)
+            continue
+
+        if dimension_id in {"PARAM-REQUIRED", "PARAM-OPTIONAL"}:
+            item_id = (
+                "parameter_required"
+                if dimension_id == "PARAM-REQUIRED"
+                else "parameter_optional"
+            )
+            wanted = [
+                parameter for parameter in parameters
+                if _parameter_required(parameter) == (dimension_id == "PARAM-REQUIRED")
+            ]
+            if not wanted:
+                add(
+                    item_id,
+                    base_target,
+                    {"operation_id": operation_id},
+                    status="pending",
+                    question=(
+                        f"接口 {operation_id} 缺少{item_id}对应参数声明，"
+                        "无法生成参数覆盖义务。"
+                    ),
+                )
+                continue
+            for parameter in wanted:
+                name = str(parameter.get("name") or "")
+                if not name:
+                    continue
+                target = {**base_target, "parameter": name}
+                expected = {
+                    "operation_id": operation_id,
+                    "parameter_name": name,
+                }
+                declared = parameter.get("in") or parameter.get("location")
+                if isinstance(declared, str) and declared:
+                    expected["parameter_location"] = declared
+                add(item_id, target, expected)
+            continue
+
+        if dimension_id == "ENUM":
+            enum_params = [
+                parameter for parameter in parameters
+                if _parameter_levels(parameter) is not None
+            ]
+            if not enum_params:
+                add(
+                    "enum",
+                    base_target,
+                    {"operation_id": operation_id},
+                    status="pending",
+                    question=f"接口 {operation_id} 缺少枚举参数声明，无法生成枚举覆盖义务。",
+                )
+                continue
+            for parameter in enum_params:
+                name = str(parameter.get("name") or "")
+                target = {**base_target, "parameter": name}
+                add(
+                    "enum",
+                    target,
+                    {
+                        "operation_id": operation_id,
+                        "parameter_name": name,
+                        "allowed_values": _parameter_levels(parameter),
+                    },
+                )
+            continue
+
+        if dimension_id == "FORMAT":
+            formatted = []
+            for parameter in parameters:
+                schema = _interface_schema(parameter)
+                value = (
+                    parameter.get("format")
+                    or schema.get("format")
+                    or parameter.get("pattern")
+                    or schema.get("pattern")
+                )
+                if isinstance(value, str) and value:
+                    formatted.append((parameter, value))
+            if not formatted:
+                add(
+                    "format",
+                    base_target,
+                    {"operation_id": operation_id},
+                    status="pending",
+                    question=f"接口 {operation_id} 缺少格式约束声明，无法生成格式覆盖义务。",
+                )
+                continue
+            for parameter, value in formatted:
+                name = str(parameter.get("name") or "")
+                target = {**base_target, "parameter": name}
+                add(
+                    "format",
+                    target,
+                    {
+                        "operation_id": operation_id,
+                        "parameter_name": name,
+                        "expected_format": value,
+                    },
+                )
+            continue
+
+        if dimension_id == "BOUNDARY":
+            bounded = []
+            for parameter in parameters:
+                schema = _interface_schema(parameter)
+                merged = {**parameter, **schema}
+                if _has_any_key(
+                    merged,
+                    ("min", "max", "minimum", "maximum", "minLength", "maxLength"),
+                ):
+                    bounded.append(parameter)
+            if not bounded:
+                add(
+                    "parameter_boundary",
+                    base_target,
+                    {"operation_id": operation_id},
+                    status="pending",
+                    question=f"接口 {operation_id} 缺少参数边界声明，无法生成边界覆盖义务。",
+                )
+                continue
+            for parameter in bounded:
+                name = str(parameter.get("name") or "")
+                target = {**base_target, "parameter": name}
+                add(
+                    "parameter_boundary",
+                    target,
+                    {
+                        "operation_id": operation_id,
+                        "parameter_name": name,
+                        "boundary_field": name,
+                    },
+                )
+            continue
+
+        if dimension_id == "BODY":
+            body_parameters = [
+                parameter for parameter in parameters
+                if parameter.get("in") in {"body", "formData"}
+                or parameter.get("location") == "body"
+            ]
+            if not body_parameters:
+                add(
+                    "body",
+                    base_target,
+                    {"operation_id": operation_id},
+                    status="pending",
+                    question=f"接口 {operation_id} 缺少请求体声明，无法生成请求体覆盖义务。",
+                )
+                continue
+            for parameter in body_parameters:
+                name = str(parameter.get("name") or "body")
+                target = {**base_target, "body": name}
+                add(
+                    "body",
+                    target,
+                    {"operation_id": operation_id, "parameter_name": name},
+                )
+            continue
+
+        if dimension_id in {"STATUS-2XX", "STATUS-4XX", "STATUS-5XX"}:
+            status_class = dimension_id.split("-", 1)[1].lower()
+            item_id = "status_" + status_class
+            codes = [
+                code for code in _response_codes(interface)
+                if _status_class(code) == status_class
+            ]
+            if not codes:
+                add(
+                    item_id,
+                    {**base_target, "status": status_class},
+                    {"operation_id": operation_id, "expected_status": status_class},
+                    status="pending",
+                    question=(
+                        f"接口 {operation_id} 缺少 {status_class} 响应声明，"
+                        "无法生成状态码覆盖义务。"
+                    ),
+                )
+                continue
+            details = interface.get("response_details")
+            details = details if isinstance(details, dict) else {}
+            for code in codes:
+                expected = {
+                    "operation_id": operation_id,
+                    "status_code": code,
+                    "expected_status": code,
+                }
+                description = details.get(code)
+                status = base_status
+                question = None
+                if description is None and details:
+                    status = "pending"
+                    question = (
+                        f"接口 {operation_id} 的 {code} 响应缺少 response_details，"
+                        "无法推导响应契约。"
+                    )
+                add(item_id, {**base_target, "status": status_class, "code": code},
+                    expected, status=status, question=question)
+            continue
+
+        if dimension_id == "ERROR-BODY":
+            error_codes = [
+                code for code in _response_codes(interface)
+                if _status_class(code) in {"4xx", "5xx"}
+            ]
+            details = interface.get("response_details")
+            details = details if isinstance(details, dict) else {}
+            detailed = any(
+                isinstance(details.get(code), dict)
+                and _has_any_key(details.get(code), ("schema", "content", "description"))
+                for code in error_codes
+            )
+            status = base_status if error_codes and detailed else "pending"
+            question = None
+            if not error_codes:
+                question = (
+                    f"接口 {operation_id} 缺少 4xx/5xx 响应，无法生成错误响应体覆盖义务。"
+                )
+            elif not detailed:
+                question = (
+                    f"接口 {operation_id} 的错误响应缺少 schema/content/description，"
+                    "无法生成错误响应体覆盖义务。"
+                )
+            add(
+                "error_body",
+                base_target,
+                {
+                    "operation_id": operation_id,
+                    "expected_status": error_codes or None,
+                },
+                status=status,
+                question=question,
+            )
+            continue
+
+        if dimension_id in {"AUTHN", "AUTHZ"}:
+            item_id = "authn" if dimension_id == "AUTHN" else "authz"
+            keys = (
+                ("security", "auth", "authn", "authentication", "security_schemes")
+                if dimension_id == "AUTHN"
+                else ("security", "authz", "authorization", "scopes", "roles", "permissions")
+            )
+            declared = _interface_declares(interface, keys)
+            add(
+                item_id,
+                base_target,
+                {"operation_id": operation_id, "security_control": item_id},
+                status=base_status if declared else "pending",
+                question=(
+                    None if declared else
+                    f"接口 {operation_id} 未声明 {item_id}，无法生成安全覆盖义务。"
+                ),
+            )
+            continue
+
+        if dimension_id == "CONTENT-TYPE":
+            value = (
+                interface.get("content_type")
+                or interface.get("consumes")
+                or interface.get("produces")
+            )
+            declared = value is not None
+            expected = {"operation_id": operation_id}
+            if isinstance(value, str):
+                expected["content_type"] = value
+            add(
+                "content_type",
+                base_target,
+                expected,
+                status=base_status if declared else "pending",
+                question=(
+                    None if declared else
+                    f"接口 {operation_id} 未声明 content-type，无法生成内容类型覆盖义务。"
+                ),
+            )
+            continue
+
+        if dimension_id == "IDEMPOTENCY":
+            method = str(base_target.get("method") or "").upper()
+            declared = (
+                method in {"GET", "PUT", "DELETE", "HEAD", "OPTIONS"}
+                or _interface_declares(
+                    interface, ("idempotency", "idempotent", "idempotency_key"),
+                )
+            )
+            add(
+                "idempotency",
+                base_target,
+                {"operation_id": operation_id},
+                status=base_status if declared else "pending",
+                question=(
+                    None if declared else
+                    f"接口 {operation_id} 未声明幂等语义，无法生成幂等覆盖义务。"
+                ),
+            )
+            continue
+
+        if dimension_id == "PAGINATION":
+            method = str(base_target.get("method") or "GET").upper()
+            param_names = {name.lower() for name in _interface_param_names(interface)}
+            declared = (
+                _interface_declares(
+                    interface, ("pagination", "page", "limit", "offset", "cursor"),
+                )
+                or bool(param_names & {"page", "limit", "offset", "cursor"})
+            )
+            if method != "GET" and not declared:
+                continue
+            add(
+                "pagination",
+                base_target,
+                {"operation_id": operation_id},
+                status=base_status if declared else "pending",
+                question=(
+                    None if declared else
+                    f"接口 {operation_id} 未声明分页参数，无法生成分页覆盖义务。"
+                ),
+            )
+            continue
+
+        if dimension_id == "SORT-FILTER":
+            method = str(base_target.get("method") or "GET").upper()
+            param_names = {name.lower() for name in _interface_param_names(interface)}
+            declared = (
+                _interface_declares(
+                    interface, ("sort", "order", "filter", "query", "q"),
+                )
+                or bool(param_names & {"sort", "order", "filter", "q", "sort_by"})
+            )
+            if method != "GET" and not declared:
+                continue
+            add(
+                "sort_filter",
+                base_target,
+                {"operation_id": operation_id},
+                status=base_status if declared else "pending",
+                question=(
+                    None if declared else
+                    f"接口 {operation_id} 未声明排序/过滤参数，无法生成覆盖义务。"
+                ),
+            )
+            continue
+
+        if dimension_id == "VERSION":
+            path = str(base_target.get("path") or "")
+            declared = bool(
+                interface.get("version")
+                or interface.get("api_version")
+                or re.search(r"/v\d+(/|$)", path)
+            )
+            expected = {"operation_id": operation_id}
+            version = interface.get("version") or interface.get("api_version")
+            if isinstance(version, str):
+                expected["expected_version"] = version
+            add(
+                "version",
+                base_target,
+                expected,
+                status=base_status if declared else "pending",
+                question=(
+                    None if declared else
+                    f"接口 {operation_id} 未声明版本策略，无法生成版本覆盖义务。"
+                ),
+            )
+            continue
+
+        if dimension_id == "RATE-LIMIT":
+            declared = _interface_declares(
+                interface,
+                ("rate_limit", "rate-limit", "ratelimit", "throttle", "quota", "limits"),
+            )
+            add(
+                "rate_limit",
+                base_target,
+                {"operation_id": operation_id},
+                status=base_status if declared else "pending",
+                question=(
+                    None if declared else
+                    f"接口 {operation_id} 未声明限流策略，无法生成限流覆盖义务。"
+                ),
+            )
+            continue
+
+    return obligations
+
+
+# ---------------------------------------------------------------------------
+# quality 生成器
+# ---------------------------------------------------------------------------
+
+_QUALITY_ITEMS = {
+    "PERF": "perf",
+    "RELIABILITY": "reliability",
+    "COMPATIBILITY": "compatibility",
+    "INTERACTION": "interaction",
+    "MAINTAINABILITY": "maintainability",
+    "FLEXIBILITY": "flexibility",
+    "SAFETY": "safety",
+    "OBSERVABILITY": "observability",
+}
+_QUALITY_SIGNALS: dict[str, tuple[str, ...]] = {
+    "PERF": (
+        "performance", "performance_requirements", "response_time_ms",
+        "latency_ms", "throughput", "tps", "sla", "perf",
+    ),
+    "RELIABILITY": (
+        "reliability", "availability", "uptime", "mtbf", "mttr",
+        "rto", "rpo", "failover", "reliability_requirements",
+    ),
+    "COMPATIBILITY": (
+        "compatibility", "compatibility_matrix", "supported_versions",
+        "platforms", "browsers", "devices",
+    ),
+    "INTERACTION": (
+        "interaction", "usability", "accessibility", "ux", "interaction_requirements",
+    ),
+    "MAINTAINABILITY": (
+        "maintainability", "modularity", "extension_points", "code_quality",
+    ),
+    "FLEXIBILITY": (
+        "flexibility", "configurability", "configuration", "extensibility",
+    ),
+    "SAFETY": (
+        "safety", "safety_requirements", "hazard", "hazards", "fail_safe",
+    ),
+    "OBSERVABILITY": (
+        "observability", "logging", "metrics", "tracing", "monitoring",
+        "alerting", "telemetry",
+    ),
+}
+
+
+def _signal_value(sources: Iterable[Any], keys: tuple[str, ...]) -> tuple[bool, Any]:
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        for key in keys:
+            value = source.get(key)
+            if value not in (None, "", [], {}):
+                return True, value
+        for nested_key in ("quality", "quality_requirements", "security"):
+            nested = source.get(nested_key)
+            if isinstance(nested, dict):
+                for key in keys:
+                    value = nested.get(key)
+                    if value not in (None, "", [], {}):
+                        return True, value
+    return False, None
+
+
+def _generate_quality(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    dimension_id = dimension.get("id")
+    item_id = _QUALITY_ITEMS.get(dimension_id)
+    if item_id is None:
+        return []
+    obligations: list[dict] = []
+    keys = _QUALITY_SIGNALS[dimension_id]
+    for requirement in _eligible(_requirements(artifacts)):
+        if requirement.get("type") != "nonfunctional":
+            continue
+        requirement_id = str(requirement.get("id") or "")
+        target = {"type": "quality_requirement", "id": requirement_id}
+        if not _item_selected(items_for_tier, target, item_id):
+            continue
+        declared, value = _signal_value([requirement], keys)
+        status = "uncovered" if declared else "pending"
+        expected: dict = {"requirement_id": requirement_id}
+        if declared and isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            expected["expected_threshold"] = value
+        question = None if declared else (
+            f"非功能需求 {requirement_id} 未声明 {item_id} 的阈值/矩阵/信号，"
+            "无法生成可验证的非功能覆盖义务。"
+        )
+        obligations.append(_make_raw(
+            family="quality",
+            dimension=dimension,
+            coverage_item=item_id,
+            target=target,
+            source_refs=requirement.get("source_refs") or [],
+            status=status,
+            expected_values=expected,
+            question=question,
+        ))
+    return obligations
+
+
+# ---------------------------------------------------------------------------
+# security 生成器
+# ---------------------------------------------------------------------------
+
+_SECURITY_ITEMS = {
+    "AUTHN": "authn",
+    "AUTHZ": "authz",
+    "SESSION": "session",
+    "INPUT": "input",
+    "BUSINESS-LOGIC": "business_logic",
+    "ERROR-LEAK": "error_leak",
+    "CRYPTO": "crypto",
+    "CLIENT": "client",
+}
+_SECURITY_SIGNALS: dict[str, tuple[str, ...]] = {
+    "AUTHN": ("authn", "authentication", "login", "mfa", "password"),
+    "AUTHZ": ("authz", "authorization", "access_control", "scopes", "permissions", "roles"),
+    "SESSION": ("session", "session_timeout", "token", "token_expiry", "logout"),
+    "INPUT": ("input", "input_validation", "validation", "sanitization", "injection"),
+    "BUSINESS-LOGIC": (
+        "business_logic", "business-logic", "abuse", "rate_limit", "fraud", "replay",
+    ),
+    "ERROR-LEAK": (
+        "error_handling", "error-handling", "error_leak", "error_leakage",
+        "sensitive_logging", "error_messages",
+    ),
+    "CRYPTO": ("crypto", "encryption", "encrypted", "hashing", "tls", "signature"),
+    "CLIENT": ("client", "client_validation", "csp", "cors", "headers", "cookie"),
+}
+
+
+def _security_sources(artifacts: dict) -> list[dict]:
+    sources: list[dict] = []
+    for requirement in _eligible(_requirements(artifacts)):
+        if not _has_any_key(
+            requirement, ("security", "security_requirements", "sensitive_data"),
+        ):
+            continue
+        sources.append({
+            "id": str(requirement.get("id") or ""),
+            "kind": "requirement",
+            "source": requirement,
+            "source_refs": requirement.get("source_refs") or [],
+        })
+    for interface in _eligible(_interfaces(artifacts)):
+        if not _has_any_key(
+            interface, ("security", "security_requirements", "auth", "security_schemes"),
+        ):
+            continue
+        operation_id = str(interface.get("operation_id") or interface.get("id") or "")
+        sources.append({
+            "id": operation_id,
+            "kind": "interface",
+            "source": interface,
+            "source_refs": interface.get("source_refs") or [],
+        })
+    return sources
+
+
+def _generate_security(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    dimension_id = dimension.get("id")
+    item_id = _SECURITY_ITEMS.get(dimension_id)
+    if item_id is None:
+        return []
+    keys = _SECURITY_SIGNALS[dimension_id]
+    obligations: list[dict] = []
+    for source in _security_sources(artifacts):
+        target = {
+            "type": "security_scope",
+            "id": source["id"],
+            "kind": source["kind"],
+        }
+        if not _item_selected(items_for_tier, target, item_id):
+            continue
+        declared, _value = _signal_value([source["source"]], keys)
+        status = "uncovered" if declared else "pending"
+        obligations.append(_make_raw(
+            family="security",
+            dimension=dimension,
+            coverage_item=item_id,
+            target=target,
+            source_refs=source["source_refs"],
+            status=status,
+            expected_values={"security_control": item_id},
+            question=(
+                None if declared else
+                f"{source['kind']} {source['id']} 未声明 {item_id} 安全要求，"
+                "无法生成安全覆盖义务。"
+            ),
+        ))
+    return obligations
+
+
+# ---------------------------------------------------------------------------
+# time 生成器
+# ---------------------------------------------------------------------------
+
+_TIME_ITEMS = {
+    "TZ": "tz",
+    "DST": "dst",
+    "LEAP": "leap",
+    "MONTH-END": "month_end",
+    "EXPIRY": "expiry",
+    "SCHEDULE": "schedule",
+    "CLOCK-SKEW": "clock_skew",
+}
+_TIME_FIELD_KEYS = (
+    "temporal_fields", "date_fields", "datetime_fields",
+    "expiry_fields", "schedule_fields",
+)
+_LEAP_KEYS = ("leap", "leap_year", "leap_day", "leap_second")
+_MONTH_END_KEYS = ("month_end", "end_of_month", "month_boundary")
+_EXPIRY_KEYS = ("expiry", "expires_at", "expiry_policy", "ttl", "retention")
+_SCHEDULE_KEYS = ("schedule", "cron", "recurrence", "due_at")
+_CLOCK_SKEW_KEYS = ("clock_skew", "clock_sync", "skew_tolerance", "time_tolerance")
+
+
+def _temporal_field_entries(artifacts: dict) -> list[dict]:
+    entries: list[dict] = []
+    for requirement in _eligible(_requirements(artifacts)):
+        requirement_id = str(requirement.get("id") or "")
+        for key in _TIME_FIELD_KEYS:
+            raw_fields = requirement.get(key)
+            if isinstance(raw_fields, dict):
+                raw_fields = [raw_fields]
+            if not isinstance(raw_fields, list):
+                continue
+            for index, raw in enumerate(raw_fields):
+                if isinstance(raw, str):
+                    field = {"field": raw}
+                elif isinstance(raw, dict):
+                    field = dict(raw)
+                else:
+                    continue
+                name = (
+                    field.get("field")
+                    or field.get("name")
+                    or field.get("id")
+                    or f"{key}-{index}"
+                )
+                text = " ".join(
+                    str(field.get(item) or "")
+                    for item in ("field", "name", "role", "kind", "description")
+                ).lower()
+                roles: set[str] = set()
+                if key == "expiry_fields" or any(
+                    marker in text for marker in ("expire", "expiry", "expires", "ttl", "valid_until")
+                ):
+                    roles.add("expiry")
+                if key == "schedule_fields" or any(
+                    marker in text for marker in ("schedule", "cron", "remind", "due")
+                ):
+                    roles.add("schedule")
+                entries.append({
+                    "requirement": requirement,
+                    "requirement_id": requirement_id,
+                    "field": field,
+                    "name": str(name),
+                    "roles": roles,
+                    "source_refs": requirement.get("source_refs") or [],
+                })
+    return entries
+
+
+def _field_is_date_like(field: dict) -> bool:
+    text = " ".join(
+        str(field.get(item) or "")
+        for item in ("format", "value_type", "type")
+    ).lower()
+    return any(
+        marker in text
+        for marker in ("date", "datetime", "timestamp", "iso-8601", "iso8601")
+    )
+
+
+def _known_timezone(field: dict) -> str | None:
+    timezone = field.get("timezone") or field.get("tz")
+    if not isinstance(timezone, str) or not timezone.strip():
+        return None
+    if timezone.strip().lower() in {"unknown", "unspecified", "n/a", "none"}:
+        return None
+    return timezone
+
+
+def _generate_time(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    dimension_id = dimension.get("id")
+    item_id = _TIME_ITEMS.get(dimension_id)
+    if item_id is None:
+        return []
+    obligations: list[dict] = []
+    for entry in _temporal_field_entries(artifacts):
+        field = entry["field"]
+        requirement = entry["requirement"]
+        name = entry["name"]
+        requirement_id = entry["requirement_id"]
+        roles = entry["roles"]
+        if dimension_id == "EXPIRY" and "expiry" not in roles:
+            continue
+        if dimension_id == "SCHEDULE" and "schedule" not in roles:
+            continue
+        if dimension_id in {"LEAP", "MONTH-END", "CLOCK-SKEW"} and not _field_is_date_like(field):
+            continue
+
+        timezone = _known_timezone(field)
+        sources = [requirement, field]
+        status = "uncovered"
+        question = None
+        expected: dict = {
+            "temporal_field": name,
+            "requirement_id": requirement_id,
+        }
+
+        if dimension_id == "TZ":
+            if timezone is None:
+                status = "pending"
+                question = (
+                    f"时间字段 {name} 的 timezone 为 unknown/缺失，"
+                    "无法生成时区覆盖义务。"
+                )
+            else:
+                expected["timezone"] = timezone
+        elif dimension_id == "DST":
+            if timezone is None:
+                status = "pending"
+                question = (
+                    f"时间字段 {name} 缺少确定时区，无法生成夏令时覆盖义务。"
+                )
+            elif not _signal_value(sources, ("dst", "daylight_saving"))[0]:
+                status = "pending"
+                question = (
+                    f"时间字段 {name} 未声明夏令时处理策略，无法生成 DST 覆盖义务。"
+                )
+            else:
+                expected["timezone"] = timezone
+        elif dimension_id == "LEAP":
+            declared = _signal_value(sources, _LEAP_KEYS)[0]
+            if not declared:
+                status = "pending"
+                question = f"时间字段 {name} 未声明闰年/闰日策略，无法生成覆盖义务。"
+        elif dimension_id == "MONTH-END":
+            declared = _signal_value(sources, _MONTH_END_KEYS)[0]
+            if not declared:
+                status = "pending"
+                question = f"时间字段 {name} 未声明月末处理策略，无法生成覆盖义务。"
+        elif dimension_id == "EXPIRY":
+            declared = _signal_value(sources, _EXPIRY_KEYS)[0]
+            if not declared:
+                status = "pending"
+                question = f"到期字段 {name} 缺少到期策略/阈值，无法生成覆盖义务。"
+        elif dimension_id == "SCHEDULE":
+            declared = _signal_value(sources, _SCHEDULE_KEYS)[0]
+            if not declared:
+                status = "pending"
+                question = f"调度字段 {name} 缺少调度策略，无法生成覆盖义务。"
+        elif dimension_id == "CLOCK-SKEW":
+            declared = _signal_value(sources, _CLOCK_SKEW_KEYS)[0]
+            if not declared:
+                status = "pending"
+                question = f"时间字段 {name} 未声明时钟偏移容忍度，无法生成覆盖义务。"
+
+        target = {
+            "type": "temporal_field",
+            "id": name,
+            "requirement_id": requirement_id,
+            "field": name,
+        }
+        if not _item_selected(items_for_tier, target, item_id):
+            continue
+        obligations.append(_make_raw(
+            family="time",
+            dimension=dimension,
+            coverage_item=item_id,
+            target=target,
+            source_refs=entry["source_refs"],
+            status=status,
+            expected_values=expected,
+            question=question,
+        ))
+    return obligations
+
+
+# ---------------------------------------------------------------------------
+# i18n 生成器
+# ---------------------------------------------------------------------------
+
+_I18N_ITEMS = {
+    "UNICODE": "unicode",
+    "RTL": "rtl",
+    "LOCALE-FORMAT": "locale_format",
+    "CURRENCY": "currency",
+    "TEXT-LENGTH": "text_length",
+    "COLLATION": "collation",
+}
+_I18N_FIELD_KEYS = ("locale_fields", "currency_fields", "language_fields")
+_I18N_SIGNALS: dict[str, tuple[str, ...]] = {
+    "UNICODE": ("unicode", "utf8", "utf-8", "encoding", "normalization"),
+    "RTL": ("rtl", "right_to_left", "direction", "bidi"),
+    "LOCALE-FORMAT": (
+        "locale", "locale_format", "date_format", "number_format", "format",
+    ),
+    "CURRENCY": ("currency", "currency_code", "money", "amount"),
+    "TEXT-LENGTH": ("text_length", "max_length", "min_length", "length"),
+    "COLLATION": ("collation", "sort", "sort_order", "case_sensitive"),
+}
+
+
+def _locale_field_entries(artifacts: dict) -> list[dict]:
+    entries: list[dict] = []
+    for requirement in _eligible(_requirements(artifacts)):
+        requirement_id = str(requirement.get("id") or "")
+        for key in _I18N_FIELD_KEYS:
+            raw_fields = requirement.get(key)
+            if isinstance(raw_fields, dict):
+                raw_fields = [raw_fields]
+            if not isinstance(raw_fields, list):
+                continue
+            for index, raw in enumerate(raw_fields):
+                if isinstance(raw, str):
+                    field = {"field": raw}
+                elif isinstance(raw, dict):
+                    field = dict(raw)
+                else:
+                    continue
+                name = (
+                    field.get("field")
+                    or field.get("name")
+                    or field.get("id")
+                    or f"{key}-{index}"
+                )
+                roles: set[str] = set()
+                text = " ".join(
+                    str(field.get(item) or "")
+                    for item in ("field", "name", "role", "kind", "language")
+                ).lower()
+                if key == "currency_fields" or any(
+                    marker in text for marker in ("currency", "amount", "price", "money")
+                ):
+                    roles.add("currency")
+                if key == "language_fields":
+                    roles.add("language")
+                entries.append({
+                    "requirement": requirement,
+                    "requirement_id": requirement_id,
+                    "field": field,
+                    "name": str(name),
+                    "roles": roles,
+                    "source_refs": requirement.get("source_refs") or [],
+                })
+    return entries
+
+
+def _generate_i18n(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    dimension_id = dimension.get("id")
+    item_id = _I18N_ITEMS.get(dimension_id)
+    if item_id is None:
+        return []
+    keys = _I18N_SIGNALS[dimension_id]
+    obligations: list[dict] = []
+    for entry in _locale_field_entries(artifacts):
+        field = entry["field"]
+        requirement = entry["requirement"]
+        name = entry["name"]
+        declared = _signal_value([requirement, field], keys)[0]
+        if dimension_id == "CURRENCY" and not (
+            "currency" in entry["roles"] or declared
+        ):
+            declared = False
+        status = "uncovered" if declared else "pending"
+        target = {
+            "type": "locale_field",
+            "id": name,
+            "requirement_id": entry["requirement_id"],
+            "field": name,
+        }
+        if not _item_selected(items_for_tier, target, item_id):
+            continue
+        question = None if declared else (
+            f"本地化字段 {name} 未声明 {item_id} 处理策略，无法生成国际化覆盖义务。"
+        )
+        obligations.append(_make_raw(
+            family="i18n",
+            dimension=dimension,
+            coverage_item=item_id,
+            target=target,
+            source_refs=entry["source_refs"],
+            status=status,
+            expected_values={
+                "locale_field": name,
+                "requirement_id": entry["requirement_id"],
+            },
+            question=question,
+        ))
+    return obligations
+
+
+# ---------------------------------------------------------------------------
+# L4 参数模型 / 组合覆盖
+# ---------------------------------------------------------------------------
+
+_MAX_PARAM_COMBINATIONS = 200000
+
+
+def _value_equal(left: Any, right: Any) -> bool:
+    if isinstance(left, bool) != isinstance(right, bool):
+        return False
+    return left == right
+
+
+def _canonical_value(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def extract_parameters(artifacts: dict) -> dict:
+    """从 parameter_model、Interface 参数与需求结构化输入合并参数因子。"""
+    artifacts = artifacts if isinstance(artifacts, dict) else {}
+    factors: list[dict] = []
+    seen: set[str] = set()
+    constraints: list[dict] = []
+    model: dict | None = None
+    source: str | None = None
+    source_refs: list = []
+    strength = 2
+
+    def add_factor(name: Any, levels: Any) -> None:
+        if not isinstance(name, str) or not name or name in seen:
+            return
+        if not isinstance(levels, list) or not levels:
+            return
+        seen.add(name)
+        factors.append({"name": name, "levels": list(levels)})
+
+    for candidate in _eligible(_models(artifacts)):
+        if candidate.get("type") != "parameter_model":
+            continue
+        if model is None:
+            model = candidate
+            source = "parameter_model"
+            source_refs = candidate.get("source_refs") or []
+            candidate_strength = candidate.get("strength")
+            if isinstance(candidate_strength, int) and not isinstance(candidate_strength, bool):
+                strength = candidate_strength
+        for parameter in _dicts(candidate.get("parameters")):
+            add_factor(parameter.get("name"), _parameter_levels(parameter))
+        for key in ("constraints", "constraint"):
+            constraints.extend(_dicts(candidate.get(key)))
+
+    if model is None:
+        for interface in _eligible(_interfaces(artifacts)):
+            for parameter in _dicts(interface.get("parameters")):
+                add_factor(parameter.get("name"), _parameter_levels(parameter))
+        if factors:
+            source = "interface"
+            source_refs = [
+                ref
+                for interface in _eligible(_interfaces(artifacts))
+                for ref in (interface.get("source_refs") or [])
+            ]
+
+    for requirement in _eligible(_requirements(artifacts)):
+        for key in ("parameters", "inputs", "factors"):
+            value = requirement.get(key)
+            if isinstance(value, dict):
+                for name, levels in value.items():
+                    add_factor(name, levels)
+            elif isinstance(value, list):
+                for parameter in _dicts(value):
+                    add_factor(
+                        parameter.get("name") or parameter.get("id"),
+                        _parameter_levels(parameter),
+                    )
+        constraints.extend(_dicts(requirement.get("parameter_constraints")))
+        if factors and source is None:
+            source = "requirement"
+            source_refs = requirement.get("source_refs") or []
+
+    return {
+        "model": model,
+        "model_id": str(model.get("id")) if isinstance(model, dict) and model.get("id") else None,
+        "source": source,
+        "factors": factors,
+        "constraints": constraints,
+        "strength": strength,
+        "source_refs": source_refs,
+    }
+
+
+def _condition_matches(condition: Any, values: dict) -> bool:
+    if not isinstance(condition, dict) or not condition:
+        return False
+    if not all(key in values for key in condition):
+        return False
+    return all(
+        _value_equal(values[key], expected)
+        for key, expected in condition.items()
+    )
+
+
+def _parameter_combo_excluded(values: dict, constraints: list) -> bool:
+    for constraint in constraints:
+        if not isinstance(constraint, dict):
+            continue
+        for key in ("exclude", "invalid", "forbidden"):
+            items = constraint.get(key)
+            if isinstance(items, dict):
+                items = [items]
+            for condition in _dicts(items):
+                if _condition_matches(condition, values):
+                    return True
+        when = constraint.get("when")
+        if _condition_matches(when, values):
+            if constraint.get("exclude") is True:
+                return True
+            then = constraint.get("then") or constraint.get("require")
+            if isinstance(then, dict) and then:
+                if not all(
+                    _value_equal(values.get(key), expected)
+                    for key, expected in then.items()
+                ):
+                    return True
+    return False
+
+
+def generate_tuples(parameters: dict, strength: int = 2) -> list[dict]:
+    """2 因子全组合；>=3 因子按 strength（默认 pairwise）生成覆盖数组。"""
+    parameters = parameters if isinstance(parameters, dict) else {}
+    factors = [
+        factor
+        for factor in parameters.get("factors") or []
+        if isinstance(factor, dict)
+        and isinstance(factor.get("name"), str)
+        and factor["name"]
+        and isinstance(factor.get("levels"), list)
+        and factor["levels"]
+    ]
+    if not factors:
+        return []
+    names = [factor["name"] for factor in factors]
+    level_lists = [factor["levels"] for factor in factors]
+    total = math.prod(len(levels) for levels in level_lists)
+    if total > _MAX_PARAM_COMBINATIONS:
+        raise ValueError(
+            f"参数组合数 {total} 超过上限 {_MAX_PARAM_COMBINATIONS}，请拆分参数模型。"
+        )
+    constraints = parameters.get("constraints") or []
+    valid: list[tuple] = []
+    for combination in itertools.product(*level_lists):
+        values = dict(zip(names, combination))
+        if _parameter_combo_excluded(values, constraints):
+            continue
+        valid.append(combination)
+    if not valid:
+        return []
+
+    t = strength if isinstance(strength, int) and not isinstance(strength, bool) else 2
+    t = max(1, min(t, len(names)))
+    if t >= len(names):
+        selected = list(range(len(valid)))
+    else:
+        combo_keys: list[set] = []
+        uncovered: set = set()
+        for combination in valid:
+            keys: set = set()
+            for indexes in itertools.combinations(range(len(names)), t):
+                keys.add(tuple(
+                    (names[index], _canonical_value(combination[index]))
+                    for index in indexes
+                ))
+            combo_keys.append(keys)
+            uncovered |= keys
+        selected = []
+        remaining = set(range(len(valid)))
+        while uncovered:
+            best: int | None = None
+            best_cover: set = set()
+            for index in sorted(remaining):
+                cover = combo_keys[index] & uncovered
+                if len(cover) > len(best_cover):
+                    best = index
+                    best_cover = cover
+            if best is None or not best_cover:
+                break
+            selected.append(best)
+            remaining.discard(best)
+            uncovered -= best_cover
+        selected.sort()
+
+    return [
+        {"index": output_index, "values": dict(zip(names, valid[combination_index]))}
+        for output_index, combination_index in enumerate(selected)
+    ]
+
+
+def covered_tuples(cases: list[dict], tuples: list[dict]) -> set[int]:
+    """仅当 case.test_data 精确绑定元组全部因子 level 时计入覆盖。"""
+    covered: set[int] = set()
+    tuple_list = [item for item in tuples or [] if isinstance(item, dict)]
+    for case in cases or []:
+        if not isinstance(case, dict):
+            continue
+        test_data = case.get("test_data")
+        if not isinstance(test_data, dict):
+            continue
+        for position, item in enumerate(tuple_list):
+            values = item.get("values")
+            if not isinstance(values, dict) or not values:
+                continue
+            if all(
+                key in test_data and _value_equal(test_data[key], expected)
+                for key, expected in values.items()
+            ):
+                index = item.get("index")
+                covered.add(index if isinstance(index, int) else position)
+    return covered
+
+
+def _generate_data_parameter(artifacts: dict, dimension: dict) -> list[dict]:
+    parameters = extract_parameters(artifacts)
+    factors = parameters.get("factors") or []
+    model = parameters.get("model")
+    model_id = parameters.get("model_id") or "parameters"
+    source_refs = parameters.get("source_refs") or []
+
+    if not factors:
+        return [_make_raw(
+            family="data",
+            dimension=dimension,
+            coverage_item="param_tuple",
+            target={"type": "parameter_model", "id": model_id},
+            source_refs=source_refs,
+            status="pending",
+            question=(
+                "存在参数模型信号但缺少可选水平（levels/enum），"
+                "无法生成参数组合覆盖义务。"
+            ),
+        )]
+
+    if model is None:
+        return [_make_raw(
+            family="data",
+            dimension=dimension,
+            coverage_item="PARAM-MODEL-MISSING",
+            target={"type": "parameters", "id": "parameters"},
+            source_refs=source_refs,
+            status="pending",
+            question=(
+                "存在多个参数因子但缺少 parameter_model 模型，"
+                "请补充参数模型后再生成组合覆盖义务。"
+            ),
+        )]
+
+    try:
+        tuples = generate_tuples(parameters, parameters.get("strength", 2))
+    except ValueError as error:
+        return [_make_raw(
+            family="data",
+            dimension=dimension,
+            coverage_item="param_tuple",
+            target={"type": "parameter_model", "id": model_id},
+            source_refs=source_refs,
+            status="pending",
+            question=str(error),
+        )]
+
+    pending_source = _is_pending(model)
+    obligations: list[dict] = []
+    for item in tuples:
+        target = {
+            "type": "parameter_model",
+            "id": model_id,
+            "tuple": item["index"],
+        }
+        obligations.append(_make_raw(
+            family="data",
+            dimension=dimension,
+            coverage_item=f"tuple:{item['index']}",
+            target=target,
+            source_refs=source_refs,
+            status="pending" if pending_source else "uncovered",
+            expected_values={"parameter_values": item["values"]},
+            question=_pending_question(model_id) if pending_source else None,
+        ))
+    if not obligations:
+        return [_make_raw(
+            family="data",
+            dimension=dimension,
+            coverage_item="param_tuple",
+            target={"type": "parameter_model", "id": model_id},
+            source_refs=source_refs,
+            status="pending",
+            question="所有参数组合均被约束排除，无法生成组合覆盖义务。",
+        )]
+    return obligations
+
+
 GENERATORS: dict[str, Callable[[dict, dict, Callable[[dict], list[dict]]], list[dict]]] = {
     "requirement": _generate_requirement,
     "functional": _generate_functional,
@@ -2047,6 +3967,12 @@ GENERATORS: dict[str, Callable[[dict, dict, Callable[[dict], list[dict]]], list[
     "decision": _generate_decision,
     "state": _generate_state,
     "permission": _generate_permission,
+    "data": _generate_data,
+    "interface": _generate_interface,
+    "quality": _generate_quality,
+    "security": _generate_security,
+    "time": _generate_time,
+    "i18n": _generate_i18n,
 }
 
 
