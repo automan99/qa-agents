@@ -11,12 +11,13 @@ def _audit_path(run_dir: Path) -> Path:
     return Path(run_dir) / "logs" / "audit.jsonl"
 
 
-def append_event(run_dir: Path, event: dict) -> None:
+def append_event(run_dir: Path, event: dict) -> dict:
     path = _audit_path(run_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {"timestamp": utc_now(), **event}
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return record
 
 
 def read_events(run_dir: Path) -> list[dict]:
