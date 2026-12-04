@@ -7,6 +7,7 @@ import { artifactRoutes } from './routes/artifacts.js';
 import { viewRoutes } from './routes/views.js';
 import { agentRoutes } from './routes/agents.js';
 import { capabilityRoutes } from './routes/capabilities.js';
+import { ruleRoutes } from './routes/rules.js';
 import { HttpError } from './errors.js';
 
 export function buildServer(config: ConsoleConfig): FastifyInstance {
@@ -27,6 +28,9 @@ export function buildServer(config: ConsoleConfig): FastifyInstance {
   });
   app.register(async (instance) => {
     await capabilityRoutes(instance, config);
+  });
+  app.register(async (instance) => {
+    await ruleRoutes(instance, config);
   });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof HttpError) {
