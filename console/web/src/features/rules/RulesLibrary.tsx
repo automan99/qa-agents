@@ -182,7 +182,7 @@ export function RulesLibrary({ onEdit }: RulesLibraryProps) {
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
-            类型
+            类型筛选
             <select
               aria-label="类型筛选"
               value={type}
@@ -198,7 +198,7 @@ export function RulesLibrary({ onEdit }: RulesLibraryProps) {
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
-            分类
+            分类筛选
             <select
               aria-label="分类筛选"
               value={category}
