@@ -115,11 +115,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3.5 --status running --agent tool-plane
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" revalidate-coverage \
-  --run-dir "<run_dir>" --baseline-dir "<baseline_dir>"
+  --run-dir "<run_dir>" --baseline-dir "<baseline_dir>" --allow-uncovered
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3.5 --status passed --agent tool-plane
 ```
 
 如果基线没有覆盖义务台账，C3.5 失败关闭，停止并报告，不得静默跳过覆盖检查。
+`--allow-uncovered` 只用于 C5 之前：此时尚未设计测试点/用例，未覆盖义务是预期状态；
+`stale` 仍会阻塞。
 
 ## C4 —— 受影响资产规划
 

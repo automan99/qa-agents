@@ -76,12 +76,20 @@ nodes:
       - A7
     outputs:
       - coverage-obligation-ir.json
+  - id: A7.5
+    name: coverage-risk-merge
+    agent: tool-plane
+    depends_on:
+      - A7
+      - A5.5
+    outputs:
+      - coverage-obligation-ir.json
   - id: A8
     name: independent-review
     agent: independent-reviewer
     depends_on:
       - A6
-      - A5.5
+      - A7.5
     outputs:
       - review-report.json
     gate_after: G4

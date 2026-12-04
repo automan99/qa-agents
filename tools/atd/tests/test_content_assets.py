@@ -126,5 +126,42 @@ class ContentAssetsTest(unittest.TestCase):
             self.assertIn("coverage-disposition-ir.json", text)
 
 
+    def test_strategy_skill_uses_catalog_method_ids(self):
+        catalog = json.loads(
+            (ROOT / "methods/catalog.json").read_text(encoding="utf-8")
+        )
+        method_ids = {item["id"] for item in catalog["methods"]}
+        text = (ROOT / "skills/test-strategy/SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        for shorthand in (
+            "permission-matrix", "interface-testing", "exception-handling",
+            "collection-coverage", "requirement-coverage",
+            "acceptance-criteria-coverage", "threat-scenario",
+        ):
+            self.assertNotIn(shorthand, text)
+        in_table = False
+        checked = 0
+        for line in text.splitlines():
+            if line.startswith("| family |"):
+                in_table = True
+                continue
+            if in_table and line.startswith("|---"):
+                continue
+            if in_table and not line.startswith("|"):
+                break
+            if in_table:
+                cells = [cell.strip() for cell in line.strip("|").split("|")]
+                if len(cells) < 2:
+                    continue
+                for method in cells[1].split("、"):
+                    method = method.strip()
+                    if not method:
+                        continue
+                    self.assertIn(method, method_ids, msg=method)
+                    checked += 1
+        self.assertGreater(checked, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

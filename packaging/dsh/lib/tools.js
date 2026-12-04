@@ -156,11 +156,16 @@ export const TOOL_SPECS = [
     parameters: {
       run_dir: { type: 'string', required: true },
       baseline_dir: { type: 'string', description: '可选基线目录' },
+      allow_uncovered: {
+        type: 'boolean',
+        description: '预设计阶段：uncovered 不算失败，仅 stale 阻塞',
+      },
       json: { type: 'boolean' },
     },
     buildArgs(args) {
       const argv = ['revalidate-coverage', '--run-dir', args.run_dir]
       pushOptional(argv, '--baseline-dir', args.baseline_dir)
+      if (args.allow_uncovered === true) argv.push('--allow-uncovered')
       if (args.json === true) argv.push('--json')
       return argv
     },

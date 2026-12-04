@@ -103,8 +103,8 @@ requirePass(
   parseJson(
     await ask(
       'C3.5',
-      `${common}\n调用 atd_revalidate_coverage --run-dir ${runDir} ` +
-        `--baseline-dir ${baseline}。返回 {"status":"pass"}。`,
+      `${common}\n调用 atd_revalidate_coverage（allow_uncovered=true）--run-dir ` +
+        `${runDir} --baseline-dir ${baseline}。返回 {"status":"pass"}。`,
     ),
   ),
   'C3.5',

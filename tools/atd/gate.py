@@ -731,15 +731,21 @@ def _check_g4(artifacts: dict[str, dict]) -> tuple[list[str], list[str]]:
                     )
 
         # 豁免只能升级已声明的 N/A/pending 处置，不能替代处置。
+        # covered/not_applicable 等终态优先于残留 waiver；LOW/MEDIUM 豁免
+        # 不参与此检查。只在未闭环的 HIGH/CRITICAL 义务上阻塞。
         for obligation_id in sorted(valid_by_obligation):
             obligation = by_id.get(obligation_id)
             if obligation is None:
                 continue
-            if obligation.get("status") != "waived":
-                blockers.append(
-                    f"{obligation_id}：HIGH/CRITICAL 豁免缺少先前 "
-                    "N/A/pending 处置，不能替代处置"
-                )
+            risk = str(obligation.get("risk_level") or "").upper()
+            if risk not in _HIGH_RISK:
+                continue
+            if obligation.get("status") not in {"pending", "uncovered"}:
+                continue
+            blockers.append(
+                f"{obligation_id}：{risk} 豁免缺少先前 N/A/pending 处置，"
+                "不能替代处置"
+            )
 
         # 评审员第一遍义务必须全部合并并有终态处置。
         reviewer_seen: set[str] = set()

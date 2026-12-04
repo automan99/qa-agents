@@ -48,18 +48,18 @@ coverage_targets:
 
 ## 方法-义务映射
 
-| family | 可选方法 | 说明 |
+| family | 可选方法（方法目录 ID） | 说明 |
 |---|---|---|
-| requirement | requirement-coverage、acceptance-criteria-coverage | 每条需求/验收标准 |
+| requirement | scenario、business-process | 每条需求/验收标准 |
 | functional | equivalence-partitioning、decision-table | 有效/无效分区、业务规则 |
-| boundary | boundary-value、collection-coverage | 边界、长度、集合、精度 |
+| boundary | boundary-value、out-of-range | 边界、长度、集合、精度 |
 | decision | decision-table | 规则、动作、不可达、冲突 |
 | state | state-transition | 状态、迁移、守卫、副作用、终态 |
-| permission | permission-matrix | 角色×动作×归属、提权、跨租户 |
-| exception | exception-handling | 空值、格式、超时、部分成功等 |
-| interface | interface-testing | operation、参数、状态码、错误体 |
-| quality | 按属性选方法 | 性能、可靠性、安全、兼容、可观测性 |
-| security | threat-scenario、control | OWASP WSTG 子集 |
+| permission | state-transition、scenario | 角色×动作×归属、提权、跨租户 |
+| exception | null、invalid-value、out-of-range、timeout、network-failure、retry、partial-success、concurrency、resource-exhaustion、exception-recovery | 空值、格式、超时、部分成功等 |
+| interface | scenario、boundary-value、equivalence-partitioning | operation、参数、状态码、错误体 |
+| quality | performance、reliability、compatibility、usability、maintainability、scalability、observability | 性能、可靠性、安全、兼容、可观测性 |
+| security | security、adversarial | OWASP WSTG 子集 |
 | time | boundary-value、scenario | 时区、DST、闰年、月末、到期 |
 | i18n | equivalence-partitioning、scenario | Unicode、RTL、地区格式、货币 |
 

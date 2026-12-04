@@ -518,6 +518,46 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class RevalidatePreDesignTest(unittest.TestCase):
+    def test_fresh_change_run_allows_uncovered_in_pre_design(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "artifacts").mkdir(parents=True)
+            (run / "run.json").write_text(
+                json.dumps({
+                    "run_id": "RUN-CHANGE",
+                    "project_id": "P1",
+                    "coverage_profile": "obligation-v1",
+                    "phases": {},
+                    "artifacts": [],
+                    "gates": {},
+                }),
+                encoding="utf-8",
+            )
+            baseline = Path(tmp) / "baseline"
+            (baseline / "artifacts").mkdir(parents=True)
+            ledger = json.loads(
+                (
+                    GOLDEN_V2 / "artifacts" / "coverage-obligation-ir.json"
+                ).read_text(encoding="utf-8")
+            )
+            (baseline / "artifacts" / "coverage-obligation-ir.json").write_text(
+                json.dumps(ledger, ensure_ascii=False), encoding="utf-8"
+            )
+
+            strict = run_cli(
+                "revalidate-coverage", "--run-dir", str(run),
+                "--baseline-dir", str(baseline),
+            )
+            self.assertEqual(strict.returncode, 1, strict.stdout)
+
+            relaxed = run_cli(
+                "revalidate-coverage", "--run-dir", str(run),
+                "--baseline-dir", str(baseline), "--allow-uncovered",
+            )
+            self.assertEqual(relaxed.returncode, 0, relaxed.stdout)
+
+
 GOLDEN_V2 = (
     ROOT / "evaluation" / "golden-dataset" / "reference" / "ORD-001-V2"
 )

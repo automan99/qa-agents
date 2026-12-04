@@ -870,18 +870,8 @@ def _validate_no_duplicate_obligation_disposition(
                 )
             counted.add(obligation_id)
 
-    waived_ids = {
-        str(row.get("obligation_id"))
-        for row in _waivers(artifacts)
-        if row.get("obligation_id")
-    }
-    for obligation in _obligations(artifacts):
-        obligation_id = _obligation_id(obligation)
-        if obligation.get("status") == "covered" and obligation_id in waived_ids:
-            errors.append(
-                f"{obligation_id}：已 covered 又有豁免，属重复处置"
-                f"（规则 {rule_id}）"
-            )
+    # covered 是更强的终态：残留 waiver 被 covered 取代，不算重复处置。
+    # 只有同一义务在 waiver/处置列表内部重复才阻塞。
     return errors
 
 

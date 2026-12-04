@@ -156,6 +156,10 @@ class DshBundleTest(unittest.TestCase):
             self.assertIn("atd_check_gate", names)
             self.assertIn("atd_change_plan", names)
             self.assertIn("atd_change_set_from_run", names)
+            self.assertIn("atd_derive_obligations", names)
+            self.assertIn("atd_check_coverage", names)
+            self.assertIn("atd_review_obligations", names)
+            self.assertIn("atd_sanitize_review_input", names)
 
     def test_hooks_guard_paths(self):
         with tempfile.TemporaryDirectory() as tmp:

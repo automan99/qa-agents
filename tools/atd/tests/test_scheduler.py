@@ -33,6 +33,13 @@ class SchedulerTest(unittest.TestCase):
         )
         self.assertEqual([node["id"] for node in ready], ["A5.5"])
 
+    def test_risk_merge_runs_after_reconciliation(self):
+        ready = ready_nodes(
+            self.dag,
+            {"A1", "A2", "A3", "A4", "A4.5", "A5", "A6", "A7", "A5.5"},
+        )
+        self.assertEqual([node["id"] for node in ready], ["A7.5"])
+
     def test_plan_respects_max_parallel(self):
         plan = build_plan(
             self.dag,

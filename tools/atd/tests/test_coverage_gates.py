@@ -689,3 +689,17 @@ class G1G2SpecTest(unittest.TestCase):
         result = check_gate("G2", data)
         self.assertEqual(result["status"], "fail")
         self.assertTrue(any("state" in b for b in result["blockers"]))
+
+
+class WaiverSupersessionTest(unittest.TestCase):
+    def test_covered_obligation_supersedes_lingering_waiver(self):
+        data = artifacts("covered")
+        data["run"] = {"coverage_profile": "obligation-v1"}
+        waiver = create_waiver(
+            critical_request(), data["coverage_obligation_ir"],
+            key="k", now=APPROVED_AT,
+        )
+        data["coverage_waiver"] = {"waivers": [waiver]}
+        with mock.patch.dict(os.environ, {"ATD_LEDGER_KEY": "k"}):
+            result = check_gate("G4", data)
+        self.assertEqual(result["status"], "pass", result["blockers"])

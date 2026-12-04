@@ -207,6 +207,7 @@ def _cmd_revalidate_coverage(args: argparse.Namespace) -> int:
             run_dir=str(run_dir),
             json=getattr(args, "json", False),
             catalog=getattr(args, "catalog", None),
+            allow_uncovered=getattr(args, "allow_uncovered", False),
         )
     )
 
@@ -368,7 +369,15 @@ def _cmd_check_coverage(args: argparse.Namespace) -> int:
         )
         print(f"覆盖缺口：{len(context['gaps'])} 条")
 
-    blocking = summary.get("uncovered", 0) + summary.get("stale", 0)
+    blocking = summary.get("stale", 0)
+    if not getattr(args, "allow_uncovered", False):
+        blocking += summary.get("uncovered", 0)
+    elif blocking:
+        print(
+            "check-coverage：预设计模式（--allow-uncovered）下 "
+            f"{summary.get('uncovered', 0)} 条未覆盖义务按预期保留",
+            file=sys.stderr,
+        )
     return 1 if blocking else 0
 
 
@@ -1688,6 +1697,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     check_coverage_parser.add_argument("--run-dir", required=True)
     check_coverage_parser.add_argument("--json", action="store_true")
+    check_coverage_parser.add_argument(
+        "--allow-uncovered", "--pre-design", dest="allow_uncovered",
+        action="store_true",
+        help="预设计阶段：uncovered 不算失败，仅 stale 阻塞",
+    )
     check_coverage_parser.set_defaults(func=_cmd_check_coverage)
 
     revalidate_parser = subparsers.add_parser(
@@ -1697,6 +1711,11 @@ def build_parser() -> argparse.ArgumentParser:
     revalidate_parser.add_argument("--run-dir", required=True)
     revalidate_parser.add_argument("--baseline-dir")
     revalidate_parser.add_argument("--json", action="store_true")
+    revalidate_parser.add_argument(
+        "--allow-uncovered", "--pre-design", dest="allow_uncovered",
+        action="store_true",
+        help="预设计阶段：uncovered 不算失败，仅 stale 阻塞",
+    )
     revalidate_parser.set_defaults(func=_cmd_revalidate_coverage)
 
     approve_waiver_parser = subparsers.add_parser(
