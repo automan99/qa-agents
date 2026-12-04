@@ -77,6 +77,12 @@ def artifacts(obligation_status="uncovered", case_evidence=True):
             "blockers": [], "score": 95, "coverage_review": {},
         },
         "review_input_manifest": review_manifest(),
+        "review_obligations": {
+            "artifact_type": "review_obligations",
+            "obligations": [],
+            "merged_at": "2026-12-05T00:00:00Z",
+            "merge_audit": "review_obligations_merged",
+        },
     }
     seal_artifact(ledger)
     return data
@@ -247,6 +253,11 @@ class CoverageGateTest(unittest.TestCase):
         data = artifacts("pending")
         data["test_point_ir"]["test_points"][0]["coverage_evidence"] = []
         data["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
+        data["coverage_disposition_ir"] = {"dispositions": [{
+            "obligation_id": "COB-1",
+            "requested_disposition": "pending",
+            "rationale": "environment unavailable",
+        }]}
         waiver = create_waiver(
             critical_request(), data["coverage_obligation_ir"],
             key="k", now=APPROVED_AT,
@@ -403,6 +414,11 @@ class CoverageGateTest(unittest.TestCase):
         data = artifacts("uncovered")
         data["test_point_ir"]["test_points"][0]["coverage_evidence"] = []
         data["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
+        data["coverage_disposition_ir"] = {"dispositions": [{
+            "obligation_id": "COB-1",
+            "requested_disposition": "pending",
+            "rationale": "environment unavailable",
+        }]}
         seal_g5(data)
         waiver = create_waiver(
             critical_request(release_signoff={
@@ -521,3 +537,155 @@ class CoverageGateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewObligationArtifactTest(unittest.TestCase):
+    def test_g4_requires_review_obligations_artifact(self):
+        data = artifacts("covered")
+        del data["review_obligations"]
+        result = check_gate("G4", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(any("review-obligations" in b for b in result["blockers"]))
+
+    def test_g4_requires_merge_audit_marker(self):
+        data = artifacts("covered")
+        data["review_obligations"].pop("merged_at")
+        data["review_obligations"].pop("merge_audit")
+        result = check_gate("G4", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(any("review_obligations_merged" in b for b in result["blockers"]))
+
+    def test_g4_requires_prior_disposition_for_waiver(self):
+        data = artifacts("pending")
+        data["test_point_ir"]["test_points"][0]["coverage_evidence"] = []
+        data["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
+        waiver = create_waiver(
+            critical_request(), data["coverage_obligation_ir"],
+            key="k", now=APPROVED_AT,
+        )
+        data["coverage_waiver"] = {"waivers": [waiver]}
+        with mock.patch.dict(os.environ, {"ATD_LEDGER_KEY": "k"}):
+            result = check_gate("G4", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(
+            any("先前 N/A/pending 处置" in b for b in result["blockers"]),
+            result["blockers"],
+        )
+
+
+class PointCoveredGateTest(unittest.TestCase):
+    def test_g4_blocks_point_covered_at_medium(self):
+        data = artifacts("point_covered")
+        data["coverage_obligation_ir"]["obligations"][0]["risk_level"] = "MEDIUM"
+        # 只保留点级证据，避免 reconcile 升级为 covered。
+        data["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
+        reseal(data)
+        result = check_gate("G4", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(
+            any("点级覆盖" in b for b in result["blockers"]),
+            result["blockers"],
+        )
+
+    def test_g5_blocks_point_covered(self):
+        data = artifacts("point_covered")
+        data["coverage_obligation_ir"]["obligations"][0]["risk_level"] = "LOW"
+        data["test_case_ir"]["test_cases"][0]["coverage_evidence"] = []
+        seal_g5(data)
+        result = check_gate("G5", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(
+            any("point_covered" in b for b in result["blockers"]),
+            result["blockers"],
+        )
+
+
+class G1G2SpecTest(unittest.TestCase):
+    def _profile(self, data):
+        data["run"] = {"coverage_profile": "obligation-v1"}
+        return data
+
+    def _requirement(self, **extra):
+        base = {
+            "id": "REQ-1", "title": "t", "description": "d",
+            "type": "functional", "priority": "P0",
+            "acceptance_criteria": ["ok"],
+            "source_refs": [{"document": "PRD-1"}],
+            "trust_level": "explicit_requirement", "confidence": 1.0,
+            "status": "active",
+        }
+        base.update(extra)
+        return base
+
+    def test_g1_blocks_p0_without_structured_facts_or_pending_info(self):
+        data = self._profile({
+            "requirement_ir": {"requirements": [self._requirement()]},
+        })
+        result = check_gate("G1", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(any("pending_info" in b for b in result["blockers"]))
+
+    def test_g1_accepts_pending_info(self):
+        data = self._profile({
+            "requirement_ir": {"requirements": [
+                self._requirement(pending_info=["需要产品补充阈值"])
+            ]},
+        })
+        self.assertEqual(check_gate("G1", data)["status"], "pass")
+
+    def test_g1_accepts_structured_facts(self):
+        data = self._profile({
+            "requirement_ir": {"requirements": [
+                self._requirement(boundaries=[{"field": "amount", "min": 1}])
+            ]},
+        })
+        self.assertEqual(check_gate("G1", data)["status"], "pass")
+
+    def _strategy(self, **extra):
+        base = {
+            "scope": {"in_scope": ["x"]},
+            "objectives": ["verify"],
+            "risk_level": "HIGH",
+            "methods": [{
+                "name": "boundary-value",
+                "rationale": "r",
+                "risks_covered": ["RISK-1"],
+            }],
+            "test_dimensions": ["boundary"],
+            "coverage_targets": {"requirements": "100%"},
+            "inapplicable_methods": [],
+        }
+        base.update(extra)
+        return base
+
+    def test_g2_requires_family_and_risk_tier_targets(self):
+        data = self._profile({"strategy_ir": self._strategy()})
+        result = check_gate("G2", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(any("coverage_targets" in b for b in result["blockers"]))
+
+    def test_g2_accepts_declared_family_and_method(self):
+        data = self._profile({"strategy_ir": self._strategy(
+            coverage_targets={
+                "requirements": "100%",
+                "families": {"boundary": {"HIGH": "100%"}},
+                "risk_tiers": {"HIGH": "100%"},
+            }
+        )})
+        self.assertEqual(
+            check_gate("G2", data)["status"], "pass",
+            check_gate("G2", data)["blockers"],
+        )
+
+    def test_g2_blocks_dimension_without_method_or_target(self):
+        data = self._profile({"strategy_ir": self._strategy(
+            test_dimensions=["boundary", "state"],
+            coverage_targets={
+                "requirements": "100%",
+                "families": {"boundary": {"HIGH": "100%"}},
+                "risk_tiers": {"HIGH": "100%"},
+            },
+        )})
+        result = check_gate("G2", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(any("state" in b for b in result["blockers"]))

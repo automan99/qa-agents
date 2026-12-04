@@ -619,5 +619,41 @@ class QualityRulesTest(unittest.TestCase):
         self.assertEqual(validate_rules(rules), [])
 
 
+class GoldenV2MandatoryRuleTest(unittest.TestCase):
+    """ORD-001-V2 参考运行必须通过选定的强制质量规则。"""
+
+    def test_reference_passes_selected_mandatory_rules(self):
+        import json
+
+        from tools.atd.artifacts import load_run_artifacts
+
+        run_dir = (
+            ROOT / "evaluation/golden-dataset/reference/ORD-001-V2"
+        )
+        artifacts = load_run_artifacts(run_dir)
+        artifacts["run"] = json.loads(
+            (run_dir / "run.json").read_text(encoding="utf-8")
+        )
+        expected = {
+            "QA-TRACE-103": "coverage_evidence_source_refs",
+            "QA-CASE-106": "preconditions_sufficient",
+            "QA-COV-116": "coverage_targets_declared",
+            "QA-CASE-105": "test_data_specific",
+        }
+        for rule_id, validation in expected.items():
+            errors = check_rule_compliance(
+                {"id": rule_id, "validation": [validation]}, artifacts
+            )
+            self.assertEqual(errors, [], msg=rule_id)
+
+    def test_null_test_data_is_specific(self):
+        case = v2_case(test_data=[{"amount": None}])
+        errors = check_rule_compliance(
+            rule("QA-CASE-105", ["test_data_specific"]),
+            case_artifacts(case),
+        )
+        self.assertEqual(errors, [])
+
+
 if __name__ == "__main__":
     unittest.main()

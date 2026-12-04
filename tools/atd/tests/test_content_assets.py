@@ -93,5 +93,38 @@ class ContentAssetsTest(unittest.TestCase):
         self.assertFalse(forbidden & set(include), include)
 
 
+    def test_risk_explorer_profile_includes_coverage_ledger(self):
+        data = yaml.safe_load(
+            (ROOT / "runtime/profiles/risk-explorer.agent.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        include = data["agent"]["context"]["include"]
+        self.assertIn("coverage_obligation_ir", include)
+
+    def test_document_assembler_uses_real_coverage_keys(self):
+        data = yaml.safe_load(
+            (ROOT / "runtime/profiles/document-assembler.agent.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        include = set(data["agent"]["context"]["include"])
+        self.assertIn("coverage_obligation_ir", include)
+        self.assertIn("coverage_disposition_ir", include)
+        self.assertIn("coverage_waiver", include)
+        self.assertIn("review_obligations", include)
+        self.assertNotIn("coverage_data", include)
+
+    def test_test_point_designer_names_disposition_output(self):
+        prompt = (
+            ROOT / "runtime/prompts/test-point-designer.md"
+        ).read_text(encoding="utf-8")
+        skill = (
+            ROOT / "skills/test-point-design/SKILL.md"
+        ).read_text(encoding="utf-8")
+        for text in (prompt, skill):
+            self.assertIn("coverage-disposition-ir.json", text)
+
+
 if __name__ == "__main__":
     unittest.main()

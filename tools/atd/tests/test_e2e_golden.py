@@ -231,6 +231,15 @@ class GoldenDatasetTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             run_dir = Path(result.stdout.strip())
 
+            # 该端到端用例使用 schema 1.0 的历史夹具；显式标记为 legacy，
+            # 验证旧运行在新默认 obligation-v1 之外仍能通过原有门禁。
+            run_path = run_dir / "run.json"
+            run = json.loads(run_path.read_text(encoding="utf-8"))
+            run["coverage_profile"] = "legacy"
+            run_path.write_text(
+                json.dumps(run, ensure_ascii=False), encoding="utf-8"
+            )
+
             result = run_cli(
                 "parse-docs",
                 "--run-dir",

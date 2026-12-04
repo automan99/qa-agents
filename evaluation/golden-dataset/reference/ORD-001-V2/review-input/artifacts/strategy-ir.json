@@ -14,7 +14,7 @@
   "created_by": "reference-v2",
   "created_at": "2026-12-05T00:00:00Z",
   "version": 1,
-  "content_hash": "sha256:6297c9c2ea19c6b5fd7329370c6b58d6e7238eec852f620329ed24459cc0dfac",
+  "content_hash": "sha256:c0d60cdb5d5ac4bb0c1506faa9aae10bca7bacb975613249a8e64a032fd6145b",
   "status": "draft",
   "quality_status": "passed",
   "lineage": [],
@@ -53,11 +53,50 @@
       "risks_covered": [
         "REQ-1"
       ]
+    },
+    {
+      "name": "null",
+      "rationale": "覆盖 amount 为 null 的异常输入路径。",
+      "risks_covered": [
+        "REQ-1"
+      ]
     }
   ],
   "coverage_targets": {
     "requirements": "100%",
-    "obligations": "100%"
+    "obligations": "100%",
+    "families": {
+      "boundary": {
+        "CRITICAL": "100%",
+        "HIGH": "100%",
+        "MEDIUM": "100%",
+        "LOW": "100%"
+      },
+      "exception": {
+        "CRITICAL": "100%",
+        "HIGH": "100%",
+        "MEDIUM": "100%",
+        "LOW": "100%"
+      },
+      "functional": {
+        "CRITICAL": "100%",
+        "HIGH": "100%",
+        "MEDIUM": "100%",
+        "LOW": "100%"
+      },
+      "requirement": {
+        "CRITICAL": "100%",
+        "HIGH": "100%",
+        "MEDIUM": "100%",
+        "LOW": "100%"
+      }
+    },
+    "risk_tiers": {
+      "CRITICAL": "100%",
+      "HIGH": "100%",
+      "MEDIUM": "100%",
+      "LOW": "100%"
+    }
   },
   "key_scenarios": [
     "199/200/201 元",

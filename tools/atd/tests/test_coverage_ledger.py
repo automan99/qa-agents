@@ -136,6 +136,11 @@ class CoverageLedgerTest(unittest.TestCase):
         artifacts = {
             "coverage_obligation_ir": ledger,
             "coverage_waiver": {"waivers": [waiver]},
+            "coverage_disposition_ir": {"dispositions": [{
+                "obligation_id": "COB-BOUNDARY-000000000000",
+                "requested_disposition": "pending",
+                "rationale": "environment unavailable",
+            }]},
         }
         context = load_coverage_context(artifacts, verified_waivers=[waiver])
         self.assertEqual(context["obligations"][0]["status"], "waived")

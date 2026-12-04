@@ -13,7 +13,7 @@
     {
       "path": "artifacts/strategy-ir.json",
       "artifact_type": "strategy_ir",
-      "sha256": "sha256:0ff98a40bd512e52d0008827a8455a9508a1525fe4184f5918fb34c6db4d447f"
+      "sha256": "sha256:85fc908fb241b65d6b89faa98b9c7ed08bfa1d7d60cca96de0f9160fc5191648"
     },
     {
       "path": "artifacts/test-model-ir.json",
@@ -40,6 +40,8 @@
     "conflict_ir",
     "coverage_obligation_ir",
     "requirement_quality_report",
+    "review_input_manifest",
+    "review_obligations",
     "review_report",
     "test_case_ir",
     "test_point_ir"
@@ -56,6 +58,14 @@
     {
       "path": "requirement-quality-report.json",
       "artifact_type": "requirement_quality_report"
+    },
+    {
+      "path": "review-input-manifest.json",
+      "artifact_type": "review_input_manifest"
+    },
+    {
+      "path": "review-obligations.json",
+      "artifact_type": "review_obligations"
     },
     {
       "path": "review-report.json",

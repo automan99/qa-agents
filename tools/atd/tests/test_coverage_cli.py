@@ -19,6 +19,13 @@ def run_cli(*args: str) -> subprocess.CompletedProcess:
     )
 
 
+def run_cli_env(*args: str, env=None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(CLI), *args],
+        capture_output=True, text=True, env=env,
+    )
+
+
 def envelope(artifact_id: str, artifact_type: str, content_hash: str) -> dict:
     return {
         "artifact_id": artifact_id,
@@ -509,3 +516,273 @@ class RunProfileCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+GOLDEN_V2 = (
+    ROOT / "evaluation" / "golden-dataset" / "reference" / "ORD-001-V2"
+)
+
+
+def _copy_v2_sources(run: Path, include_evidence: bool = True) -> None:
+    import shutil
+
+    skip = {
+        "coverage-obligation-ir.json",
+        "review-obligations.json",
+        "review-input-manifest.json",
+    }
+    if not include_evidence:
+        skip.update({
+            "test-point-ir.json", "test-case-ir.json", "review-report.json",
+        })
+    for path in sorted((GOLDEN_V2 / "artifacts").glob("*.json")):
+        if path.name in skip:
+            continue
+        shutil.copy2(path, run / "artifacts" / path.name)
+
+
+class ObligationPipelineE2ETest(unittest.TestCase):
+    def _init(self, tmp: str) -> Path:
+        doc = ROOT / "evaluation/golden-dataset/requirements/ORD-001.md"
+        result = run_cli(
+            "init-run", "--root", str(Path(tmp) / ".atd"),
+            "--project", "E2E", "--run-id", "RUN-E2E",
+            "--doc", str(doc),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return Path(result.stdout.strip())
+
+    def test_new_run_without_ledger_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self._init(tmp)
+            for gate in ("G3", "G4", "G5"):
+                result = run_cli(
+                    "check-gate", "--gate", gate, "--run-dir", str(run)
+                )
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("coverage-obligation-ir", result.stdout)
+
+    def test_derive_check_review_and_gates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self._init(tmp)
+            _copy_v2_sources(run)
+
+            result = run_cli("derive-obligations", "--run-dir", str(run))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = run_cli(
+                "check-coverage", "--run-dir", str(run), "--json"
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["summary"]["covered"], 12)
+
+            result = run_cli("sanitize-review-input", "--run-dir", str(run))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            empty = Path(tmp) / "review-obligations.json"
+            empty.write_text(
+                json.dumps({
+                    "artifact_type": "review_obligations",
+                    "obligations": [],
+                }),
+                encoding="utf-8",
+            )
+            result = run_cli(
+                "review-obligations", "--run-dir", str(run),
+                "--input", str(empty),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+            for gate in ("G3", "G4", "G5"):
+                result = run_cli(
+                    "check-gate", "--gate", gate, "--run-dir", str(run)
+                )
+                self.assertEqual(
+                    result.returncode, 0, f"{gate}: {result.stdout}"
+                )
+
+
+def _write_artifact(run: Path, name: str, data: dict) -> None:
+    seal_artifact(data)
+    (run / "artifacts" / name).write_text(
+        json.dumps(data, ensure_ascii=False), encoding="utf-8"
+    )
+
+
+def _waiver_envelope(waivers: list[dict], run_id: str = "RUN-E2E") -> dict:
+    return {
+        "artifact_id": f"COV-WVR-{run_id}",
+        "artifact_type": "coverage_waiver",
+        "schema_version": "1.0",
+        "project_id": "E2E",
+        "task_id": run_id,
+        "source_refs": [{"document": "coverage-waiver"}],
+        "created_by": "operator",
+        "created_at": "2026-12-05T00:00:00Z",
+        "version": 1,
+        "status": "draft",
+        "quality_status": "pending",
+        "lineage": [],
+        "supersedes": None,
+        "waivers": waivers,
+    }
+
+
+class WaiverLifecycleCliTest(unittest.TestCase):
+    def _run_with_ledger(self, tmp: str) -> tuple[Path, dict]:
+        run = Path(tmp) / "run"
+        (run / "artifacts").mkdir(parents=True)
+        (run / "run.json").write_text(
+            json.dumps({
+                "run_id": "RUN-E2E",
+                "project_id": "E2E",
+                "created_at": "2026-12-05T00:00:00Z",
+                "coverage_profile": "obligation-v1",
+                "phases": {},
+                "artifacts": [],
+                "gates": {},
+            }),
+            encoding="utf-8",
+        )
+        _copy_v2_sources(run, include_evidence=False)
+        result = run_cli("derive-obligations", "--run-dir", str(run))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ledger = json.loads(
+            (run / "artifacts/coverage-obligation-ir.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        return run, ledger
+
+    def _approve(self, run: Path, ledger: dict, obligation_id: str):
+        from tools.atd.waiver import create_waiver
+
+        now = "2026-12-05T00:00:00Z"
+        request = {
+            "waiver_id": "WVR-1",
+            "obligation_id": obligation_id,
+            "risk_level": "CRITICAL",
+            "reason_code": "environment_unavailable",
+            "rationale": "no env",
+            "residual_risk": "unverified",
+            "residual_risk_owner": "owner@example.com",
+            "compensating_verification": [{
+                "type": "contract_test",
+                "description": "mapping",
+                "evidence_ref": "TC-1",
+            }],
+            "remediation_plan": {
+                "description": "add env", "target_date": "2027-01-01T00:00:00Z",
+            },
+            "approved_by": ["qa@example.com", "release@example.com"],
+            "approved_at": now,
+            "expires_at": "2026-12-18T00:00:00Z",
+        }
+        waiver = create_waiver(request, ledger, key="k", now=now)
+        _write_artifact(run, "coverage-waiver.json", _waiver_envelope([waiver]))
+        return waiver
+
+    def _pending_disposition(self, run: Path, obligation_id: str) -> None:
+        _write_artifact(run, "coverage-disposition-ir.json", {
+            "artifact_id": "DISP-1",
+            "artifact_type": "coverage_disposition_ir",
+            "schema_version": "1.0",
+            "project_id": "E2E",
+            "task_id": "RUN-E2E",
+            "source_refs": [{"document": "review"}],
+            "created_by": "test",
+            "created_at": "2026-12-05T00:00:00Z",
+            "version": 1,
+            "status": "draft",
+            "quality_status": "pending",
+            "lineage": [],
+            "supersedes": None,
+            "dispositions": [{
+                "obligation_id": obligation_id,
+                "requested_disposition": "pending",
+                "rationale": "environment unavailable",
+                "question": "when?",
+                "owner": "product",
+            }],
+        })
+
+    def test_check_coverage_applies_verified_waiver_idempotently(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run, ledger = self._run_with_ledger(tmp)
+            obligation_id = ledger["obligations"][0]["obligation_id"]
+            self._pending_disposition(run, obligation_id)
+            self._approve(run, ledger, obligation_id)
+
+            env = {**os.environ, "ATD_LEDGER_KEY": "k"}
+            first = run_cli_env(
+                "check-coverage", "--run-dir", str(run), "--json", env=env
+            )
+            self.assertEqual(first.returncode, 1, first.stderr)
+            summary = json.loads(first.stdout)["summary"]
+            self.assertEqual(summary["waived"], 1)
+
+            # 状态已变为 waived；摘要不含 status，重复运行不得误判过期。
+            second = run_cli_env(
+                "check-coverage", "--run-dir", str(run), "--json", env=env
+            )
+            summary = json.loads(second.stdout)["summary"]
+            self.assertEqual(summary["waived"], 1)
+            self.assertEqual(summary["stale"], 0)
+
+    def test_check_coverage_fails_closed_without_key(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run, ledger = self._run_with_ledger(tmp)
+            obligation_id = ledger["obligations"][0]["obligation_id"]
+            self._pending_disposition(run, obligation_id)
+            self._approve(run, ledger, obligation_id)
+            env = {
+                key: value for key, value in os.environ.items()
+                if key != "ATD_LEDGER_KEY"
+            }
+            result = run_cli_env(
+                "check-coverage", "--run-dir", str(run), env=env
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("ATD_LEDGER_KEY", result.stderr)
+
+    def test_waiver_without_prior_disposition_is_not_applied(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run, ledger = self._run_with_ledger(tmp)
+            obligation_id = ledger["obligations"][0]["obligation_id"]
+            self._approve(run, ledger, obligation_id)
+            env = {**os.environ, "ATD_LEDGER_KEY": "k"}
+            result = run_cli_env(
+                "check-coverage", "--run-dir", str(run), "--json", env=env
+            )
+            summary = json.loads(result.stdout)["summary"]
+            self.assertEqual(summary["waived"], 0)
+
+    def test_source_change_invalidates_waived_obligation(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run, ledger = self._run_with_ledger(tmp)
+            obligation_id = ledger["obligations"][0]["obligation_id"]
+            self._pending_disposition(run, obligation_id)
+            self._approve(run, ledger, obligation_id)
+            env = {**os.environ, "ATD_LEDGER_KEY": "k"}
+            run_cli_env(
+                "check-coverage", "--run-dir", str(run), "--json", env=env
+            )
+
+            requirement_path = run / "artifacts/requirement-ir.json"
+            requirement = json.loads(requirement_path.read_text(encoding="utf-8"))
+            requirement["content_hash"] = "sha256:" + "f" * 64
+            requirement_path.write_text(
+                json.dumps(requirement, ensure_ascii=False), encoding="utf-8"
+            )
+            result = run_cli_env(
+                "check-coverage", "--run-dir", str(run), "--json", env=env
+            )
+            summary = json.loads(result.stdout)["summary"]
+            self.assertGreaterEqual(summary["stale"], 1)
+            self.assertEqual(summary["waived"], 0)

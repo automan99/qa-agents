@@ -1085,3 +1085,156 @@ class ReviewFixTest(unittest.TestCase):
         self.assertEqual(errors, [])
 
 
+
+
+class TierPropagationTest(unittest.TestCase):
+    def _requirement(self, requirement_id="REQ-1", priority="P0", **extra):
+        return {
+            "id": requirement_id, "title": "t", "description": "d",
+            "type": "functional", "priority": priority,
+            "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+            "trust_level": "explicit_requirement", "confidence": 1.0,
+            "status": "active", **extra,
+        }
+
+    def test_state_model_inherits_source_requirement_tier(self):
+        artifacts = {
+            "requirement_ir": {"requirements": [self._requirement()]},
+            "test_model_ir": {"models": [{
+                "id": "TM-STATE", "type": "state_transition",
+                "requirement_ids": ["REQ-1"],
+                "states": ["NEW", "PAID"],
+                "transitions": [{
+                    "from_state": "NEW", "event": "PAY", "to_state": "PAID",
+                }],
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        state = [o for o in obligations if o["family"] == "state"]
+        self.assertTrue(state)
+        self.assertTrue(all(o["risk_level"] == "CRITICAL" for o in state))
+
+    def test_interface_criticality_raises_tier(self):
+        artifacts = {
+            "requirement_ir": {"requirements": [
+                self._requirement(priority="P3")
+            ]},
+            "interface_ir": {"interfaces": [{
+                "id": "IF-1", "operation_id": "IF-1",
+                "method": "GET", "path": "/orders",
+                "responses": {"200": {"description": "ok"}},
+                "requirement_ids": ["REQ-1"],
+                "interface_criticality": "CRITICAL",
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        interface = [o for o in obligations if o["family"] == "interface"]
+        self.assertTrue(interface)
+        self.assertTrue(
+            all(o["risk_level"] == "CRITICAL" for o in interface),
+            {o["risk_level"] for o in interface},
+        )
+
+    def test_data_obligations_inherit_requirement_priority(self):
+        artifacts = {
+            "requirement_ir": {"requirements": [self._requirement(
+                data_constraints=[{
+                    "entity": "order", "field": "order_no",
+                    "constraint": "unique",
+                }]
+            )]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        data = [o for o in obligations if o["family"] == "data"]
+        self.assertTrue(data)
+        self.assertTrue(all(o["risk_level"] == "CRITICAL" for o in data))
+
+    def test_merge_risk_obligations_raises_and_adds(self):
+        from tools.atd.coverage import build_ledger, merge_risk_obligations
+
+        artifacts = {
+            "requirement_ir": {"requirements": [
+                self._requirement(priority="P1", boundaries=[{
+                    "field": "amount", "min": 0, "max": 10,
+                }])
+            ]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        ledger = build_ledger(
+            obligations, artifacts, catalog_version="1.0.0"
+        )
+        self.assertTrue(
+            all(o["risk_level"] == "HIGH" for o in ledger["obligations"])
+        )
+        artifacts["risk_ir"] = {"risks": [{
+            "id": "RISK-1", "level": "CRITICAL",
+            "affected_requirements": ["REQ-1"],
+        }]}
+        merged, stats = merge_risk_obligations(ledger, artifacts, CATALOG)
+        self.assertTrue(stats["raised"])
+        self.assertTrue(
+            all(o["risk_level"] == "CRITICAL" for o in merged["obligations"])
+        )
+        self.assertEqual(merged["summary"]["by_risk_tier"]["CRITICAL"]["total"],
+                         len(merged["obligations"]))
+
+
+class PermissionOwnershipTest(unittest.TestCase):
+    def test_ownership_own_normalizes_to_owner_without_phantom_deny(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-OWN", "type": "role_permission",
+                "roles": ["CLERK"],
+                "permissions": [{
+                    "role": "CLERK", "action": "viewOrder",
+                    "ownership": "own", "effect": "allow",
+                }],
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        items = {
+            o["coverage_item"] for o in obligations
+            if o["family"] == "permission"
+        }
+        self.assertIn("allow_owner", items)
+        self.assertNotIn("deny", items)
+        self.assertNotIn("deny_other", items)
+
+
+class ExclusionTest(unittest.TestCase):
+    def test_deprecated_sources_are_recorded_during_derivation(self):
+        from tools.atd.coverage import build_ledger, collect_exclusions
+
+        artifacts = {
+            "requirement_ir": {"requirements": [
+                {
+                    "id": "REQ-OLD", "title": "old", "description": "d",
+                    "type": "functional", "priority": "P0",
+                    "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+                    "trust_level": "explicit_requirement",
+                    "confidence": 1.0, "status": "deprecated",
+                },
+                {
+                    "id": "REQ-1", "title": "t", "description": "d",
+                    "type": "functional", "priority": "P0",
+                    "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+                    "trust_level": "explicit_requirement",
+                    "confidence": 1.0, "status": "active",
+                    "boundaries": [{"field": "amount", "min": 1}],
+                },
+            ]},
+        }
+        ledger = build_ledger(
+            derive_obligations(artifacts, CATALOG),
+            artifacts,
+            catalog_version="1.0.0",
+            exclusions=collect_exclusions(artifacts),
+        )
+        self.assertTrue(any(
+            entry["row_id"] == "REQ-OLD" and entry["reason"] == "deprecated"
+            for entry in ledger["exclusions"]
+        ))
+        self.assertFalse(any(
+            (o.get("target") or {}).get("id") == "REQ-OLD"
+            for o in ledger["obligations"]
+        ))
