@@ -765,41 +765,64 @@ def _validate_combinatorial_strength_met(
     if ledger is None:
         return []
     rule_id = rule.get("id", "<unknown>")
-    obligations = [
-        obligation for obligation in _obligations(artifacts)
+    obligations = _obligations(artifacts)
+    # 与 coverage_metrics 的选择口径一致：PARAM 维度或 tuple:<index> 覆盖项。
+    tuple_obligations = [
+        obligation for obligation in obligations
         if str(obligation.get("dimension_id") or "") == "PARAM"
-        or obligation.get("coverage_item") == "param_tuple"
+        or str(obligation.get("coverage_item") or "").startswith("tuple:")
     ]
-    if not obligations:
-        return []
+    missing_model = [
+        obligation for obligation in obligations
+        if obligation.get("coverage_item") == "PARAM-MODEL-MISSING"
+    ]
     errors: list[str] = []
-    summary = ledger.get("summary")
-    summary = summary if isinstance(summary, dict) else {}
-    coverage = summary.get("tuple_coverage")
+
     threshold = rule.get("min_tuple_coverage", 1.0)
-    if (
-        isinstance(coverage, (int, float))
-        and isinstance(threshold, (int, float))
-        and coverage + 1e-9 < threshold
-    ):
-        errors.append(
-            f"tuple_coverage {coverage} 低于要求 {threshold}"
-            f"（规则 {rule_id}）"
+    if not isinstance(threshold, (int, float)) or isinstance(threshold, bool):
+        threshold = 1.0
+    if tuple_obligations:
+        # 与 coverage_metrics 相同：只有 status == "covered" 计入覆盖。
+        covered = sum(
+            1 for obligation in tuple_obligations
+            if obligation.get("status") == "covered"
         )
-    for obligation in obligations:
-        expected = obligation.get("expected_values")
-        expected = expected if isinstance(expected, dict) else {}
-        parameters = expected.get("parameter_values")
-        factors = len(parameters) if isinstance(parameters, dict) else 0
-        strength = obligation.get("strength", expected.get("strength"))
+        ratio = covered / len(tuple_obligations)
+        if ratio + 1e-9 < threshold:
+            errors.append(
+                f"tuple_coverage {ratio:.3f}（{covered}/"
+                f"{len(tuple_obligations)}）低于要求 {threshold}"
+                f"（规则 {rule_id}）"
+            )
+
+    # PARAM-MODEL-MISSING 不得被静默忽略；必须 covered 或 waived。
+    for obligation in missing_model:
+        if obligation.get("status") not in {"covered", "waived"}:
+            errors.append(
+                f"{_obligation_id(obligation)}：缺少 parameter_model，"
+                f"组合覆盖义务未闭环（status="
+                f"{obligation.get('status')!r}，规则 {rule_id}）"
+            )
+
+    # 组合强度来自 Test Model IR 的 parameter_model，而不是义务字段。
+    models = _rows(artifacts, "test_model_ir", "models")
+    allow_lower = bool(rule.get("allow_lower_strength", False))
+    for model in models:
+        if model.get("type") != "parameter_model":
+            continue
+        parameters = model.get("parameters")
+        factor_count = len(parameters) if isinstance(parameters, list) else 0
+        declared = model.get("strength")
         if (
-            factors >= 2
-            and isinstance(strength, int)
-            and strength < 2
+            factor_count >= 3
+            and isinstance(declared, int)
+            and not isinstance(declared, bool)
+            and declared < 2
+            and not allow_lower
         ):
             errors.append(
-                f"{_obligation_id(obligation)}：组合强度 {strength} 低于"
-                f" pairwise（规则 {rule_id}）"
+                f"{model.get('id', '<unknown>')}：{factor_count} 个参数因子的"
+                f"声明组合强度 {declared} 低于 pairwise（规则 {rule_id}）"
             )
     return errors
 

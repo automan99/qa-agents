@@ -2,6 +2,11 @@
 import unittest
 from pathlib import Path
 
+from tools.atd.coverage import (
+    build_ledger,
+    derive_obligations,
+    load_catalog,
+)
 from tools.atd.rules import (
     VALIDATORS,
     check_rule_compliance,
@@ -11,6 +16,7 @@ from tools.atd.rules import (
 )
 
 ROOT = Path(__file__).resolve().parents[3]
+CATALOG = load_catalog(ROOT / "coverage" / "catalog.yaml")
 
 
 def rule(rule_id, validations, **overrides):
@@ -45,6 +51,44 @@ def artifacts(*obligations, **extra):
 
 def check(rule_id, validation, artifacts_dict):
     return check_rule_compliance(rule(rule_id, [validation]), artifacts_dict)
+
+
+def parameter_artifacts(strength=2):
+    return {
+        "test_model_ir": {"schema_version": "2.0", "models": [{
+            "id": "TM-PARAMS", "type": "parameter_model",
+            "parameters": [
+                {"name": "channel", "levels": ["web", "app", "api"]},
+                {"name": "currency", "levels": ["CNY", "USD"]},
+                {"name": "vip", "levels": [True, False]},
+            ],
+            "strength": strength,
+        }]},
+        "requirement_ir": {"schema_version": "2.0", "requirements": [{
+            "id": "REQ-PARAM", "title": "checkout", "description": "d",
+            "type": "functional", "priority": "P1",
+            "acceptance_criteria": ["ok"],
+            "source_refs": [{"document": "PRD-1"}],
+            "trust_level": "explicit_requirement", "confidence": 1.0,
+            "status": "active",
+        }]},
+    }
+
+
+def is_tuple_obligation(obligation):
+    return (
+        str(obligation.get("dimension_id") or "") == "PARAM"
+        or str(obligation.get("coverage_item") or "").startswith("tuple:")
+    )
+
+
+def tuple_ledger(artifacts, *, covered=False):
+    obligations = derive_obligations(artifacts, CATALOG)
+    if covered:
+        for obligation in obligations:
+            if is_tuple_obligation(obligation):
+                obligation["status"] = "covered"
+    return build_ledger(obligations, artifacts, catalog_version="1.0.0")
 
 
 class CoverageRulesTest(unittest.TestCase):
@@ -319,27 +363,58 @@ class CoverageRulesTest(unittest.TestCase):
         )
 
     # -- 111 ----------------------------------------------------------------
-    def test_tuple_coverage_must_reach_threshold(self):
-        param = obligation(
-            "COB-P", "covered", family="data", risk="HIGH",
-            coverage_item="param_tuple", dimension_id="PARAM",
-            expected_values={"parameter_values": {"a": ["x", "y"], "b": [1, 2]}},
-        )
-        low = artifacts(param)
-        low["coverage_obligation_ir"]["summary"] = {"tuple_coverage": 0.5}
+    def test_tuple_coverage_computed_from_real_ledger(self):
+        artifacts = parameter_artifacts()
+        low = {
+            "coverage_obligation_ir": tuple_ledger(artifacts),
+            "test_model_ir": artifacts["test_model_ir"],
+        }
         errors = check("QA-COV-111", "combinatorial_strength_met", low)
-        self.assertTrue(any("tuple_coverage" in e or "组合" in e for e in errors))
-        good = artifacts(param)
-        good["coverage_obligation_ir"]["summary"] = {"tuple_coverage": 1.0}
+        self.assertTrue(
+            any("tuple_coverage" in error for error in errors), errors
+        )
+        good = {
+            "coverage_obligation_ir": tuple_ledger(artifacts, covered=True),
+            "test_model_ir": artifacts["test_model_ir"],
+        }
         self.assertEqual(
             check("QA-COV-111", "combinatorial_strength_met", good), []
         )
-        self.assertEqual(
-            check(
-                "QA-COV-111", "combinatorial_strength_met",
-                artifacts(obligation("COB-1", "covered")),
-            ),
-            [],
+
+    def test_declared_strength_below_pairwise_fails(self):
+        artifacts = parameter_artifacts(strength=1)
+        data = {
+            "coverage_obligation_ir": tuple_ledger(artifacts, covered=True),
+            "test_model_ir": artifacts["test_model_ir"],
+        }
+        errors = check("QA-COV-111", "combinatorial_strength_met", data)
+        self.assertTrue(
+            any("组合强度" in error or "pairwise" in error for error in errors),
+            errors,
+        )
+
+    def test_param_model_missing_is_not_silently_ignored(self):
+        artifacts = {"interface_ir": {
+            "schema_version": "2.0",
+            "interfaces": [{
+                "id": "IF-P",
+                "parameters": [
+                    {"name": "channel", "enum": ["web", "app"]},
+                    {"name": "currency", "enum": ["CNY", "USD"]},
+                    {"name": "vip", "enum": ["a", "b"]},
+                ],
+            }],
+        }}
+        obligations = derive_obligations(artifacts, CATALOG)
+        ledger = build_ledger(
+            obligations, artifacts, catalog_version="1.0.0"
+        )
+        errors = check(
+            "QA-COV-111", "combinatorial_strength_met",
+            {"coverage_obligation_ir": ledger},
+        )
+        self.assertTrue(
+            any("parameter_model" in error for error in errors), errors
         )
 
     # -- 112 ----------------------------------------------------------------
