@@ -18,7 +18,12 @@ def _save_run(run_dir: Path, run: dict) -> None:
 def update_phase(run_dir: Path, phase: str, status: str) -> dict:
     run = _load_run(run_dir)
     phases = run.setdefault("phases", {})
-    phases[phase] = {**phases.get(phase, {}), "status": status}
+    info = {**phases.get(phase, {}), "status": status}
+    if status == "running":
+        info.setdefault("started_at", utc_now())
+    elif status in ("passed", "failed", "skipped"):
+        info.setdefault("finished_at", utc_now())
+    phases[phase] = info
     _save_run(run_dir, run)
     return run
 
