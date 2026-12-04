@@ -197,6 +197,67 @@ class CoverageCliTest(unittest.TestCase):
                 requirement["content_hash"],
             )
 
+    def test_review_obligations_cli_merges_and_audits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "artifacts").mkdir(parents=True)
+            (run / "gates").mkdir()
+            (run / "run.json").write_text(
+                json.dumps({
+                    "run_id": "R-REV",
+                    "project_id": "P1",
+                    "phases": {},
+                    "artifacts": [],
+                    "gates": {},
+                }),
+                encoding="utf-8",
+            )
+            (run / "artifacts" / "coverage-obligation-ir.json").write_text(
+                json.dumps({
+                    "artifact_type": "coverage_obligation_ir",
+                    "obligations": [],
+                    "summary": {},
+                    "gaps": [],
+                }),
+                encoding="utf-8",
+            )
+            review = Path(tmp) / "review-obligations.json"
+            review.write_text(
+                json.dumps({
+                    "artifact_type": "review_obligations",
+                    "obligations": [{
+                        "obligation_id": "COB-REV-1",
+                        "family": "boundary",
+                        "coverage_item": "max",
+                        "target": {"type": "requirement", "id": "REQ-1"},
+                        "risk_level": "HIGH",
+                        "required_evidence": [
+                            {"field": "boundary_value", "match": "present"}
+                        ],
+                        "source_refs": [{"document": "review"}],
+                        "rationale": "missed boundary",
+                    }],
+                }),
+                encoding="utf-8",
+            )
+
+            result = run_cli(
+                "review-obligations", "--run-dir", str(run),
+                "--input", str(review),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            merged = json.loads(
+                (run / "artifacts" / "coverage-obligation-ir.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            row = merged["obligations"][0]
+            self.assertEqual(row["obligation_id"], "COB-REV-1")
+            self.assertEqual(row["origin"], "reviewer")
+            self.assertEqual(row["status"], "uncovered")
+            audit = (run / "logs" / "audit.jsonl").read_text(encoding="utf-8")
+            self.assertIn("review_obligations_merged", audit)
+
 
 if __name__ == "__main__":
     unittest.main()

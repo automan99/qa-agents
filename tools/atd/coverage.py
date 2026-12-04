@@ -4788,3 +4788,211 @@ def load_coverage_context(
         "gaps": reconciled.get("gaps") or [],
         "metrics": coverage_metrics(reconciled),
     }
+
+
+# ---------------------------------------------------------------------------
+# 用例意图哈希、评审输入净化与评审员义务合并
+# ---------------------------------------------------------------------------
+
+REVIEW_INPUT_ALLOWED_TYPES = (
+    "requirement_ir",
+    "business_rule_ir",
+    "document_ir",
+    "interface_ir",
+    "strategy_ir",
+    "test_model_ir",
+    "risk_ir",
+    "experience_context",
+)
+REVIEW_INPUT_EXCLUDED_TYPES = (
+    "test_point_ir",
+    "test_case_ir",
+    "coverage_obligation_ir",
+    "coverage_disposition_ir",
+    "coverage_waiver",
+    "review_report",
+    "review_obligations",
+)
+
+
+def compute_intent_hash(case: dict) -> str:
+    """按 spec §9.3.2 计算用例意图哈希；代理不得自报。"""
+    def normalise(value: object) -> object:
+        if isinstance(value, dict):
+            return {
+                str(key): normalise(value[key])
+                for key in sorted(value, key=str)
+            }
+        if isinstance(value, (list, tuple)):
+            return [normalise(item) for item in value]
+        return value
+
+    case = case if isinstance(case, dict) else {}
+    payload = {
+        "requirement_ids": normalise(case.get("requirement_ids") or []),
+        "rule_ids": normalise(case.get("rule_ids") or []),
+        "coverage_obligation_ids": normalise(
+            case.get("coverage_obligation_ids") or []
+        ),
+        "test_data": normalise(case.get("test_data") or []),
+        "expected_results": normalise(case.get("expected_results") or []),
+    }
+    serialised = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        default=str,
+    )
+    return hashlib.sha256(serialised.encode("utf-8")).hexdigest()
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def sanitize_review_input(
+    run_dir: Path,
+    output_dir: Path,
+    catalog_path: Path,
+) -> dict:
+    """把独立评审第一遍可读的来源产物复制到 review-input/ 并写 manifest。"""
+    run_dir = Path(run_dir)
+    output_dir = Path(output_dir)
+    allowed = set(REVIEW_INPUT_ALLOWED_TYPES)
+    artifacts_out = output_dir / "artifacts"
+    artifacts_out.mkdir(parents=True, exist_ok=True)
+
+    files: list[dict] = []
+    excluded: list[dict] = []
+    for path in sorted((run_dir / "artifacts").glob("*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            excluded.append({"path": path.name, "reason": "invalid_json"})
+            continue
+        artifact_type = data.get("artifact_type") if isinstance(data, dict) else None
+        if artifact_type not in allowed:
+            excluded.append({
+                "path": path.name,
+                "artifact_type": artifact_type,
+            })
+            continue
+        raw = path.read_bytes()
+        destination = artifacts_out / path.name
+        destination.write_bytes(raw)
+        files.append({
+            "path": f"artifacts/{path.name}",
+            "artifact_type": artifact_type,
+            "sha256": _sha256_bytes(raw),
+        })
+
+    catalog = Path(catalog_path)
+    if catalog.is_file():
+        raw = catalog.read_bytes()
+        catalog_out = output_dir / "coverage" / "catalog.yaml"
+        catalog_out.parent.mkdir(parents=True, exist_ok=True)
+        catalog_out.write_bytes(raw)
+        files.append({
+            "path": "coverage/catalog.yaml",
+            "artifact_type": "coverage_catalog",
+            "sha256": _sha256_bytes(raw),
+        })
+
+    manifest = {
+        "files": sorted(files, key=lambda item: item["path"]),
+        "allowed": list(REVIEW_INPUT_ALLOWED_TYPES),
+        "excluded": sorted({
+            str(
+                item.get("artifact_type")
+                or item.get("reason")
+                or Path(str(item.get("path") or "")).name
+            )
+            for item in excluded
+        }),
+        "excluded_files": sorted(excluded, key=lambda item: item["path"]),
+        "excluded_types": list(REVIEW_INPUT_EXCLUDED_TYPES),
+    }
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return manifest
+
+
+def _source_ref_key(value: Any) -> str:
+    return json.dumps(
+        value, ensure_ascii=False, sort_keys=True, default=str
+    )
+
+
+def _merge_source_refs(existing: Any, incoming: Any) -> list:
+    result = _json_copy(existing) if isinstance(existing, list) else []
+    seen = {_source_ref_key(item) for item in result}
+    for item in incoming if isinstance(incoming, list) else []:
+        if not isinstance(item, (dict, str)):
+            continue
+        key = _source_ref_key(item)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(_json_copy(item))
+    return result
+
+
+def merge_reviewer_obligations(
+    ledger: dict,
+    review_obligations: dict,
+) -> dict:
+    """把评审员独立推导的义务并入台账。
+
+    新义务以 ``origin: "reviewer"``、``status: "uncovered"`` 加入；ID 冲突时
+    只合并 ``source_refs``，绝不覆盖目录义务的状态或风险等级。
+    """
+    result = _json_copy(ledger) if isinstance(ledger, dict) else {}
+    obligations = [
+        _normalize_obligation(obligation)
+        for obligation in _dicts(result.get("obligations"))
+    ]
+    index = {
+        str(obligation.get("obligation_id")): obligation
+        for obligation in obligations
+        if obligation.get("obligation_id")
+    }
+    rows = review_obligations.get("obligations") if isinstance(
+        review_obligations, dict
+    ) else None
+    for row in _dicts(rows):
+        obligation_id = row.get("obligation_id")
+        if not isinstance(obligation_id, str) or not obligation_id:
+            continue
+        existing = index.get(obligation_id)
+        if existing is not None:
+            existing["source_refs"] = _merge_source_refs(
+                existing.get("source_refs"),
+                row.get("source_refs"),
+            )
+            continue
+        obligation = _normalize_obligation(row)
+        obligation["origin"] = "reviewer"
+        if not isinstance(row.get("family"), str) or not row.get("family"):
+            obligation["family"] = "reviewer"
+        obligation["status"] = "uncovered"
+        obligation["covered_by"] = {
+            "test_point_ids": [],
+            "test_case_ids": [],
+        }
+        obligation["disposition"] = None
+        obligations.append(obligation)
+        index[obligation_id] = obligation
+
+    obligations.sort(
+        key=lambda obligation: (
+            obligation.get("family") or "",
+            typed_target_key(obligation.get("target") or {}),
+            obligation.get("dimension_id") or "",
+            obligation.get("coverage_item") or "",
+        )
+    )
+    result["obligations"] = obligations
+    result["summary"] = _ledger_summary(obligations)
+    result["gaps"] = _ledger_gaps(obligations)
+    return result

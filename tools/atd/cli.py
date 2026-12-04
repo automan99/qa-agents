@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.atd.artifacts import load_run_artifacts
+from tools.atd.audit import append_event
 from tools.atd.baseline import compare_baselines, publish_baseline
 from tools.atd.change_plan import build_change_plan
 from tools.atd.change_set import build_change_set, build_change_set_from_cases
@@ -28,6 +30,7 @@ from tools.atd.coverage import (
     derive_obligations,
     load_catalog as load_coverage_catalog,
     load_coverage_context,
+    merge_reviewer_obligations,
 )
 from tools.atd.doc_diff import build_document_diff_ir
 from tools.atd.documents import build_document_ir, build_interface_ir, extract_text
@@ -38,6 +41,7 @@ from tools.atd.impact import build_impact_ir
 from tools.atd.incremental_merge import merge_incremental_cases
 from tools.atd.init_run import init_run
 from tools.atd.lifecycle import (
+    LEDGER_KEY_ENV,
     STATUSES,
     recover_lifecycle,
     seal_artifact,
@@ -71,6 +75,7 @@ from tools.atd.security import allowed_roots, check_path, enforce_args
 from tools.atd.status import build_run_status
 from tools.atd.traceability import build_traceability
 from tools.atd.validate import schema_for_artifact, validate_artifact
+from tools.atd.waiver import create_waiver
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS_DIR = ROOT / "schemas"
@@ -239,6 +244,164 @@ def _cmd_check_coverage(args: argparse.Namespace) -> int:
 
     blocking = summary.get("uncovered", 0) + summary.get("stale", 0)
     return 1 if blocking else 0
+
+
+def _waiver_requests(data: object) -> list[dict]:
+    """归一化 approve-waiver 输入：单条请求或 requests/waivers 列表。"""
+    if isinstance(data, list):
+        return [item for item in data if isinstance(item, dict)]
+    if not isinstance(data, dict):
+        raise ValueError("豁免输入必须是对象或对象列表")
+    for key in ("requests", "waivers"):
+        if isinstance(data.get(key), list):
+            return [item for item in data[key] if isinstance(item, dict)]
+    if isinstance(data.get("waiver"), dict):
+        return [data["waiver"]]
+    if data.get("obligation_id"):
+        return [data]
+    raise ValueError("豁免输入缺少 obligation_id 或 requests/waivers 列表")
+
+
+def _cmd_approve_waiver(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    # 密钥只能来自操作员进程环境；代理环境不得注入，也不接受任何代理参数。
+    key = os.environ.get(LEDGER_KEY_ENV)
+    if not key:
+        print(
+            f"approve-waiver：未设置 {LEDGER_KEY_ENV}，拒绝在代理环境生成豁免",
+            file=sys.stderr,
+        )
+        return 1
+
+    artifacts = _load_artifacts(run_dir)
+    ledger = artifacts.get("coverage_obligation_ir")
+    if not isinstance(ledger, dict):
+        print(
+            "approve-waiver：未找到覆盖义务台账；请先运行 derive-obligations",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        requests = _waiver_requests(load_json(Path(args.input)))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"approve-waiver：{exc}", file=sys.stderr)
+        return 1
+
+    now = utc_now()
+    try:
+        waivers = [
+            create_waiver(request, ledger, key=key, now=now)
+            for request in requests
+        ]
+    except ValueError as exc:
+        print(f"approve-waiver：{exc}", file=sys.stderr)
+        return 1
+    if not waivers:
+        print("approve-waiver：输入不含任何豁免请求", file=sys.stderr)
+        return 1
+
+    run = _load_run_json(run_dir)
+    run_id = str(run.get("run_id") or "RUN")
+    operator = (
+        os.environ.get("USER")
+        or os.environ.get("USERNAME")
+        or "operator"
+    )
+    artifact = {
+        "artifact_id": f"COV-WVR-{run_id}",
+        "artifact_type": "coverage_waiver",
+        "schema_version": "1.0",
+        "project_id": str(run.get("project_id") or "UNKNOWN"),
+        "task_id": str(run.get("task_id") or run_id),
+        "source_refs": [
+            {
+                "document": "coverage-waiver",
+                "waiver_ids": [waiver["waiver_id"] for waiver in waivers],
+            }
+        ],
+        "created_by": operator,
+        "created_at": now,
+        "version": 1,
+        "status": "draft",
+        "quality_status": "pending",
+        "lineage": [],
+        "supersedes": None,
+        "waivers": waivers,
+    }
+    seal_artifact(artifact)
+    output = (
+        Path(args.out)
+        if args.out
+        else run_dir / "artifacts" / "coverage-waiver.json"
+    )
+    write_json_atomic(output, artifact)
+    print(
+        json.dumps(
+            {"waivers": [waiver["waiver_id"] for waiver in waivers]},
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def _cmd_review_obligations(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    ledger = artifacts.get("coverage_obligation_ir")
+    if not isinstance(ledger, dict):
+        print(
+            "review-obligations：未找到覆盖义务台账；请先运行 derive-obligations",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        review_obligations = load_json(Path(args.input))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"review-obligations：{exc}", file=sys.stderr)
+        return 1
+    if not isinstance(review_obligations.get("obligations"), list):
+        print(
+            "review-obligations：输入缺少 obligations 列表",
+            file=sys.stderr,
+        )
+        return 1
+
+    before = {
+        str(row.get("obligation_id"))
+        for row in ledger.get("obligations", []) or []
+        if isinstance(row, dict) and row.get("obligation_id")
+    }
+    merged = merge_reviewer_obligations(ledger, review_obligations)
+    after = {
+        str(row.get("obligation_id"))
+        for row in merged.get("obligations", []) or []
+        if isinstance(row, dict) and row.get("obligation_id")
+    }
+    seal_artifact(merged)
+    write_json_atomic(
+        run_dir / "artifacts" / "coverage-obligation-ir.json", merged
+    )
+    appended_event = append_event(
+        run_dir,
+        {
+            "event": "review_obligations_merged",
+            "phase": "A5.5",
+            "reviewer_obligations": len(review_obligations["obligations"]),
+            "added": len(after - before),
+            "total": len(after),
+        },
+    )
+    print(
+        json.dumps(
+            {
+                "added": len(after - before),
+                "total": len(after),
+                "event": appended_event["event"],
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
 
 
 def _load_run_json(run_dir: Path) -> dict:
@@ -1228,6 +1391,22 @@ def build_parser() -> argparse.ArgumentParser:
     check_coverage_parser.add_argument("--run-dir", required=True)
     check_coverage_parser.add_argument("--json", action="store_true")
     check_coverage_parser.set_defaults(func=_cmd_check_coverage)
+
+    approve_waiver_parser = subparsers.add_parser(
+        "approve-waiver",
+        help="在独立操作员进程签署覆盖豁免（需要 ATD_LEDGER_KEY）",
+    )
+    approve_waiver_parser.add_argument("--run-dir", required=True)
+    approve_waiver_parser.add_argument("--input", required=True)
+    approve_waiver_parser.add_argument("--out")
+    approve_waiver_parser.set_defaults(func=_cmd_approve_waiver)
+
+    review_obligations_parser = subparsers.add_parser(
+        "review-obligations", help="把评审员独立推导的义务并入台账"
+    )
+    review_obligations_parser.add_argument("--run-dir", required=True)
+    review_obligations_parser.add_argument("--input", required=True)
+    review_obligations_parser.set_defaults(func=_cmd_review_obligations)
 
     plan_parser = subparsers.add_parser("plan", help="计算下一批 DAG 任务")
     plan_parser.add_argument("--run-dir", required=True)

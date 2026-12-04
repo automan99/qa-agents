@@ -1,13 +1,14 @@
 """规则加载、选择、校验与可机器检查的合规验证。"""
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
+
+from .coverage import compute_intent_hash
 
 REQUIRED_FIELDS = ("id", "name", "scope", "type", "instruction")
 RULE_TYPES = {"mandatory", "default", "supplementary", "forbidden"}
@@ -1407,51 +1408,9 @@ def _validate_pass_fail_criteria_present(
     return errors
 
 
-def _canonical_intent_payload(case: dict) -> dict:
-    def normalise(value: object) -> object:
-        if isinstance(value, dict):
-            return {
-                str(key): normalise(value[key])
-                for key in sorted(value, key=str)
-            }
-        if isinstance(value, (list, tuple)):
-            return [normalise(item) for item in value]
-        return value
-
-    return {
-        "requirement_ids": normalise(case.get("requirement_ids") or []),
-        "rule_ids": normalise(case.get("rule_ids") or []),
-        "coverage_obligation_ids": normalise(
-            case.get("coverage_obligation_ids") or []
-        ),
-        "test_data": normalise(case.get("test_data") or []),
-        "expected_results": normalise(case.get("expected_results") or []),
-    }
-
-
 def compute_case_intent_hash(case: dict) -> str:
-    """计算用例意图哈希。
-
-    优先委托 ``coverage.compute_intent_hash``；该函数尚不存在时按 spec §9.3.2
-    的规范字段在本地确定性计算，避免代理自报。
-    """
-    try:
-        from tools.atd import coverage as coverage_module
-    except Exception:  # pragma: no cover - 导入失败时回退到本地实现
-        coverage_module = None
-    if coverage_module is not None:
-        func = getattr(coverage_module, "compute_intent_hash", None)
-        if callable(func):
-            try:
-                return str(func(case))
-            except Exception:  # pragma: no cover - 回退到本地实现
-                pass
-    payload = _canonical_intent_payload(case)
-    serialised = json.dumps(
-        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-        default=str,
-    )
-    return hashlib.sha256(serialised.encode("utf-8")).hexdigest()
+    """按 spec §9.3.2 委托覆盖模块计算用例意图哈希。"""
+    return compute_intent_hash(case)
 
 
 def _validate_case_intent_unique(
