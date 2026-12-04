@@ -28,9 +28,11 @@ def review_manifest(**overrides):
         }],
         "allowed": ["requirement_ir"],
         "excluded": [],
+        "excluded_files": [],
         "excluded_types": [],
     }
     data.update(overrides)
+    seal_artifact(data)
     return data
 
 
@@ -313,6 +315,29 @@ class CoverageGateTest(unittest.TestCase):
         result = check_gate("G4", data)
         self.assertEqual(result["status"], "fail")
         self.assertTrue(any("禁止产物" in b for b in result["blockers"]))
+
+    def test_g4_blocks_manifest_entry_without_artifact_type(self):
+        data = artifacts("covered")
+        data["review_input_manifest"] = review_manifest(files=[{
+            "path": "artifacts/test-case-ir.json",
+            "sha256": "sha256:" + "2" * 64,
+        }])
+        result = check_gate("G4", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(
+            any("缺少 artifact_type" in b for b in result["blockers"])
+        )
+
+    def test_g4_blocks_tampered_review_manifest(self):
+        data = artifacts("covered")
+        data["review_input_manifest"]["files"][0]["sha256"] = (
+            "sha256:" + "9" * 64
+        )
+        result = check_gate("G4", data)
+        self.assertEqual(result["status"], "fail")
+        self.assertTrue(
+            any("评审输入清单封存校验失败" in b for b in result["blockers"])
+        )
 
     def test_g4_blocks_tampered_ledger(self):
         data = artifacts("covered")

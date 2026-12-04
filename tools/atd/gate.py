@@ -226,7 +226,10 @@ def _review_manifest_blockers(artifacts: dict) -> list[str]:
     manifest = artifacts.get("review_input_manifest")
     if not isinstance(manifest, dict):
         return ["缺少评审输入净化清单 review-input-manifest.json"]
-    blockers: list[str] = []
+    blockers: list[str] = [
+        f"评审输入清单封存校验失败：{error}"
+        for error in verify_content_hash(manifest)
+    ]
     excluded_types = set(REVIEW_INPUT_EXCLUDED_TYPES)
     allowed = manifest.get("allowed")
     if isinstance(allowed, list):
@@ -246,6 +249,11 @@ def _review_manifest_blockers(artifacts: dict) -> list[str]:
             blockers.append("评审输入清单文件项不是对象")
             continue
         artifact_type = entry.get("artifact_type")
+        if not isinstance(artifact_type, str) or not artifact_type.strip():
+            blockers.append(
+                "评审输入清单文件项缺少 artifact_type"
+            )
+            continue
         if artifact_type in excluded_types:
             blockers.append(
                 f"评审输入清单包含禁止产物 {artifact_type}"

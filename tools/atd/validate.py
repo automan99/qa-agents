@@ -35,6 +35,7 @@ ARTIFACT_SCHEMAS = {
     "coverage_disposition_ir": "coverage-disposition-ir.schema.json",
     "coverage_waiver": "coverage-waiver.schema.json",
     "review_obligations": "review-obligations.schema.json",
+    "review_input_manifest": "review-input-manifest.schema.json",
 }
 
 

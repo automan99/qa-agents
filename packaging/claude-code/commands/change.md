@@ -199,6 +199,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" verify-regression \
 用变更 IR、影响 IR、变更集、未受影响校验产物、更新后的用例 IR 以及
 `skills/regression-review/SKILL.md` 启动 `regression-reviewer`。它写出 `regression-report.json`。
 
+C6 是回归评审，需要读取变更相关产物；独立遗漏评审的 `review-input/` 净化流程只适用于设计流程 A8。
+
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate C-G4 --run-dir "<run_dir>"

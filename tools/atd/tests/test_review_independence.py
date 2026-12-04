@@ -101,7 +101,7 @@ class ReviewIndependenceTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp) / "run"
             (run / "artifacts").mkdir(parents=True)
-            out = Path(tmp) / "review-input"
+            out = run / "review-input"
             (out / "artifacts").mkdir(parents=True)
             stale = out / "artifacts" / "test-case-ir.json"
             stale.write_text("{}", encoding="utf-8")
@@ -110,6 +110,20 @@ class ReviewIndependenceTest(unittest.TestCase):
             )
             self.assertFalse(stale.exists())
             self.assertFalse((out / "artifacts" / "test-case-ir.json").exists())
+
+    def test_refuses_existing_output_outside_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "artifacts").mkdir(parents=True)
+            outside = Path(tmp) / "outside"
+            outside.mkdir()
+            keep = outside / "important.txt"
+            keep.write_text("keep", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                sanitize_review_input(
+                    run, outside, ROOT / "coverage" / "catalog.yaml"
+                )
+            self.assertEqual(keep.read_text(encoding="utf-8"), "keep")
 
 
 class ReviewerObligationMergeTest(unittest.TestCase):

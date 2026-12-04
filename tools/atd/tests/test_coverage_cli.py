@@ -298,6 +298,38 @@ class CoverageCliTest(unittest.TestCase):
             self.assertIn("requirement_ir", types)
             self.assertNotIn("test_case_ir", types)
 
+    def test_validate_accepts_review_input_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "artifacts").mkdir(parents=True)
+            result = run_cli(
+                "sanitize-review-input", "--run-dir", str(run)
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(
+                (run / "artifacts" / "review-input-manifest.json").exists()
+            )
+            result = run_cli("validate", "--run-dir", str(run))
+            self.assertEqual(
+                result.returncode, 0, result.stdout + result.stderr
+            )
+
+    def test_validate_rejects_invalid_review_input_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "artifacts").mkdir(parents=True)
+            result = run_cli(
+                "sanitize-review-input", "--run-dir", str(run)
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest_path = run / "artifacts" / "review-input-manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            del manifest["excluded_files"]
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            result = run_cli("validate", "--run-dir", str(run))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("excluded_files", result.stdout + result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

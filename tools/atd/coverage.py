@@ -4880,15 +4880,21 @@ def sanitize_review_input(
         raise ValueError(f"覆盖项目录不存在：{catalog}")
 
     allowed = set(REVIEW_INPUT_ALLOWED_TYPES)
-    # 输出目录必须是一次全新的净化快照；清除旧的 review-input，避免残留
-    # 设计侧产物被评审员读取。绝不允许覆盖运行目录本身或其产物目录。
+    # 输出目录必须是一次全新的净化快照。仅允许两种情况：目录不存在，
+    # 或目录位于运行目录内（例如 run/review-input）从而可以安全重建；
+    # 绝不删除运行目录之外的任意既有目录。
     run_resolved = run_dir.resolve()
     out_resolved = output_dir.resolve()
-    if out_resolved == run_resolved or out_resolved in run_resolved.parents:
-        raise ValueError("评审输入输出目录不能是运行目录或其祖先")
     if out_resolved == (run_resolved / "artifacts").resolve():
         raise ValueError("评审输入输出目录不能覆盖运行产物目录")
+    if out_resolved == run_resolved or out_resolved in run_resolved.parents:
+        raise ValueError("评审输入输出目录不能是运行目录或其祖先")
     if output_dir.exists():
+        if run_resolved not in out_resolved.parents:
+            raise ValueError(
+                "已存在的评审输入输出目录必须位于运行目录内："
+                f"{output_dir}"
+            )
         shutil.rmtree(output_dir)
     artifacts_out = output_dir / "artifacts"
     artifacts_out.mkdir(parents=True, exist_ok=True)

@@ -273,6 +273,7 @@ class ApproveWaiverCliTest(unittest.TestCase):
                 [row["waiver_id"] for row in artifact["waivers"]],
                 ["WVR-1", "WVR-2"],
             )
+            self.assertEqual(artifact["version"], 2)
 
             duplicate = run_cli(
                 "approve-waiver", "--run-dir", str(run),

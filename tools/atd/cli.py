@@ -331,6 +331,11 @@ def _cmd_approve_waiver(args: argparse.Namespace) -> int:
         )
         return 1
     combined = existing_waivers + waivers
+    previous_version = 0
+    if isinstance(existing_artifact, dict):
+        candidate = existing_artifact.get("version")
+        if isinstance(candidate, int) and not isinstance(candidate, bool):
+            previous_version = candidate
 
     artifact = dict(existing_artifact) if isinstance(existing_artifact, dict) else {}
     artifact.update({
@@ -347,7 +352,7 @@ def _cmd_approve_waiver(args: argparse.Namespace) -> int:
         ],
         "created_by": artifact.get("created_by") or operator,
         "created_at": artifact.get("created_at") or now,
-        "version": artifact.get("version") or 1,
+        "version": max(previous_version, 0) + 1,
         "status": artifact.get("status") or "draft",
         "quality_status": artifact.get("quality_status") or "pending",
         "lineage": artifact.get("lineage") or [],
