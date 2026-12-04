@@ -23,7 +23,7 @@ from tools.atd.common import (
 from tools.atd.doc_diff import build_document_diff_ir
 from tools.atd.documents import build_document_ir, build_interface_ir, extract_text
 from tools.atd.evaluate import evaluate_run
-from tools.atd.events import emit_event
+from tools.atd.events import EVENT_KINDS, emit_event
 from tools.atd.gate import check_gate
 from tools.atd.impact import build_impact_ir
 from tools.atd.incremental_merge import merge_incremental_cases
@@ -170,6 +170,12 @@ def _cmd_check_gate(args: argparse.Namespace) -> int:
     result = check_gate(args.gate, artifacts)
     write_json_atomic(run_dir / "gates" / f"{result['gate']}.json", result)
     record_gate(run_dir, result["gate"], result["status"])
+    emit_event(
+        run_dir, "gate_evaluated",
+        phase=GATE_PHASES.get(result["gate"], result["gate"]),
+        status=result["status"],
+        message=f"{result['gate']} {result['status']}",
+    )
     phase = GATE_PHASES.get(result["gate"])
     if phase:
         update_phase(
@@ -177,6 +183,16 @@ def _cmd_check_gate(args: argparse.Namespace) -> int:
         )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["status"] == "pass" else 1
+
+
+def _cmd_emit_event(args: argparse.Namespace) -> int:
+    record = emit_event(
+        Path(args.run_dir), args.event, phase=args.phase,
+        agent=args.agent, module=args.module, status=args.status,
+        message=args.message, artifact=args.artifact,
+    )
+    print(json.dumps(record, ensure_ascii=False, indent=2))
+    return 0
 
 
 def _cmd_update_phase(args: argparse.Namespace) -> int:
@@ -1002,6 +1018,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     update_phase_parser.add_argument("--agent")
     update_phase_parser.set_defaults(func=_cmd_update_phase)
+
+    emit_parser = subparsers.add_parser("emit-event", help="追加结构化进度事件")
+    emit_parser.add_argument("--run-dir", required=True)
+    emit_parser.add_argument("--event", required=True, choices=sorted(EVENT_KINDS))
+    emit_parser.add_argument("--phase", required=True)
+    emit_parser.add_argument("--agent")
+    emit_parser.add_argument("--module")
+    emit_parser.add_argument("--status")
+    emit_parser.add_argument("--message")
+    emit_parser.add_argument("--artifact")
+    emit_parser.set_defaults(func=_cmd_emit_event)
 
     group_parser = subparsers.add_parser(
         "group-modules", help="按模块对测试点分组"
