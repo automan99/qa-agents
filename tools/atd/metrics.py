@@ -246,6 +246,32 @@ def _risk_closure_weighted(
     return round(weight_closed / weight_total, 4)
 
 
+def _coverage_profile(artifacts: dict) -> str | None:
+    for key in ("coverage_profile", "run", "run_manifest", "run_json",
+                "run_metadata"):
+        row = artifacts.get(key)
+        if isinstance(row, str) and key == "coverage_profile":
+            return row
+        if isinstance(row, dict):
+            value = row.get("coverage_profile") or row.get("profile")
+            if isinstance(value, str):
+                return value
+    return None
+
+
+def _requires_ledger(artifacts: dict) -> bool:
+    profile = _coverage_profile(artifacts)
+    if profile == "legacy":
+        return False
+    if profile is not None:
+        return True
+    test_case_ir = artifacts.get("test_case_ir")
+    return (
+        isinstance(test_case_ir, dict)
+        and str(test_case_ir.get("schema_version")) == "2.0"
+    )
+
+
 def _obligation_metrics(artifacts: dict, cases: list[dict]) -> dict:
     """合并 coverage.coverage_metrics 并补充 waiver/评审员/用例质量指标。"""
     ledger = artifacts.get("coverage_obligation_ir")
@@ -269,6 +295,19 @@ def _obligation_metrics(artifacts: dict, cases: list[dict]) -> dict:
         "case_quality_machine_checks_pass_rate": _case_quality_pass_rate(cases),
     }
     if not isinstance(ledger, dict):
+        if _requires_ledger(artifacts):
+            # obligation-v1 缺少台账不是“没有对象可覆盖”，而是治理缺口：
+            # 覆盖率类指标归零，避免 eval 用默认 1.0 静默通过。
+            for key in (
+                "obligation_disposition_completeness",
+                "point_obligation_coverage",
+                "obligation_evidence_coverage",
+                "tuple_coverage",
+                "risk_coverage_weighted",
+                "risk_closure_weighted",
+                "critical_obligation_evidence_coverage",
+            ):
+                metrics[key] = 0.0
         return metrics
 
     coverage = _coverage_metrics(ledger)

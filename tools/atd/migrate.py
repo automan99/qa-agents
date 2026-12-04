@@ -7,7 +7,12 @@ from pathlib import Path
 
 from .artifacts import load_run_artifacts
 from .common import load_json, utc_now, write_json_atomic
-from .coverage import build_ledger, derive_obligations, load_catalog
+from .coverage import (
+    build_ledger,
+    collect_exclusions,
+    derive_obligations,
+    load_catalog,
+)
 from .lifecycle import (
     _recover_lifecycle_locked,
     _update_ledger,
@@ -160,63 +165,7 @@ def _coverage_source_artifacts(artifacts: dict) -> dict:
 
 def _deprecated_exclusions(artifacts: dict) -> list[dict]:
     """记录来源中已废弃的行，避免分母在迁移时被静默删除。"""
-    exclusions: list[dict] = []
-    for artifact_type in sorted(artifacts):
-        data = artifacts[artifact_type]
-        if not isinstance(data, dict):
-            continue
-        if data.get("status") == "deprecated":
-            exclusions.append(
-                {
-                    "artifact_type": artifact_type,
-                    "field": "artifact",
-                    "row_id": str(
-                        data.get("artifact_id") or artifact_type
-                    ),
-                    "reason": "deprecated",
-                }
-            )
-        for field in sorted(data):
-            rows = data.get(field)
-            if not isinstance(rows, list):
-                continue
-            for index, row in enumerate(rows):
-                if not isinstance(row, dict):
-                    continue
-                if not (
-                    row.get("status") == "deprecated"
-                    or row.get("deprecated") is True
-                ):
-                    continue
-                row_id = None
-                for key in (
-                    "id",
-                    "rule_id",
-                    "case_id",
-                    "point_id",
-                    "operation_id",
-                    "name",
-                ):
-                    value = row.get(key)
-                    if isinstance(value, str) and value:
-                        row_id = value
-                        break
-                exclusions.append(
-                    {
-                        "artifact_type": artifact_type,
-                        "field": field,
-                        "row_id": row_id or f"{field}[{index}]",
-                        "reason": "deprecated",
-                    }
-                )
-    exclusions.sort(
-        key=lambda entry: (
-            entry["artifact_type"],
-            entry["field"],
-            entry["row_id"],
-        )
-    )
-    return exclusions
+    return collect_exclusions(artifacts)
 
 
 def _build_coverage_artifact(

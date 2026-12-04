@@ -437,6 +437,13 @@ _FIELD_MATCH_DEFAULTS: dict[str, str] = {
 }
 
 
+# 这些键只用于风险分层传播，不参与义务 ID 稳定性。
+_TARGET_KEY_IGNORED = frozenset(
+    {"type", "id", "requirement_id", "requirement_ids", "priority",
+     "interface_criticality"}
+)
+
+
 def typed_target_key(target: dict) -> str:
     """为目标实例生成稳定、可区分的键；文档版本/章节不参与。"""
     target = target if isinstance(target, dict) else {}
@@ -465,13 +472,14 @@ def typed_target_key(target: dict) -> str:
                 value = target[key]
                 parts.append(f"{key}={'null' if value is None else value}")
         for key in sorted(
-            key for key in target if key not in {"type", "id", "from", "to", "event"}
+            key for key in target if key not in _TARGET_KEY_IGNORED
+            and key not in {"from", "to", "event"}
         ):
             parts.append(f"{key}={target[key]}")
         return "|".join(parts)
 
     parts = [f"{target_type}:{target_id}"]
-    for key in sorted(k for k in target if k not in {"type", "id"}):
+    for key in sorted(k for k in target if k not in _TARGET_KEY_IGNORED):
         parts.append(f"{key}={target[key]}")
     return "|".join(parts)
 
@@ -513,6 +521,22 @@ def _eligible(items: Iterable[Any]) -> list[dict]:
     ]
 
 
+def _requirement_ids_of(source: Any, *, include_self: bool = False) -> list[str]:
+    """读取来源声明的需求关联，用于把 P0/P1 风险层传播到派生义务。"""
+    if not isinstance(source, dict):
+        return []
+    ids: list[str] = []
+    for item in source.get("requirement_ids") or []:
+        if isinstance(item, str) and item:
+            ids.append(item)
+    requirement_id = source.get("requirement_id")
+    if isinstance(requirement_id, str) and requirement_id:
+        ids.append(requirement_id)
+    if include_self and isinstance(source.get("id"), str) and source.get("id"):
+        ids.append(source["id"])
+    return sorted(set(ids))
+
+
 def _target_ids(artifacts: dict, target: dict) -> set[str]:
     """返回与该目标关联的所有需求/规则 ID，用于策略与风险等级合并。"""
     ids: set[str] = set()
@@ -521,6 +545,9 @@ def _target_ids(artifacts: dict, target: dict) -> set[str]:
         ids.add(str(target["id"]))
     if target.get("requirement_id"):
         ids.add(str(target["requirement_id"]))
+    for requirement_id in target.get("requirement_ids") or []:
+        if isinstance(requirement_id, str) and requirement_id:
+            ids.add(requirement_id)
     if target.get("type") == "business_rule" and target.get("id"):
         for rule in _rules(artifacts):
             if rule.get("id") == target["id"]:
@@ -542,8 +569,18 @@ def _target_priorities(artifacts: dict, target: dict) -> list[str]:
     return priorities
 
 
+def _interface_criticality_tier(target: dict) -> str | None:
+    if not isinstance(target, dict):
+        return None
+    for key in ("interface_criticality", "criticality"):
+        value = target.get(key)
+        if isinstance(value, str) and value.strip().upper() in TIER_RANK:
+            return value.strip().upper()
+    return None
+
+
 def determine_tier(artifacts: dict, target: dict, *, include_risk: bool = False) -> str:
-    """按需求优先级、策略风险与（可选）风险 IR 取最高风险层。"""
+    """按需求优先级、策略风险、接口关键度与（可选）风险 IR 取最高风险层。"""
     artifacts = artifacts if isinstance(artifacts, dict) else {}
     tiers: list[str] = []
 
@@ -555,6 +592,10 @@ def determine_tier(artifacts: dict, target: dict, *, include_risk: bool = False)
     strategy = artifacts.get("strategy_ir")
     if isinstance(strategy, dict) and strategy.get("risk_level") in TIER_RANK:
         tiers.append(strategy["risk_level"])
+
+    interface_tier = _interface_criticality_tier(target)
+    if interface_tier:
+        tiers.append(interface_tier)
 
     if include_risk:
         risk_ir = artifacts.get("risk_ir")
@@ -841,6 +882,7 @@ def _collection_sources(artifacts: dict) -> list[dict]:
             "max": _collection_max(entity),
             "source": entry.get("source") or entity,
             "source_refs": entry.get("source_refs") or [],
+            "requirement_ids": _entry_requirement_ids(entry),
             "pending": _is_pending(entry.get("source")),
         })
     for requirement in _eligible(_requirements(artifacts)):
@@ -857,6 +899,9 @@ def _collection_sources(artifacts: dict) -> list[dict]:
                 "max": _collection_max(boundary),
                 "source": requirement,
                 "source_refs": requirement.get("source_refs") or [],
+                "requirement_ids": _requirement_ids_of(
+                    requirement, include_self=True
+                ),
                 "pending": _is_pending(requirement),
             })
     for interface in _eligible(_interfaces(artifacts)):
@@ -877,6 +922,7 @@ def _collection_sources(artifacts: dict) -> list[dict]:
                 "max": max_value,
                 "source": interface,
                 "source_refs": interface.get("source_refs") or [],
+                "requirement_ids": _requirement_ids_of(interface),
                 "pending": _is_pending(interface),
             })
     return [source for source in sources if source.get("field")]
@@ -909,6 +955,8 @@ def _generate_collection(
     for source in sources:
         field = source["field"]
         target = {"type": "collection", "id": str(field), "field": field}
+        if source.get("requirement_ids"):
+            target["requirement_ids"] = list(source["requirement_ids"])
         selected = {item.get("id") for item in items_for_tier(target)}
         maximum = source.get("max")
         base_status = "pending" if source.get("pending") else "uncovered"
@@ -1370,6 +1418,7 @@ def _state_sources(artifacts: dict) -> list[dict]:
             "states": model.get("states"),
             "transitions": model.get("transitions"),
             "source": model,
+            "requirement_ids": _requirement_ids_of(model),
             "is_model": True,
         })
     if sources:
@@ -1383,6 +1432,9 @@ def _state_sources(artifacts: dict) -> list[dict]:
             "states": requirement.get("states"),
             "transitions": requirement.get("transitions"),
             "source": requirement,
+            "requirement_ids": _requirement_ids_of(
+                requirement, include_self=True
+            ),
             "is_model": False,
         })
     return sources
@@ -1415,6 +1467,8 @@ def _generate_state(
         pending_source = _is_pending(source_model)
         source_refs = source_model.get("source_refs") or []
         base_target = {"type": "state", "id": source_id}
+        if source.get("requirement_ids"):
+            base_target["requirement_ids"] = list(source["requirement_ids"])
         if not _item_selected(items_for_tier, base_target, item_id):
             continue
 
@@ -1708,6 +1762,9 @@ def _generate_decision(
                 continue
             rule_id = str(rule.get("id") or "")
             target = {"type": "decision", "id": rule_id, "rule": rule_id}
+            requirement_ids = _requirement_ids_of(rule)
+            if requirement_ids:
+                target["requirement_ids"] = requirement_ids
             if not _item_selected(items_for_tier, target, item_id):
                 continue
             question = (
@@ -1729,6 +1786,14 @@ def _generate_decision(
     for model in models:
         model_id = str(model.get("id") or "")
         base_target = {"type": "decision", "id": model_id}
+        requirement_ids = _requirement_ids_of(model)
+        if not requirement_ids:
+            for rule in _rules(artifacts):
+                if rule.get("id") == model_id:
+                    requirement_ids = _requirement_ids_of(rule)
+                    break
+        if requirement_ids:
+            base_target["requirement_ids"] = requirement_ids
         if not _item_selected(items_for_tier, base_target, item_id):
             continue
         pending_source = _is_pending(model)
@@ -1921,6 +1986,7 @@ def _permission_sources(artifacts: dict) -> list[dict]:
             "roles": model.get("roles"),
             "permissions": model.get("permissions"),
             "source": model,
+            "requirement_ids": _requirement_ids_of(model),
             "is_model": True,
         })
     if sources:
@@ -1933,6 +1999,9 @@ def _permission_sources(artifacts: dict) -> list[dict]:
             "roles": requirement.get("roles"),
             "permissions": requirement.get("permissions"),
             "source": requirement,
+            "requirement_ids": _requirement_ids_of(
+                requirement, include_self=True
+            ),
             "is_model": False,
         })
     return sources
@@ -1946,8 +2015,17 @@ def _permission_role(entry: dict) -> str | None:
 
 
 def _permission_owner(entry: dict) -> str:
-    owner = entry.get("ownership") or entry.get("owner") or "owner"
-    return str(owner)
+    """归一化资源归属，避免 ``own`` 生成幽灵的 owner/other 组合。"""
+    raw = entry.get("ownership") or entry.get("owner") or "owner"
+    value = str(raw).strip().lower()
+    aliases = {
+        "own": "owner",
+        "self": "owner",
+        "mine": "owner",
+        "others": "other",
+        "someone_else": "other",
+    }
+    return aliases.get(value, value or "owner")
 
 
 def _permission_effect(entry: dict) -> str:
@@ -1972,6 +2050,8 @@ def _generate_permission(
         pending_source = _is_pending(source_model)
         source_refs = source_model.get("source_refs") or []
         base_target = {"type": "permission", "id": source_id}
+        if source.get("requirement_ids"):
+            base_target["requirement_ids"] = list(source["requirement_ids"])
         selected = {item.get("id") for item in items_for_tier(base_target)}
         if not selected & set(item_ids):
             continue
@@ -2031,63 +2111,69 @@ def _generate_permission(
             if isinstance(action, str) and action:
                 action_set.add(action)
         actions = sorted(action_set) or ["*"]
-        if permissions:
-            # 权限矩阵同时覆盖本人与他人资源。
-            owners = sorted(
-                {_permission_owner(entry) for entry in permissions}
-                | {"owner", "other"}
-            )
-        else:
-            # 有角色无任何权限声明时，按角色生成一条默认拒绝。
-            owners = ["owner"]
+
+        def emit(
+            role: str,
+            action: str,
+            owner: str,
+            effect: str,
+            *,
+            status: str | None = None,
+            question: str | None = None,
+        ) -> None:
+            expected = {
+                "role": role,
+                "action": action,
+                "owner": owner,
+                "expected_result": effect,
+            }
+            target = {
+                **base_target,
+                "role": role,
+                "action": action,
+                "owner": owner,
+            }
+            if effect == "allow":
+                add(target, expected, "allow",
+                    status=status, question=question)
+            else:
+                add(target, expected, "deny",
+                    status=status, question=question)
+            if owner == "other" and effect == "deny":
+                add(target, expected, "deny_other",
+                    status=status, question=question)
+            elif owner == "owner" and effect == "allow":
+                add(target, expected, "allow_owner",
+                    status=status, question=question)
+
+        # 只为显式声明的 (role, action, owner) 生成权限义务，避免
+        # ownership: "own" 派生幽灵的 other/deny 组合。
+        declared_roles: set[str] = set()
+        for entry in permissions:
+            role = _permission_role(entry)
+            if role is None:
+                continue
+            declared_roles.add(role)
+            action = entry.get("action")
+            action = action if isinstance(action, str) and action else "*"
+            owner = _permission_owner(entry)
+            effect = _permission_effect(entry)
+            entry_status = None
+            entry_question = None
+            if _is_pending(entry):
+                entry_status = "pending"
+                entry_question = (
+                    f"权限条目 {role}/{action}/{owner} 状态为 "
+                    "pending_confirmation，请确认后再生成覆盖义务。"
+                )
+            emit(role, action, owner, effect,
+                 status=entry_status, question=entry_question)
 
         for role in roles or ["*"]:
-            for action in actions:
-                for owner in owners:
-                    matched: dict | None = None
-                    for entry in permissions:
-                        if _permission_role(entry) != role:
-                            continue
-                        entry_action = entry.get("action")
-                        if entry_action not in (action, "*"):
-                            continue
-                        if _permission_owner(entry) != owner:
-                            continue
-                        matched = entry
-                        break
-                    effect = _permission_effect(matched) if matched else "deny"
-                    expected = {
-                        "role": role,
-                        "action": action,
-                        "owner": owner,
-                        "expected_result": effect,
-                    }
-                    target = {
-                        **base_target,
-                        "role": role,
-                        "action": action,
-                        "owner": owner,
-                    }
-                    entry_status = None
-                    entry_question = None
-                    if matched is not None and _is_pending(matched):
-                        entry_status = "pending"
-                        entry_question = (
-                            f"权限条目 {role}/{action}/{owner} 状态为 "
-                            "pending_confirmation，请确认后再生成覆盖义务。"
-                        )
-                    if effect == "allow":
-                        add(target, expected, "allow",
-                            status=entry_status, question=entry_question)
-                    else:
-                        add(target, expected, "deny",
-                            status=entry_status, question=entry_question)
-                    if owner == "other":
-                        add(target, expected, "deny_other",
-                            status=entry_status, question=entry_question)
-                    elif owner == "owner" and effect == "allow":
-                        add(target, expected, "allow_owner",
-                            status=entry_status, question=entry_question)
+            if role in declared_roles:
+                continue
+            # 有角色但无权限声明：按角色生成默认拒绝。
+            emit(role, "*", "owner", "deny")
 
         if "escalation" in selected:
             escalation_roles: set[str] = set()
@@ -2366,6 +2452,34 @@ def _entry_sources(entry: dict) -> list[dict]:
     return [source for source in sources if isinstance(source, dict)]
 
 
+def _entry_requirement_ids(entry: dict) -> list[str]:
+    ids: set[str] = set()
+    for source in (
+        list(entry.get("requirements") or [])
+        + [entry.get("entity"), entry.get("source")]
+    ):
+        if not isinstance(source, dict):
+            continue
+        # 需求来源自身也参与 tier 传播；模型/实体没有需求必填字段。
+        include_self = (
+            isinstance(source.get("priority"), str)
+            and isinstance(source.get("acceptance_criteria"), list)
+        )
+        ids.update(
+            _requirement_ids_of(source, include_self=include_self)
+        )
+    return sorted(ids)
+
+
+def _data_entity_target(entry: dict) -> dict:
+    name = entry["name"]
+    target = {"type": "data_entity", "id": name, "entity": name}
+    requirement_ids = _entry_requirement_ids(entry)
+    if requirement_ids:
+        target["requirement_ids"] = requirement_ids
+    return target
+
+
 def _entry_has_signal(entry: dict, keys: tuple[str, ...]) -> bool:
     return any(_has_any_key(source, keys) for source in _entry_sources(entry))
 
@@ -2450,7 +2564,7 @@ def _generate_data(
             return obligations
         for entry in entries:
             name = entry["name"]
-            target = {"type": "data_entity", "id": name, "entity": name}
+            target = _data_entity_target(entry)
             base_status = "pending" if _entry_pending(entry) else "uncovered"
             for item_id in _CRUD_ITEMS:
                 if not _item_selected(items_for_tier, target, item_id):
@@ -2488,7 +2602,7 @@ def _generate_data(
             return obligations
         for entry in entries:
             name = entry["name"]
-            base_target = {"type": "data_entity", "id": name, "entity": name}
+            base_target = _data_entity_target(entry)
             base_status = "pending" if _entry_pending(entry) else "uncovered"
             if not entry["constraints"]:
                 if _item_selected(items_for_tier, base_target, "required"):
@@ -2559,6 +2673,16 @@ def _generate_data(
             if mutate:
                 for operation in sorted(mutate):
                     target = {"type": "data_mutation", "id": operation}
+                    operation_requirement_ids: set[str] = set()
+                    for entry in entries:
+                        if operation in _entry_mutations(entry):
+                            operation_requirement_ids.update(
+                                _entry_requirement_ids(entry)
+                            )
+                    if operation_requirement_ids:
+                        target["requirement_ids"] = sorted(
+                            operation_requirement_ids
+                        )
                     if not _item_selected(items_for_tier, target, item_id):
                         continue
                     operation_refs: list = []
@@ -2589,7 +2713,7 @@ def _generate_data(
                 return obligations
             for entry in entries:
                 name = entry["name"]
-                target = {"type": "data_entity", "id": name, "entity": name}
+                target = _data_entity_target(entry)
                 if not _item_selected(items_for_tier, target, item_id):
                     continue
                 obligations.append(_make_raw(
@@ -2613,7 +2737,7 @@ def _generate_data(
                 name = entry["name"]
                 declared = _entry_has_signal(entry, keys)
                 pending_source = _entry_pending(entry)
-                target = {"type": "data_entity", "id": name, "entity": name}
+                target = _data_entity_target(entry)
                 if not _item_selected(items_for_tier, target, item_id):
                     continue
                 if pending_source:
@@ -2684,6 +2808,12 @@ def _interface_target(interface: dict) -> dict:
         target["method"] = method.upper()
     if isinstance(path, str) and path:
         target["path"] = path
+    requirement_ids = _requirement_ids_of(interface)
+    if requirement_ids:
+        target["requirement_ids"] = requirement_ids
+    criticality = _interface_criticality_tier(interface)
+    if criticality:
+        target["interface_criticality"] = criticality
     return target
 
 
@@ -2703,6 +2833,10 @@ def _interface_operations(artifacts: dict) -> list[dict]:
                 operation.get("operation_id") or f"{requirement.get('id')}:{index}",
             )
             operation.setdefault("source_refs", requirement.get("source_refs") or [])
+            operation.setdefault(
+                "requirement_ids",
+                _requirement_ids_of(requirement, include_self=True),
+            )
             operations.append(operation)
     return operations
 
@@ -4488,12 +4622,72 @@ def _source_artifact_hashes(artifacts: Any) -> dict[str, str]:
     return hashes
 
 
+def collect_exclusions(artifacts: dict) -> list[dict]:
+    """记录来源中已废弃的行，避免分母在重新派生时被静默删除。
+
+    与迁移路径共用同一形状：``artifact_type``、``field``、``row_id``、
+    ``reason``。派生时也会写入这些排除项，而不仅限于迁移。
+    """
+    exclusions: list[dict] = []
+    for artifact_type in sorted(artifacts):
+        data = artifacts[artifact_type]
+        if not isinstance(data, dict):
+            continue
+        if data.get("status") == "deprecated":
+            exclusions.append({
+                "artifact_type": artifact_type,
+                "field": "artifact",
+                "row_id": str(data.get("artifact_id") or artifact_type),
+                "reason": "deprecated",
+            })
+        for field in sorted(data):
+            rows = data.get(field)
+            if not isinstance(rows, list):
+                continue
+            for index, row in enumerate(rows):
+                if not isinstance(row, dict):
+                    continue
+                if not (
+                    row.get("status") == "deprecated"
+                    or row.get("deprecated") is True
+                ):
+                    continue
+                row_id = None
+                for key in (
+                    "id",
+                    "rule_id",
+                    "case_id",
+                    "point_id",
+                    "operation_id",
+                    "name",
+                ):
+                    value = row.get(key)
+                    if isinstance(value, str) and value:
+                        row_id = value
+                        break
+                exclusions.append({
+                    "artifact_type": artifact_type,
+                    "field": field,
+                    "row_id": row_id or f"{field}[{index}]",
+                    "reason": "deprecated",
+                })
+    exclusions.sort(
+        key=lambda entry: (
+            entry["artifact_type"],
+            entry["field"],
+            entry["row_id"],
+        )
+    )
+    return exclusions
+
+
 def build_ledger(
     obligations: list[dict],
     artifacts: dict,
     *,
     catalog_version: str,
     generated_at: str = "1970-01-01T00:00:00Z",
+    exclusions: list[dict] | None = None,
 ) -> dict:
     """从来源 IR 生成的义务构建覆盖义务台账。
 
@@ -4518,7 +4712,11 @@ def build_ledger(
         "obligations": normalized,
         "summary": _ledger_summary(normalized),
         "gaps": _ledger_gaps(normalized),
-        "exclusions": [],
+        "exclusions": (
+            _json_copy(exclusions)
+            if isinstance(exclusions, list)
+            else collect_exclusions(artifacts)
+        ),
         "source_artifact_hashes": _source_artifact_hashes(artifacts),
     }
 
@@ -4530,6 +4728,19 @@ def _proposal_index(rows: Any, id_field: str = "obligation_id") -> dict[str, dic
         if isinstance(key, str) and key and key not in index:
             index[key] = row
     return index
+
+
+def _waiver_has_prior_disposition(prior_status: Any, disposition: Any) -> bool:
+    """HIGH/CRITICAL 豁免必须有先前的 N/A/pending 处置提议。
+
+    豁免只能把已经声明的 N/A/pending 升级为 ``waived``，不能让豁免
+    绕过处置直接吞掉一个未处置义务。
+    """
+    if not isinstance(disposition, dict):
+        return False
+    return disposition.get("requested_disposition") in {
+        "not_applicable", "pending",
+    }
 
 
 def reconcile(
@@ -4585,13 +4796,19 @@ def reconcile(
         if prior_status == "stale":
             # 粘滞：旧证据在重新派生/显式重新验证前不能自动恢复。
             status = "stale"
-        elif sources_changed and prior_status in {"covered", "point_covered"}:
+        elif sources_changed and prior_status in {
+            "covered", "point_covered", "waived",
+        }:
             status = "stale"
         elif passing_cases:
             status = "covered"
         elif passing_points:
             status = "point_covered"
-        elif risk_level in {"HIGH", "CRITICAL"} and waiver is not None:
+        elif (
+            risk_level in {"HIGH", "CRITICAL"}
+            and waiver is not None
+            and _waiver_has_prior_disposition(prior_status, disposition)
+        ):
             status = "waived"
         elif (
             isinstance(disposition, dict)
@@ -5033,3 +5250,85 @@ def merge_reviewer_obligations(
     result["summary"] = _ledger_summary(obligations)
     result["gaps"] = _ledger_gaps(obligations)
     return result
+
+
+def merge_risk_obligations(
+    ledger: dict,
+    artifacts: dict,
+    catalog: dict,
+) -> tuple[dict, dict]:
+    """A7 之后合并 Risk IR：抬升风险层并补充新的高风险义务。
+
+    重新从来源 IR（不含既有台账/处置/豁免）派生义务；已存在的义务保留
+    状态与证据，只允许风险层升高并同步更严格的 required_evidence。新出现
+    的义务以 ``uncovered`` 加入，进入 A5.5 调和。返回 ``(ledger, stats)``。
+    风险层只能升不能降。
+    """
+    artifacts = artifacts if isinstance(artifacts, dict) else {}
+    source_artifacts = {
+        key: value
+        for key, value in artifacts.items()
+        if not key.startswith("coverage_")
+        and key not in {"run", "run_json", "run_manifest", "run_metadata"}
+    }
+    fresh = derive_obligations(source_artifacts, catalog)
+
+    result = _json_copy(ledger) if isinstance(ledger, dict) else {}
+    obligations = [
+        _normalize_obligation(obligation)
+        for obligation in _dicts(result.get("obligations"))
+    ]
+    index = {
+        str(obligation.get("obligation_id")): obligation
+        for obligation in obligations
+        if obligation.get("obligation_id")
+    }
+    added = 0
+    raised: list[str] = []
+    for obligation in fresh:
+        obligation_id = str(obligation.get("obligation_id") or "")
+        if not obligation_id:
+            continue
+        existing = index.get(obligation_id)
+        if existing is None:
+            obligations.append(_json_copy(obligation))
+            index[obligation_id] = obligations[-1]
+            added += 1
+            continue
+        old_rank = TIER_RANK.get(
+            str(existing.get("risk_level") or "").upper(), -1
+        )
+        new_tier = str(obligation.get("risk_level") or "").upper()
+        new_rank = TIER_RANK.get(new_tier, -1)
+        if new_rank > old_rank:
+            existing["risk_level"] = new_tier
+            existing["required_evidence"] = _json_copy(
+                obligation.get("required_evidence") or []
+            )
+            if "expected_values" in obligation:
+                existing["expected_values"] = _json_copy(
+                    obligation["expected_values"]
+                )
+            raised.append(obligation_id)
+        existing["source_refs"] = _merge_source_refs(
+            existing.get("source_refs"), obligation.get("source_refs")
+        )
+
+    obligations.sort(
+        key=lambda obligation: (
+            obligation.get("family") or "",
+            typed_target_key(obligation.get("target") or {}),
+            obligation.get("dimension_id") or "",
+            obligation.get("coverage_item") or "",
+        )
+    )
+    result["obligations"] = obligations
+    result["summary"] = _ledger_summary(obligations)
+    result["gaps"] = _ledger_gaps(obligations)
+    if not isinstance(result.get("exclusions"), list):
+        result["exclusions"] = collect_exclusions(source_artifacts)
+    return result, {
+        "added": added,
+        "raised": sorted(raised),
+        "total": len(obligations),
+    }

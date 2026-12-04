@@ -10,7 +10,7 @@
         "artifact_type": { "const": "review_obligations" },
         "obligations": {
           "type": "array",
-          "minItems": 1,
+          "minItems": 0,
           "items": {
             "type": "object",
             "required": [

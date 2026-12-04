@@ -1050,6 +1050,26 @@ def _validate_coverage_targets_declared(
                     f"{family}：coverage_targets 缺少风险层 "
                     f"{sorted(missing)}（规则 {rule_id}）"
                 )
+
+    # 全局风险层目标：risk_tiers 声明或各 family 声明里出现即可。
+    global_tiers = targets.get("risk_tiers") or targets.get("tiers")
+    declared_globally = (
+        {str(key).upper() for key in global_tiers}
+        if isinstance(global_tiers, dict) else set()
+    )
+    for family, tiers in sorted(tiers_by_family.items()):
+        declaration = targets.get(family, nested.get(family))
+        declared_here = (
+            {str(key).upper() for key in declaration}
+            if isinstance(declaration, dict) else set()
+        )
+        for tier in sorted(tiers):
+            if tier in declared_globally or tier in declared_here:
+                continue
+            errors.append(
+                f"{family}：coverage_targets 缺少 {tier} 风险层目标"
+                f"（规则 {rule_id}）"
+            )
     return errors
 
 
@@ -1176,6 +1196,9 @@ def _is_unverifiable_result(text: object) -> bool:
 
 
 def _value_is_specific(value: object) -> bool:
+    if value is None:
+        # 显式 None 是空值/缺失输入用例的具体输入，不是“没填”。
+        return True
     if isinstance(value, bool):
         return True
     if isinstance(value, (int, float)):

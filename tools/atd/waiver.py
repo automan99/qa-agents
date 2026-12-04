@@ -124,7 +124,12 @@ def _obligation_by_id(ledger: dict, obligation_id: str) -> dict | None:
 
 
 def waiver_digest(ledger: dict) -> str:
-    """对台账义务的 (obligation_id, status, risk_level) 计算稳定摘要。"""
+    """对台账义务的 (obligation_id, risk_level) 计算稳定摘要。
+
+    不包含易变的 ``status``：豁免一旦被应用，台账状态会变为 ``waived``，
+    若摘要包含状态则每次 `check-coverage` 都会把刚签发的豁免判为失效。
+    来源变化通过义务 ``stale`` 与台账 ``ledger_digest`` 之外的治理检查处理。
+    """
     obligations = ledger.get("obligations") if isinstance(ledger, dict) else None
     entries: list[list[str]] = []
     for obligation in obligations if isinstance(obligations, list) else []:
@@ -132,14 +137,31 @@ def waiver_digest(ledger: dict) -> str:
             continue
         entries.append([
             str(obligation.get("obligation_id") or ""),
-            str(obligation.get("status") or ""),
             str(obligation.get("risk_level") or "").upper(),
         ])
-    entries.sort(key=lambda row: (row[0], row[1], row[2]))
+    entries.sort(key=lambda row: (row[0], row[1]))
     payload = json.dumps(
         entries, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     )
     return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def collect_waivers(artifacts: dict) -> list[dict]:
+    """从运行产物读取原始豁免记录（尚未验签）。"""
+    rows: list[dict] = []
+    if not isinstance(artifacts, dict):
+        return rows
+    for key in ("coverage_waiver", "coverage_waiver_ir", "waiver", "waivers"):
+        value = artifacts.get(key)
+        if isinstance(value, dict):
+            nested = value.get("waivers")
+            if isinstance(nested, list):
+                rows.extend(item for item in nested if isinstance(item, dict))
+            elif value.get("obligation_id"):
+                rows.append(value)
+        elif isinstance(value, list):
+            rows.extend(item for item in value if isinstance(item, dict))
+    return rows
 
 
 def _structure_errors(waiver: dict) -> list[str]:

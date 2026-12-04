@@ -8,7 +8,8 @@ from .common import sha256_file, utc_now, validate_identifier, write_json_atomic
 from .versions import load_versions
 
 DEFAULT_PHASES = (
-    "A1", "A2", "A3", "A4", "A4.5", "A5", "A5.5", "A6", "A7", "A8", "A9"
+    "A1", "A2", "A3", "A4", "A4.5", "A5", "A5.5", "A6", "A7", "A7.5",
+    "A8", "A9",
 )
 CHANGE_PHASES = (
     "C1", "C2", "C3", "C3.5", "C4", "C5", "C5B", "C6", "C6B", "C7"
