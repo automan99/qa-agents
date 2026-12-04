@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
+import json
 import math
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -437,6 +439,18 @@ def typed_target_key(target: dict) -> str:
 
     if target_type == "requirement":
         return f"requirement:{target_id}|field={target.get('field', '')}"
+
+    if target_type == "state":
+        parts = [f"state:{target_id}"]
+        for key in ("from", "to", "event"):
+            if key in target:
+                value = target[key]
+                parts.append(f"{key}={'null' if value is None else value}")
+        for key in sorted(
+            key for key in target if key not in {"type", "id", "from", "to", "event"}
+        ):
+            parts.append(f"{key}={target[key]}")
+        return "|".join(parts)
 
     parts = [f"{target_type}:{target_id}"]
     for key in sorted(k for k in target if k not in {"type", "id"}):
@@ -1144,11 +1158,881 @@ def _generate_exception(
     )
 
 
+# ---------------------------------------------------------------------------
+# decision / state / permission 生成器
+# ---------------------------------------------------------------------------
+
+_MAX_DECISION_COMBINATIONS = 256
+
+
+def _first_text(value: dict, keys: Iterable[str]) -> str | None:
+    for key in keys:
+        candidate = value.get(key)
+        if isinstance(candidate, str) and candidate:
+            return candidate
+    return None
+
+
+def _names(values: Any) -> list[str]:
+    """把字符串或 {id/name} 对象列表归一化为名称列表。"""
+    result: list[str] = []
+    for value in values if isinstance(values, list) else []:
+        if isinstance(value, str) and value:
+            result.append(value)
+        elif isinstance(value, dict):
+            name = value.get("id") or value.get("name")
+            if isinstance(name, str) and name:
+                result.append(name)
+    return result
+
+
+def _item_selected(
+    items_for_tier: Callable[[dict], list[dict]],
+    target: dict,
+    item_id: str,
+) -> bool:
+    return item_id in {item.get("id") for item in items_for_tier(target)}
+
+
+# -- state ------------------------------------------------------------------
+
+_STATE_DIMENSION_ITEMS = {
+    "STATE": "state",
+    "TRANS-VALID": "transition_valid",
+    "TRANS-INVALID": "transition_invalid",
+    "TRANS-PAIR": "transition_pair",
+    "GUARD": "guard",
+    "SIDE-EFFECT": "side_effect",
+    "TERMINAL": "terminal",
+    "ROUND-TRIP": "round_trip",
+}
+
+
+def _state_sources(artifacts: dict) -> list[dict]:
+    sources: list[dict] = []
+    for model in _eligible(_models(artifacts)):
+        if model.get("type") != "state_transition":
+            continue
+        sources.append({
+            "id": str(model.get("id") or ""),
+            "states": model.get("states"),
+            "transitions": model.get("transitions"),
+            "source": model,
+            "is_model": True,
+        })
+    if sources:
+        return sources
+    # 没有结构化模型时，requirement.states 仍可作为状态来源。
+    for requirement in _eligible(_requirements(artifacts)):
+        if not _has_any_key(requirement, ("states",)):
+            continue
+        sources.append({
+            "id": str(requirement.get("id") or ""),
+            "states": requirement.get("states"),
+            "transitions": requirement.get("transitions"),
+            "source": requirement,
+            "is_model": False,
+        })
+    return sources
+
+
+def _state_label(source: dict) -> str:
+    return (
+        f"状态模型 {source['id']}"
+        if source["is_model"]
+        else f"需求 {source['id']}"
+    )
+
+
+def _generate_state(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    dimension_id = dimension.get("id")
+    item_id = _STATE_DIMENSION_ITEMS.get(dimension_id)
+    if item_id is None:
+        return []
+    family = "state"
+    obligations: list[dict] = []
+
+    for source in _state_sources(artifacts):
+        source_model = source["source"]
+        source_id = source["id"]
+        label = _state_label(source)
+        pending_source = _is_pending(source_model)
+        source_refs = source_model.get("source_refs") or []
+        base_target = {"type": "state", "id": source_id}
+        if not _item_selected(items_for_tier, base_target, item_id):
+            continue
+
+        declared = _names(source["states"])
+        transitions = _dicts(source["transitions"])
+        valid: list[dict] = []
+        malformed: list[dict] = []
+        for index, transition in enumerate(transitions):
+            from_state = _first_text(transition, ("from_state", "from"))
+            event = _first_text(transition, ("event",))
+            to_state = _first_text(transition, ("to_state", "to"))
+            if from_state is None or event is None or to_state is None:
+                malformed.append({"index": index, "transition": transition})
+                continue
+            valid.append({
+                "index": index,
+                "transition": transition,
+                "from": from_state,
+                "event": event,
+                "to": to_state,
+            })
+        states = sorted(
+            set(declared)
+            | {item["from"] for item in valid}
+            | {item["to"] for item in valid}
+        )
+        base_status = "pending" if pending_source else "uncovered"
+        pending_question = _pending_question(source_id) if pending_source else None
+
+        def add(
+            target: dict,
+            expected: dict,
+            *,
+            status: str | None = None,
+            question: str | None = None,
+        ) -> None:
+            if status is None:
+                status = base_status
+            if status == "pending":
+                question = (
+                    question
+                    or pending_question
+                    or f"{label} 来源信息不足，无法生成覆盖义务。"
+                )
+            obligations.append(_make_raw(
+                family=family,
+                dimension=dimension,
+                coverage_item=item_id,
+                target=target,
+                source_refs=source_refs,
+                status=status,
+                expected_values=expected,
+                question=question,
+            ))
+
+        if dimension_id == "STATE":
+            if not states:
+                add(base_target, {}, status="pending",
+                    question=f"{label} 缺少 states，无法生成状态覆盖义务。")
+                continue
+            for state in states:
+                add({**base_target, "state": state}, {"to_state": state})
+            continue
+
+        if not transitions:
+            add(base_target, {}, status="pending",
+                question=f"{label} 有 states 但缺少 transitions，无法生成 {item_id} 覆盖义务。")
+            continue
+
+        if not valid:
+            add(base_target, {}, status="pending",
+                question=f"{label} 的 transitions 缺少 from_state/event/to_state，无法推导 {item_id}。")
+            continue
+
+        if dimension_id == "TRANS-VALID":
+            for item in valid:
+                transition = item["transition"]
+                transition_pending = _is_pending(transition)
+                add(
+                    {
+                        **base_target,
+                        "from": item["from"],
+                        "to": item["to"],
+                        "event": item["event"],
+                    },
+                    {
+                        "from_state": item["from"],
+                        "event": item["event"],
+                        "to_state": item["to"],
+                    },
+                    status="pending" if transition_pending else None,
+                    question=(
+                        f"迁移 {item['from']} -{item['event']}-> {item['to']} "
+                        "状态为 pending_confirmation，请确认后再生成覆盖义务。"
+                        if transition_pending else None
+                    ),
+                )
+            for malformed_item in malformed:
+                transition = malformed_item["transition"]
+                add(
+                    {
+                        **base_target,
+                        "transition": transition.get("id") or malformed_item["index"],
+                    },
+                    {},
+                    status="pending",
+                    question=f"{label} 的迁移缺少 from_state/event/to_state。",
+                )
+            continue
+
+        if dimension_id == "TRANS-INVALID":
+            valid_pairs = {(item["from"], item["event"]) for item in valid}
+            events = sorted({item["event"] for item in valid})
+            for state in states:
+                for event in events:
+                    if (state, event) in valid_pairs:
+                        continue
+                    add(
+                        {**base_target, "from": state, "to": None, "event": event},
+                        {"from_state": state, "event": event, "to_state": None},
+                    )
+            continue
+
+        if dimension_id == "TRANS-PAIR":
+            pairs = sorted({(item["from"], item["to"]) for item in valid})
+            for from_state, to_state in pairs:
+                add(
+                    {**base_target, "from": from_state, "to": to_state, "pair": True},
+                    {"from_state": from_state, "to_state": to_state},
+                )
+            continue
+
+        if dimension_id == "GUARD":
+            for item in valid:
+                transition = item["transition"]
+                if not _has_any_key(transition, ("guard", "guards")):
+                    continue
+                guards = transition.get("guards")
+                guard = guards if isinstance(guards, list) and guards else transition.get("guard")
+                add(
+                    {
+                        **base_target,
+                        "from": item["from"],
+                        "to": item["to"],
+                        "event": item["event"],
+                        "transition": transition.get("id") or item["index"],
+                    },
+                    {
+                        "from_state": item["from"],
+                        "event": item["event"],
+                        "to_state": item["to"],
+                        "guard": guard,
+                    },
+                )
+            continue
+
+        if dimension_id == "SIDE-EFFECT":
+            for item in valid:
+                transition = item["transition"]
+                side_effects = transition.get("side_effects")
+                if not (isinstance(side_effects, list) and side_effects):
+                    continue
+                add(
+                    {
+                        **base_target,
+                        "from": item["from"],
+                        "to": item["to"],
+                        "event": item["event"],
+                        "transition": transition.get("id") or item["index"],
+                    },
+                    {
+                        "from_state": item["from"],
+                        "event": item["event"],
+                        "expected_effect": side_effects,
+                    },
+                )
+            continue
+
+        if dimension_id == "TERMINAL":
+            outgoing = {item["from"] for item in valid}
+            for state in states:
+                if state in outgoing:
+                    continue
+                add(
+                    {**base_target, "state": state},
+                    {"expected_state": state},
+                )
+            continue
+
+        if dimension_id == "ROUND-TRIP":
+            adjacency: dict[str, set[str]] = {}
+            for item in valid:
+                adjacency.setdefault(item["from"], set()).add(item["to"])
+
+            def can_return(start: str) -> bool:
+                stack = list(adjacency.get(start, ()))
+                seen: set[str] = set()
+                while stack:
+                    current = stack.pop()
+                    if current == start:
+                        return True
+                    if current in seen:
+                        continue
+                    seen.add(current)
+                    stack.extend(adjacency.get(current, ()))
+                return False
+
+            for state in states:
+                if not can_return(state):
+                    continue
+                add(
+                    {**base_target, "from": state, "to": state, "round_trip": True},
+                    {"from_state": state, "to_state": state},
+                )
+            continue
+
+    return obligations
+
+
+# -- decision ---------------------------------------------------------------
+
+_DECISION_DIMENSION_ITEMS = {
+    "RULE": "rule",
+    "ACTION": "action",
+    "IMPOSSIBLE": "impossible",
+    "CONFLICT": "conflict",
+}
+
+
+def _decision_models(artifacts: dict) -> list[dict]:
+    return [
+        model for model in _eligible(_models(artifacts))
+        if model.get("type") == "decision_table"
+    ]
+
+
+def _canonical_dict(value: dict) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def _rule_covers(rule: dict, vector: dict) -> bool:
+    when = rule.get("when")
+    if not isinstance(when, dict) or not when:
+        return False
+    return all(
+        key in vector and vector[key] == value
+        for key, value in when.items()
+    )
+
+
+def _rule_actions(rule: dict) -> list[str]:
+    actions = rule.get("actions")
+    if isinstance(actions, str):
+        actions = [actions]
+    if not isinstance(actions, list):
+        return []
+    return [action for action in actions if isinstance(action, str) and action]
+
+
+def _generate_decision(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    dimension_id = dimension.get("id")
+    item_id = _DECISION_DIMENSION_ITEMS.get(dimension_id)
+    if item_id is None:
+        return []
+    family = "decision"
+    obligations: list[dict] = []
+
+    models = _decision_models(artifacts)
+    if not models:
+        # 谓词可能由业务规则 conditions 触发；没有结构化决策表时给出 pending。
+        for rule in _eligible(_rules(artifacts)):
+            if not _has_any_key(rule, ("conditions",)):
+                continue
+            rule_id = str(rule.get("id") or "")
+            target = {"type": "decision", "id": rule_id, "rule": rule_id}
+            if not _item_selected(items_for_tier, target, item_id):
+                continue
+            question = (
+                f"业务规则 {rule_id} 状态为 pending_confirmation，请确认规则后再生成覆盖义务。"
+                if _is_pending(rule)
+                else f"业务规则 {rule_id} 缺少结构化 decision_table 模型，无法生成决策覆盖义务。"
+            )
+            obligations.append(_make_raw(
+                family=family,
+                dimension=dimension,
+                coverage_item=item_id,
+                target=target,
+                source_refs=rule.get("source_refs") or [],
+                status="pending",
+                question=question,
+            ))
+        return obligations
+
+    for model in models:
+        model_id = str(model.get("id") or "")
+        base_target = {"type": "decision", "id": model_id}
+        if not _item_selected(items_for_tier, base_target, item_id):
+            continue
+        pending_source = _is_pending(model)
+        source_refs = model.get("source_refs") or []
+        conditions = _dicts(model.get("conditions"))
+        rules = _eligible(_dicts(model.get("rules") or model.get("decisions")))
+        base_status = "pending" if pending_source else "uncovered"
+        pending_question = _pending_question(model_id) if pending_source else None
+
+        def add(
+            target: dict,
+            expected: dict,
+            *,
+            status: str | None = None,
+            question: str | None = None,
+        ) -> None:
+            if status is None:
+                status = base_status
+            if status == "pending":
+                question = (
+                    question
+                    or pending_question
+                    or f"决策模型 {model_id} 来源信息不足，无法生成覆盖义务。"
+                )
+            obligations.append(_make_raw(
+                family=family,
+                dimension=dimension,
+                coverage_item=item_id,
+                target=target,
+                source_refs=source_refs,
+                status=status,
+                expected_values=expected,
+                question=question,
+            ))
+
+        if dimension_id == "RULE":
+            if not rules:
+                add(base_target, {}, status="pending",
+                    question=f"决策模型 {model_id} 缺少 rules，无法生成规则覆盖义务。")
+                continue
+            for index, rule in enumerate(rules):
+                rule_id = str(rule.get("id") or f"#{index}")
+                target = {**base_target, "rule": rule_id}
+                when = rule.get("when")
+                actions = _rule_actions(rule)
+                status: str | None = None
+                question: str | None = None
+                if pending_source:
+                    status, question = "pending", pending_question
+                elif _is_pending(rule):
+                    status = "pending"
+                    question = (
+                        f"决策规则 {rule_id} 状态为 pending_confirmation，"
+                        "请确认规则后再生成覆盖义务。"
+                    )
+                elif not isinstance(when, dict) or not when:
+                    status = "pending"
+                    question = f"决策规则 {rule_id} 缺少 when 条件向量，无法推导期望动作。"
+                elif not actions:
+                    status = "pending"
+                    question = f"决策规则 {rule_id} 缺少 actions，无法推导期望动作。"
+                expected: dict = {"rule_id": rule_id}
+                if isinstance(when, dict) and when:
+                    expected["condition_values"] = when
+                if actions:
+                    expected["expected_action"] = (
+                        actions[0] if len(actions) == 1 else actions
+                    )
+                add(target, expected, status=status, question=question)
+            continue
+
+        if dimension_id == "ACTION":
+            action_set = set(_names(model.get("actions")))
+            for rule in rules:
+                action_set.update(_rule_actions(rule))
+            actions = sorted(action_set)
+            if not actions:
+                add(base_target, {}, status="pending",
+                    question=f"决策模型 {model_id} 缺少 actions，无法生成动作覆盖义务。")
+                continue
+            for action in actions:
+                add(
+                    {**base_target, "action": action},
+                    {"action": action, "expected_action": action},
+                )
+            continue
+
+        if dimension_id == "IMPOSSIBLE":
+            if not conditions or not rules:
+                add(base_target, {}, status="pending",
+                    question=f"决策模型 {model_id} 缺少 conditions 或 rules，无法推导不可达组合。")
+                continue
+            if any(
+                not isinstance(rule.get("when"), dict) or not rule.get("when")
+                for rule in rules
+            ):
+                add(base_target, {}, status="pending",
+                    question=f"决策模型 {model_id} 的 rules 缺少 when 条件向量，无法推导不可达组合。")
+                continue
+            names: list[str] = []
+            value_lists: list[list[Any]] = []
+            invalid = False
+            for condition in conditions:
+                name = condition.get("name")
+                values = condition.get("values")
+                if (
+                    not isinstance(name, str) or not name
+                    or not isinstance(values, list) or not values
+                ):
+                    invalid = True
+                    break
+                names.append(name)
+                value_lists.append(values)
+            if invalid:
+                add(base_target, {}, status="pending",
+                    question=f"决策模型 {model_id} 的 conditions 缺少 name/values，无法推导不可达组合。")
+                continue
+            total = math.prod(len(values) for values in value_lists)
+            if total > _MAX_DECISION_COMBINATIONS:
+                add(base_target, {}, status="pending",
+                    question=(
+                        f"决策模型 {model_id} 的条件组合数 {total} 超过上限 "
+                        f"{_MAX_DECISION_COMBINATIONS}，请拆分决策表。"
+                    ))
+                continue
+            for combination in itertools.product(*value_lists):
+                vector = dict(zip(names, combination))
+                if any(_rule_covers(rule, vector) for rule in rules):
+                    continue
+                add(
+                    {**base_target, "combination": _canonical_dict(vector)},
+                    {"condition_values": vector},
+                )
+            continue
+
+        if dimension_id == "CONFLICT":
+            if not rules:
+                add(base_target, {}, status="pending",
+                    question=f"决策模型 {model_id} 缺少 rules，无法检测规则冲突。")
+                continue
+            groups: dict[str, dict] = {}
+            for index, rule in enumerate(rules):
+                when = rule.get("when")
+                if not isinstance(when, dict) or not when:
+                    continue
+                key = _canonical_dict(when)
+                group = groups.setdefault(key, {"when": when, "rule_ids": []})
+                group["rule_ids"].append(str(rule.get("id") or f"#{index}"))
+            if not groups:
+                add(base_target, {}, status="pending",
+                    question=f"决策模型 {model_id} 的 rules 缺少 when 条件向量，无法检测规则冲突。")
+                continue
+            for group in groups.values():
+                if len(group["rule_ids"]) < 2:
+                    continue
+                add(
+                    {**base_target, "combination": _canonical_dict(group["when"])},
+                    {
+                        "condition_values": group["when"],
+                        "rule_ids": group["rule_ids"],
+                    },
+                )
+            continue
+
+    return obligations
+
+
+# -- permission -------------------------------------------------------------
+
+_PERMISSION_DIMENSION_ITEMS = {
+    "ALLOW": ("allow",),
+    "DENY": ("deny",),
+    "OWNERSHIP": ("allow_owner", "deny_other"),
+    "ESCALATION": ("escalation",),
+    "UNAUTHENTICATED": ("unauthenticated",),
+    "CROSS-TENANT": ("cross_tenant",),
+}
+
+_UNAUTHENTICATED_ROLES = {"anonymous", "unauthenticated", "guest"}
+_CROSS_TENANT_MARKERS = {"cross_tenant", "cross-tenant"}
+
+
+def _permission_sources(artifacts: dict) -> list[dict]:
+    sources: list[dict] = []
+    for model in _eligible(_models(artifacts)):
+        if model.get("type") != "role_permission":
+            continue
+        sources.append({
+            "id": str(model.get("id") or ""),
+            "roles": model.get("roles"),
+            "permissions": model.get("permissions"),
+            "source": model,
+            "is_model": True,
+        })
+    if sources:
+        return sources
+    for requirement in _eligible(_requirements(artifacts)):
+        if not _has_any_key(requirement, ("roles",)):
+            continue
+        sources.append({
+            "id": str(requirement.get("id") or ""),
+            "roles": requirement.get("roles"),
+            "permissions": requirement.get("permissions"),
+            "source": requirement,
+            "is_model": False,
+        })
+    return sources
+
+
+def _permission_role(entry: dict) -> str | None:
+    role = entry.get("role")
+    if isinstance(role, dict):
+        role = role.get("name") or role.get("id")
+    return role if isinstance(role, str) and role else None
+
+
+def _permission_owner(entry: dict) -> str:
+    owner = entry.get("ownership") or entry.get("owner") or "owner"
+    return str(owner)
+
+
+def _permission_effect(entry: dict) -> str:
+    return "allow" if entry.get("effect") == "allow" else "deny"
+
+
+def _generate_permission(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    dimension_id = dimension.get("id")
+    item_ids = _PERMISSION_DIMENSION_ITEMS.get(dimension_id)
+    if item_ids is None:
+        return []
+    family = "permission"
+    obligations: list[dict] = []
+
+    for source in _permission_sources(artifacts):
+        source_model = source["source"]
+        source_id = source["id"]
+        pending_source = _is_pending(source_model)
+        source_refs = source_model.get("source_refs") or []
+        base_target = {"type": "permission", "id": source_id}
+        selected = {item.get("id") for item in items_for_tier(base_target)}
+        if not selected & set(item_ids):
+            continue
+
+        permissions = [
+            entry
+            for entry in _eligible(_dicts(source["permissions"]))
+            if _permission_role(entry) is not None
+        ]
+        roles = sorted(
+            set(_names(source["roles"]))
+            | {role for role in (_permission_role(entry) for entry in permissions) if role}
+        )
+        base_status = "pending" if pending_source else "uncovered"
+        pending_question = _pending_question(source_id) if pending_source else None
+
+        def add(
+            target: dict,
+            expected: dict,
+            coverage_item: str,
+            *,
+            status: str | None = None,
+            question: str | None = None,
+        ) -> None:
+            if coverage_item not in selected:
+                return
+            if status is None:
+                status = base_status
+            if status == "pending":
+                question = (
+                    question
+                    or pending_question
+                    or f"权限模型 {source_id} 来源信息不足，无法生成覆盖义务。"
+                )
+            obligations.append(_make_raw(
+                family=family,
+                dimension=dimension,
+                coverage_item=coverage_item,
+                target=target,
+                source_refs=source_refs,
+                status=status,
+                expected_values=expected,
+                question=question,
+            ))
+
+        if not roles and not permissions:
+            for item_id in item_ids:
+                add(
+                    base_target, {}, item_id, status="pending",
+                    question=f"权限模型 {source_id} 缺少 roles/permissions，无法生成权限覆盖义务。",
+                )
+            continue
+
+        action_set: set[str] = set(_names(source_model.get("actions")))
+        for entry in permissions:
+            action = entry.get("action")
+            if isinstance(action, str) and action:
+                action_set.add(action)
+        actions = sorted(action_set) or ["*"]
+        if permissions:
+            # 权限矩阵同时覆盖本人与他人资源。
+            owners = sorted(
+                {_permission_owner(entry) for entry in permissions}
+                | {"owner", "other"}
+            )
+        else:
+            # 有角色无任何权限声明时，按角色生成一条默认拒绝。
+            owners = ["owner"]
+
+        for role in roles or ["*"]:
+            for action in actions:
+                for owner in owners:
+                    matched: dict | None = None
+                    for entry in permissions:
+                        if _permission_role(entry) != role:
+                            continue
+                        entry_action = entry.get("action")
+                        if entry_action not in (action, "*"):
+                            continue
+                        if _permission_owner(entry) != owner:
+                            continue
+                        matched = entry
+                        break
+                    effect = _permission_effect(matched) if matched else "deny"
+                    expected = {
+                        "role": role,
+                        "action": action,
+                        "owner": owner,
+                        "expected_result": effect,
+                    }
+                    target = {
+                        **base_target,
+                        "role": role,
+                        "action": action,
+                        "owner": owner,
+                    }
+                    entry_status = None
+                    entry_question = None
+                    if matched is not None and _is_pending(matched):
+                        entry_status = "pending"
+                        entry_question = (
+                            f"权限条目 {role}/{action}/{owner} 状态为 "
+                            "pending_confirmation，请确认后再生成覆盖义务。"
+                        )
+                    if effect == "allow":
+                        add(target, expected, "allow",
+                            status=entry_status, question=entry_question)
+                    else:
+                        add(target, expected, "deny",
+                            status=entry_status, question=entry_question)
+                    if owner == "other":
+                        add(target, expected, "deny_other",
+                            status=entry_status, question=entry_question)
+                    elif owner == "owner" and effect == "allow":
+                        add(target, expected, "allow_owner",
+                            status=entry_status, question=entry_question)
+
+        if "escalation" in selected:
+            escalation_roles: set[str] = set()
+            declaration = (
+                source_model.get("escalations")
+                or source_model.get("escalation")
+            )
+            if isinstance(declaration, dict):
+                escalation_roles.update(_names(declaration.get("roles")))
+                if declaration.get("enabled") is True:
+                    escalation_roles.update(roles)
+            elif isinstance(declaration, list):
+                escalation_roles.update(_names(declaration))
+            elif declaration is True:
+                escalation_roles.update(roles)
+            for entry in permissions:
+                if (
+                    entry.get("escalation") is True
+                    or entry.get("effect") in {"escalate", "escalation"}
+                ):
+                    role = _permission_role(entry)
+                    if role:
+                        escalation_roles.add(role)
+            if not escalation_roles:
+                add(
+                    base_target, {}, "escalation", status="pending",
+                    question=f"权限模型 {source_id} 缺少提权规则/角色，无法生成提权覆盖义务。",
+                )
+            else:
+                for role in sorted(escalation_roles):
+                    add(
+                        {**base_target, "role": role, "action": "*", "owner": "*"},
+                        {
+                            "role": role,
+                            "action": "*",
+                            "owner": "*",
+                            "expected_result": "allow",
+                        },
+                        "escalation",
+                    )
+
+        if "unauthenticated" in selected:
+            unauthenticated_roles = sorted({
+                role for entry in permissions
+                for role in [_permission_role(entry)]
+                if role and role.lower() in _UNAUTHENTICATED_ROLES
+            })
+            declared = source_model.get("unauthenticated") is True
+            if not unauthenticated_roles and not declared:
+                add(
+                    base_target, {}, "unauthenticated", status="pending",
+                    question=f"权限模型 {source_id} 缺少未认证访问声明，无法生成未认证覆盖义务。",
+                )
+            else:
+                for role in unauthenticated_roles or ["unauthenticated"]:
+                    add(
+                        {**base_target, "role": role, "action": "*", "owner": "*"},
+                        {
+                            "role": role,
+                            "action": "*",
+                            "owner": "*",
+                            "expected_result": "deny",
+                        },
+                        "unauthenticated",
+                    )
+
+        if "cross_tenant" in selected:
+            cross_tenant_roles: set[str] = set()
+            for entry in permissions:
+                marker = (
+                    entry.get("ownership")
+                    or entry.get("scope")
+                    or entry.get("tenant")
+                )
+                if isinstance(marker, str) and marker in _CROSS_TENANT_MARKERS:
+                    role = _permission_role(entry)
+                    if role:
+                        cross_tenant_roles.add(role)
+            declared = bool(
+                source_model.get("cross_tenant")
+                or source_model.get("tenants")
+            )
+            if not cross_tenant_roles and not declared:
+                add(
+                    base_target, {}, "cross_tenant", status="pending",
+                    question=f"权限模型 {source_id} 缺少跨租户访问声明，无法生成跨租户覆盖义务。",
+                )
+            else:
+                for role in sorted(cross_tenant_roles) or list(roles) or ["*"]:
+                    add(
+                        {**base_target, "role": role, "action": "*", "owner": "*"},
+                        {
+                            "role": role,
+                            "action": "*",
+                            "owner": "*",
+                            "expected_result": "deny",
+                        },
+                        "cross_tenant",
+                    )
+
+    return obligations
+
+
 GENERATORS: dict[str, Callable[[dict, dict, Callable[[dict], list[dict]]], list[dict]]] = {
     "requirement": _generate_requirement,
     "functional": _generate_functional,
     "boundary": _generate_boundary,
     "exception": _generate_exception,
+    "decision": _generate_decision,
+    "state": _generate_state,
+    "permission": _generate_permission,
 }
 
 

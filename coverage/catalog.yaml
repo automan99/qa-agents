@@ -338,3 +338,257 @@ families:
           HIGH: all
           MEDIUM: all
           LOW: all
+
+  - id: decision
+    dimensions:
+      - id: RULE
+        technique: decision-table
+        applies_when: has_condition_combinations
+        coverage_items:
+          - {id: rule, label: 每条决策规则}
+        required_evidence:
+          - {field: rule_id}
+          - {field: condition_values}
+          - {field: expected_action}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: ACTION
+        technique: decision-table
+        applies_when: has_condition_combinations
+        coverage_items:
+          - {id: action, label: 每个动作}
+        required_evidence:
+          - {field: action}
+          - {field: expected_action}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: IMPOSSIBLE
+        technique: decision-table
+        applies_when: has_condition_combinations
+        coverage_items:
+          - {id: impossible, label: 不可达条件组合}
+        required_evidence:
+          - {field: condition_values}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: CONFLICT
+        technique: decision-table
+        applies_when: has_condition_combinations
+        coverage_items:
+          - {id: conflict, label: 冲突/重叠规则}
+        required_evidence:
+          - {field: condition_values}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+
+  - id: state
+    dimensions:
+      - id: STATE
+        technique: state-transition
+        applies_when: has_state_model
+        coverage_items:
+          - {id: state, label: 全部状态}
+        required_evidence:
+          - {field: to_state}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: TRANS-VALID
+        technique: state-transition
+        applies_when: has_state_model
+        coverage_items:
+          - {id: transition_valid, label: 合法迁移}
+        required_evidence:
+          - {field: from_state}
+          - {field: event}
+          - {field: to_state}
+          - {field: expected_effect}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: TRANS-INVALID
+        technique: state-transition
+        applies_when: has_state_model
+        coverage_items:
+          - {id: transition_invalid, label: 非法迁移}
+        required_evidence:
+          - {field: from_state}
+          - {field: event}
+          - {field: to_state}
+          - {field: expected_effect}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: TRANS-PAIR
+        technique: state-transition
+        applies_when: has_state_model
+        coverage_items:
+          - {id: transition_pair, label: 迁移对}
+        required_evidence:
+          - {field: from_state}
+          - {field: to_state}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: GUARD
+        technique: state-transition
+        applies_when: has_state_model
+        coverage_items:
+          - {id: guard, label: 守卫边界}
+        required_evidence:
+          - {field: from_state}
+          - {field: event}
+          - {field: to_state}
+          - {field: guard}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: SIDE-EFFECT
+        technique: state-transition
+        applies_when: has_state_model
+        coverage_items:
+          - {id: side_effect, label: 副作用}
+        required_evidence:
+          - {field: from_state}
+          - {field: event}
+          - {field: expected_effect}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: TERMINAL
+        technique: state-transition
+        applies_when: has_state_model
+        coverage_items:
+          - {id: terminal, label: 终态}
+        required_evidence:
+          - {field: expected_state}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: ROUND-TRIP
+        technique: state-transition
+        applies_when: has_state_model
+        coverage_items:
+          - {id: round_trip, label: 回环}
+        required_evidence:
+          - {field: from_state}
+          - {field: to_state}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+
+  - id: permission
+    dimensions:
+      - id: ALLOW
+        technique: permission-matrix
+        applies_when: has_roles
+        coverage_items:
+          - {id: allow, label: 角色×动作允许}
+        required_evidence:
+          - {field: role}
+          - {field: action}
+          - {field: owner}
+          - {field: expected_result}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: DENY
+        technique: permission-matrix
+        applies_when: has_roles
+        coverage_items:
+          - {id: deny, label: 角色×动作拒绝}
+        required_evidence:
+          - {field: role}
+          - {field: action}
+          - {field: owner}
+          - {field: expected_result}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: OWNERSHIP
+        technique: permission-matrix
+        applies_when: has_roles
+        coverage_items:
+          - {id: allow_owner, label: 本人资源允许}
+          - {id: deny_other, label: 他人资源拒绝}
+        required_evidence:
+          - {field: role}
+          - {field: action}
+          - {field: owner}
+          - {field: expected_result}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: ESCALATION
+        technique: permission-matrix
+        applies_when: has_roles
+        coverage_items:
+          - {id: escalation, label: 提权}
+        required_evidence:
+          - {field: role}
+          - {field: expected_result}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: all
+          LOW: all
+      - id: UNAUTHENTICATED
+        technique: permission-matrix
+        applies_when: has_roles
+        coverage_items:
+          - {id: unauthenticated, label: 未认证}
+        required_evidence:
+          - {field: role}
+          - {field: expected_result}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: []
+          LOW: []
+      - id: "CROSS-TENANT"
+        technique: permission-matrix
+        applies_when: has_roles
+        coverage_items:
+          - {id: cross_tenant, label: 跨租户}
+        required_evidence:
+          - {field: role}
+          - {field: expected_result}
+        risk_tiers:
+          CRITICAL: all
+          HIGH: all
+          MEDIUM: []
+          LOW: []

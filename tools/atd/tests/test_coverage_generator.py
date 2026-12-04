@@ -448,3 +448,175 @@ class CoverageGeneratorTest(unittest.TestCase):
         self.assertEqual(len(null), 1)
         self.assertEqual(null[0]["status"], "pending")
         self.assertTrue(null[0].get("question"))
+
+
+def state_artifacts():
+    return {
+        "test_model_ir": {"models": [{
+            "id": "TM-STATE", "type": "state_transition",
+            "description": "order lifecycle",
+            "states": ["CREATED", "PAID", "CANCELLED"],
+            "transitions": [
+                {"id": "TR-1", "from_state": "CREATED", "event": "PAY",
+                 "to_state": "PAID", "side_effects": []},
+                {"id": "TR-2", "from_state": "PAID", "event": "CANCEL",
+                 "to_state": "CANCELLED", "side_effects": ["refund"]},
+            ],
+        }]},
+        "requirement_ir": {"requirements": [{
+            "id": "REQ-STATE", "title": "order", "description": "d",
+            "type": "functional", "priority": "P1",
+            "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+            "trust_level": "explicit_requirement", "confidence": 1.0,
+            "status": "active", "states": ["CREATED", "PAID", "CANCELLED"],
+        }]},
+    }
+
+
+class StateDecisionPermissionTest(unittest.TestCase):
+    def test_all_states_transitions_and_invalid_transitions(self):
+        obligations = derive_obligations(state_artifacts(), CATALOG)
+        items = {o["coverage_item"] for o in obligations if o["family"] == "state"}
+        self.assertTrue({"state", "transition_valid", "transition_invalid"} <= items)
+        invalid = [
+            o for o in obligations
+            if o["family"] == "state" and o["coverage_item"] == "transition_invalid"
+        ]
+        self.assertGreaterEqual(len(invalid), 3)  # 每个状态 × 每个事件
+
+    def test_state_invalid_transition_has_null_target(self):
+        obligations = derive_obligations(state_artifacts(), CATALOG)
+        invalid = [
+            o for o in obligations
+            if o["family"] == "state" and o["coverage_item"] == "transition_invalid"
+        ]
+        self.assertTrue(invalid)
+        for obligation in invalid:
+            self.assertIn("to_state", obligation["expected_values"])
+            self.assertIsNone(obligation["expected_values"]["to_state"])
+            self.assertEqual(obligation["status"], "uncovered")
+
+    def test_state_with_states_but_no_transitions_is_pending(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-ONLY-STATES", "type": "state_transition",
+                "description": "partial", "states": ["A", "B"],
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        for item in (
+            "transition_valid", "transition_invalid", "transition_pair",
+            "guard", "side_effect", "terminal", "round_trip",
+        ):
+            matched = [
+                o for o in obligations
+                if o["family"] == "state" and o["coverage_item"] == item
+            ]
+            self.assertEqual(len(matched), 1, item)
+            self.assertEqual(matched[0]["status"], "pending")
+            self.assertTrue(matched[0].get("question"))
+        states = [
+            o for o in obligations
+            if o["family"] == "state" and o["coverage_item"] == "state"
+        ]
+        self.assertEqual(len(states), 2)
+
+    def test_permission_matrix_includes_other_owner(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-PERM", "type": "role_permission",
+                "description": "cancel order",
+                "roles": ["CLERK", "CUSTOMER"],
+                "permissions": [{
+                    "role": "CLERK", "action": "cancelOrder",
+                    "resource": "order", "ownership": "other",
+                    "effect": "deny",
+                }],
+            }]},
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-PERM", "title": "cancel", "description": "d",
+                "type": "functional", "priority": "P0",
+                "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+                "trust_level": "explicit_requirement", "confidence": 1.0,
+                "status": "active", "roles": ["CLERK", "CUSTOMER"],
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        perm = [o for o in obligations if o["family"] == "permission"]
+        self.assertTrue(any(o["coverage_item"] == "deny_other" for o in perm))
+
+    def test_permission_role_without_declaration_defaults_to_deny(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-PERM-DENY", "type": "role_permission",
+                "description": "no declarations", "roles": ["CLERK"],
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        denies = [
+            o for o in obligations
+            if o["family"] == "permission" and o["coverage_item"] == "deny"
+        ]
+        self.assertEqual(len(denies), 1)
+        self.assertEqual(
+            denies[0]["expected_values"]["expected_result"], "deny"
+        )
+        self.assertEqual(denies[0]["expected_values"]["role"], "CLERK")
+
+    def test_decision_table_rules_are_one_obligation_each(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-DEC", "type": "decision_table",
+                "description": "discount",
+                "conditions": [{"name": "vip", "values": [True, False]}],
+                "rules": [
+                    {"id": "R-1", "when": {"vip": True}, "actions": ["discount"]},
+                    {"id": "R-2", "when": {"vip": False}, "actions": ["no_discount"]},
+                ],
+            }]},
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-DEC", "title": "discount", "description": "d",
+                "type": "functional", "priority": "P2",
+                "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+                "trust_level": "explicit_requirement", "confidence": 1.0,
+                "status": "active",
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        rules = {
+            o["target"]["rule"] for o in obligations
+            if o["family"] == "decision" and o["coverage_item"] == "rule"
+        }
+        self.assertEqual(rules, {"R-1", "R-2"})
+
+    def test_decision_impossible_and_conflict_are_derived(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-DEC-C", "type": "decision_table",
+                "description": "gap",
+                "conditions": [{"name": "vip", "values": [True, False]}],
+                "rules": [
+                    {"id": "R-1", "when": {"vip": True}, "actions": ["a"]},
+                    {"id": "R-2", "when": {"vip": True}, "actions": ["b"]},
+                ],
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        impossible = [
+            o for o in obligations
+            if o["family"] == "decision" and o["coverage_item"] == "impossible"
+        ]
+        conflicts = [
+            o for o in obligations
+            if o["family"] == "decision" and o["coverage_item"] == "conflict"
+        ]
+        self.assertEqual(len(impossible), 1)
+        self.assertEqual(
+            impossible[0]["expected_values"]["condition_values"],
+            {"vip": False},
+        )
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(
+            conflicts[0]["expected_values"]["condition_values"],
+            {"vip": True},
+        )

@@ -12,7 +12,10 @@ class CoverageCatalogTest(unittest.TestCase):
         self.assertEqual(catalog["catalog_version"], "1.0.0")
         self.assertEqual(
             {family["id"] for family in catalog["families"]},
-            {"requirement", "functional", "boundary", "exception"},
+            {
+                "requirement", "functional", "boundary", "exception",
+                "decision", "state", "permission",
+            },
         )
 
     def test_duplicate_dimension_id_is_rejected(self):
