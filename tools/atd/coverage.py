@@ -64,6 +64,30 @@ def _predicate_has_ordered_boundary(artifacts: dict, target: dict) -> bool:
     return False
 
 
+def _predicate_has_length_boundary(artifacts: dict, target: dict) -> bool:
+    for requirement in _requirements(artifacts, target):
+        for boundary in _dicts(requirement.get("boundaries")):
+            if _has_any_key(boundary, ("min_length", "max_length")):
+                return True
+            value_type = str(boundary.get("value_type") or "").lower()
+            if value_type in {"string", "text"} and _has_any_key(
+                boundary, ("length", "min_length", "max_length")
+            ):
+                return True
+    return False
+
+
+def _predicate_has_decimal_boundary(artifacts: dict, target: dict) -> bool:
+    for requirement in _requirements(artifacts, target):
+        for boundary in _dicts(requirement.get("boundaries")):
+            if _has_any_key(boundary, ("precision",)):
+                return True
+            value_type = str(boundary.get("value_type") or "").lower()
+            if value_type in {"decimal", "money", "currency"}:
+                return True
+    return False
+
+
 def _predicate_has_condition_combinations(artifacts: dict, target: dict) -> bool:
     if any(model.get("type") == "decision_table" for model in _models(artifacts)):
         return True
@@ -167,6 +191,8 @@ def _predicate_has_history(artifacts: dict, target: dict) -> bool:
 PREDICATES: dict[str, Callable[[dict, dict], bool]] = {
     "always": _predicate_always,
     "has_ordered_boundary": _predicate_has_ordered_boundary,
+    "has_length_boundary": _predicate_has_length_boundary,
+    "has_decimal_boundary": _predicate_has_decimal_boundary,
     "has_condition_combinations": _predicate_has_condition_combinations,
     "has_state_model": _predicate_has_state_model,
     "has_roles": _predicate_has_roles,
@@ -630,7 +656,6 @@ def _generate_requirement(
     return obligations
 
 
-_BVA_DIMENSION = "BVA"
 _BVA_ITEMS = ("min", "min_inside", "min_outside", "max", "max_inside", "max_outside")
 
 
@@ -666,12 +691,18 @@ def _boundary_value(item_id: str, lower: Any, upper: Any, boundary: dict) -> Any
     raise KeyError(item_id)
 
 
+_BOUNDARY_DIMENSIONS = {"BVA", "LENGTH", "DECIMAL"}
+_LENGTH_ITEMS = ("min_length", "max_length", "max_length_plus_one")
+_DECIMAL_ITEMS = ("precision",)
+
+
 def _generate_boundary(
     artifacts: dict,
     dimension: dict,
     items_for_tier: Callable[[dict], list[dict]],
 ) -> list[dict]:
-    if dimension.get("id") != _BVA_DIMENSION:
+    dimension_id = dimension.get("id")
+    if dimension_id not in _BOUNDARY_DIMENSIONS:
         return []
     family = "boundary"
     obligations: list[dict] = []
@@ -684,38 +715,63 @@ def _generate_boundary(
             target = {"type": "requirement", "id": req_id}
             if field:
                 target["field"] = field
-            selected = [item for item in items_for_tier(target) if item.get("id") in _BVA_ITEMS]
+            available = items_for_tier(target)
 
-            has_lower, lower = _first_present(boundary, ("min", "minimum"))
-            has_upper, upper = _first_present(boundary, ("max", "maximum"))
+            if dimension_id == "BVA":
+                selected = [item for item in available if item.get("id") in _BVA_ITEMS]
+                has_lower, lower = _first_present(boundary, ("min", "minimum"))
+                has_upper, upper = _first_present(boundary, ("max", "maximum"))
+            elif dimension_id == "LENGTH":
+                selected = [item for item in available if item.get("id") in _LENGTH_ITEMS]
+                has_lower, lower = _first_present(boundary, ("min_length", "minLength"))
+                has_upper, upper = _first_present(boundary, ("max_length", "maxLength"))
+            else:  # DECIMAL
+                selected = [item for item in available if item.get("id") in _DECIMAL_ITEMS]
+                has_lower, lower = _first_present(boundary, ("precision",))
+                has_upper, upper = False, None
 
             for item in selected:
                 item_id = item.get("id")
-                needs_lower = item_id in {"min", "min_inside", "min_outside"}
-                needs_upper = item_id in {"max", "max_inside", "max_outside"}
+                status = "pending" if pending_source else "uncovered"
                 expected: dict = {}
                 question: str | None = None
-                status = "pending" if pending_source else "uncovered"
+
+                needs_lower = item_id in {
+                    "min", "min_inside", "min_outside",
+                    "min_length", "precision",
+                }
+                needs_upper = item_id in {
+                    "max", "max_inside", "max_outside",
+                    "max_length", "max_length_plus_one",
+                }
 
                 if not field:
                     status = "pending"
                     question = "边界缺少 field，无法推导 boundary_field。"
                 elif needs_lower and not has_lower:
                     status = "pending"
-                    question = f"边界 {field} 缺少最小值 min，无法推导 {item_id} 的期望值。"
+                    question = f"边界 {field} 缺少 {item_id} 所需的值，无法推导期望值。"
                     expected = {"boundary_field": field}
                 elif needs_upper and not has_upper:
                     status = "pending"
-                    question = f"边界 {field} 缺少最大值 max，无法推导 {item_id} 的期望值。"
+                    question = f"边界 {field} 缺少 {item_id} 所需的值，无法推导期望值。"
                     expected = {"boundary_field": field}
                 else:
                     try:
-                        value = _boundary_value(item_id, lower, upper, boundary)
+                        if dimension_id == "BVA":
+                            value = _boundary_value(item_id, lower, upper, boundary)
+                        elif item_id == "max_length_plus_one":
+                            value = _shift(upper, 1)
+                        elif item_id == "max_length":
+                            value = upper
+                        elif item_id == "min_length":
+                            value = lower
+                        else:  # DECIMAL precision
+                            value = lower
                     except (KeyError, TypeError):
                         status = "pending"
-                        value = None
                         expected = {"boundary_field": field}
-                        question = f"边界 {field} 的值类型无法推导 {item_id} 的期望值。"
+                        question = f"边界 {field} 的值无法推导 {item_id} 的期望值。"
                     else:
                         expected = {"boundary_field": field, "boundary_value": value}
 
@@ -735,12 +791,52 @@ def _generate_boundary(
     return obligations
 
 
+def _generate_functional_rule(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    obligations: list[dict] = []
+    for rule in _eligible(_rules(artifacts)):
+        rule_id = rule.get("id") or ""
+        target = {"type": "business_rule", "id": rule_id, "rule": rule_id}
+        item_ids = {item.get("id") for item in items_for_tier(target)}
+        if "business_rule" not in item_ids:
+            continue
+
+        conditions = rule.get("conditions")
+        has_conditions = isinstance(conditions, list) and len(conditions) > 0
+        pending_source = _is_pending(rule)
+        if has_conditions:
+            status = "pending" if pending_source else "uncovered"
+            question = (
+                f"业务规则 {rule_id} 状态为 pending_confirmation，请确认规则后再生成覆盖义务。"
+                if pending_source else None
+            )
+        else:
+            status = "pending"
+            question = f"业务规则 {rule_id} 缺少 conditions，无法生成业务规则覆盖义务。"
+
+        obligations.append(_make_raw(
+            family="functional",
+            dimension=dimension,
+            coverage_item="business_rule",
+            target=target,
+            source_refs=rule.get("source_refs") or [],
+            status=status,
+            question=question,
+        ))
+    return obligations
+
+
 def _generate_functional(
     artifacts: dict,
     dimension: dict,
     items_for_tier: Callable[[dict], list[dict]],
 ) -> list[dict]:
     dimension_id = dimension.get("id")
+    if dimension_id == "RULE":
+        return _generate_functional_rule(artifacts, dimension, items_for_tier)
     if dimension_id not in {"EP-VALID", "EP-INVALID"}:
         return []
     coverage_item = "valid_partition" if dimension_id == "EP-VALID" else "invalid_partition"

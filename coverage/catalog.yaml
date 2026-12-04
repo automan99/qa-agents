@@ -9,6 +9,8 @@ defaults:
 predicates:
   always: "所有目标"
   has_ordered_boundary: "需求或接口参数存在 min/max/length/range"
+  has_length_boundary: "边界存在 min_length/max_length，或 string/text 边界声明长度约束"
+  has_decimal_boundary: "边界存在 precision，或 value_type 为 decimal/money/currency"
   has_condition_combinations: "业务规则有 conditions，或存在 decision_table 模型"
   has_state_model: "存在 state_transition 模型或 requirement.states"
   has_roles: "存在角色/权限声明或 role_permission 模型"
@@ -88,8 +90,8 @@ families:
         coverage_items:
           - {id: business_rule, label: 业务规则}
         required_evidence:
-          - {field: condition_values}
-          - {field: expected_action}
+          - {field: condition_values, match: non_empty}
+          - {field: expected_action, match: non_empty}
         risk_tiers:
           CRITICAL: all
           HIGH: all
@@ -119,7 +121,7 @@ families:
           LOW: [min, max]
       - id: LENGTH
         technique: boundary-value
-        applies_when: has_ordered_boundary
+        applies_when: has_length_boundary
         coverage_items:
           - {id: min_length, label: 最小长度}
           - {id: max_length, label: 最大长度}
@@ -152,7 +154,7 @@ families:
           LOW: [empty]
       - id: DECIMAL
         technique: boundary-value
-        applies_when: has_ordered_boundary
+        applies_when: has_decimal_boundary
         coverage_items:
           - {id: precision, label: 精度}
         required_evidence:
