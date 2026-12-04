@@ -4,6 +4,8 @@ import type { ConsoleConfig } from '../config.js';
 import { HttpError } from '../errors.js';
 import { requirementsView } from '../viewModels/requirements.js';
 import { strategyView } from '../viewModels/strategy.js';
+import { testCasesView } from '../viewModels/testCases.js';
+import { testPointsView } from '../viewModels/testPoints.js';
 import { runDirFor } from './artifacts.js';
 
 async function loadArtifact(runDir: string, key: string): Promise<Record<string, unknown>> {
@@ -48,5 +50,23 @@ export async function viewRoutes(
     };
     const runDir = await runDirFor(config, projectId, runId);
     return strategyView(await loadArtifact(runDir, 'strategy-ir.json'));
+  });
+
+  app.get('/api/runs/:projectId/:runId/views/test-points', async (request) => {
+    const { projectId, runId } = request.params as {
+      projectId: string;
+      runId: string;
+    };
+    const runDir = await runDirFor(config, projectId, runId);
+    return testPointsView(await loadArtifact(runDir, 'test-point-ir.json'));
+  });
+
+  app.get('/api/runs/:projectId/:runId/views/test-cases', async (request) => {
+    const { projectId, runId } = request.params as {
+      projectId: string;
+      runId: string;
+    };
+    const runDir = await runDirFor(config, projectId, runId);
+    return testCasesView(await loadArtifact(runDir, 'test-case-ir.json'));
   });
 }
