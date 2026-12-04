@@ -1,0 +1,12 @@
+id: EXP-TRACE-001
+type: test_pattern
+content: 没有来源引用的需求无法审计；每条需求和每条业务规则都必须带文档 ID、版本和章节。
+applicability:
+  - requirement
+  - traceability
+  - source
+  - audit
+source: expert-review
+confidence: 0.9
+reuse_policy: heuristic_only
+status: active

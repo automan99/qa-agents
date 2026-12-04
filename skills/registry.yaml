@@ -1,0 +1,146 @@
+registry_version: "1.1"
+skills:
+  - id: requirement-analysis
+    version: 1.0.0
+    category: requirement
+    status: active
+    applicable_phases: [A1]
+    description: 原子化拆分需求与规则，并保持来源可追溯。
+    depends_on_rules: [QA-TRACE-001]
+    depends_on_methods: []
+    golden_examples: []
+  - id: experience-retrieval
+    version: 1.0.0
+    category: experience
+    status: active
+    applicable_phases: [A2]
+    description: 检索适用的历史模式，不复制历史用例。
+    depends_on_rules: [QA-TRACE-001]
+    depends_on_methods: []
+    golden_examples: []
+  - id: test-strategy
+    version: 1.0.0
+    category: strategy
+    status: active
+    applicable_phases: [A3]
+    description: 风险驱动策略，包含方法理由和待定项。
+    depends_on_rules: []
+    depends_on_methods: []
+    golden_examples: []
+  - id: test-modeling
+    version: 1.0.0
+    category: modeling
+    status: active
+    applicable_phases: [A4]
+    description: 构建流程、状态、决策表、角色和依赖模型。
+    depends_on_rules: []
+    depends_on_methods: [state-transition, decision-table]
+    golden_examples: []
+  - id: test-point-design
+    version: 1.0.0
+    category: test_design
+    status: active
+    applicable_phases: [A5]
+    description: 跨覆盖维度推导可溯源测试点。
+    depends_on_rules: [QA-COV-001]
+    depends_on_methods: [boundary-value, equivalence-partitioning, decision-table, state-transition, scenario, exception]
+    golden_examples: []
+  - id: test-case-standard
+    version: 1.0.0
+    category: test_design
+    status: active
+    applicable_phases: [A6]
+    description: 编写可执行、可判定、可追溯的验收测试用例。
+    depends_on_rules: [QA-CASE-001, QA-TRACE-001]
+    depends_on_methods: [boundary-value, equivalence-partitioning, decision-table, state-transition, scenario, exception]
+    golden_examples: []
+  - id: coverage-analysis
+    version: 1.0.0
+    category: quality
+    status: active
+    applicable_phases: [A5, A7, A8, A9]
+    description: 分析需求到用例的覆盖率、缺口和孤儿项。
+    depends_on_rules: [QA-COV-001]
+    depends_on_methods: []
+    golden_examples: []
+  - id: review-rubric
+    version: 1.0.0
+    category: quality
+    status: active
+    applicable_phases: [A8]
+    description: 使用评分表、阻塞项和证据进行独立 G4 评审。
+    depends_on_rules: [QA-CASE-001, QA-COV-001, QA-TRACE-001]
+    depends_on_methods: []
+    golden_examples: []
+  - id: risk-analysis
+    version: 1.0.0
+    category: strategy
+    status: active
+    applicable_phases: [A7]
+    description: 识别跨模块、异常和历史缺陷风险。
+    depends_on_rules: []
+    depends_on_methods: [exception, scenario]
+    golden_examples: []
+  - id: document-diff
+    version: 1.0.0
+    category: change
+    status: active
+    applicable_phases: [C1]
+    description: 确定性文档差异，并区分纯格式变化。
+    depends_on_rules: []
+    depends_on_methods: []
+    golden_examples: []
+  - id: semantic-change-analysis
+    version: 1.0.0
+    category: change
+    status: active
+    applicable_phases: [C2]
+    description: 把差异块分类为语义变更事实和冲突。
+    depends_on_rules: [QA-TRACE-001]
+    depends_on_methods: []
+    golden_examples: []
+  - id: impact-analysis
+    version: 1.0.0
+    category: change
+    status: active
+    applicable_phases: [C3]
+    description: 在可追溯性图上进行有界影响传播并给出级别。
+    depends_on_rules: []
+    depends_on_methods: []
+    golden_examples: []
+  - id: incremental-generation
+    version: 1.0.0
+    category: change
+    status: active
+    applicable_phases: [C5]
+    description: 只更新受影响资产，并保留稳定的用例 ID。
+    depends_on_rules: [QA-CASE-001, QA-TRACE-001]
+    depends_on_methods: [boundary-value, equivalence-partitioning, decision-table, state-transition, scenario, exception]
+    golden_examples: []
+  - id: regression-review
+    version: 1.0.0
+    category: quality
+    status: active
+    applicable_phases: [C6]
+    description: 验证未受影响资产保持不变，并给出结论。
+    depends_on_rules: [QA-CASE-001, QA-TRACE-001]
+    depends_on_methods: []
+    golden_examples: []
+  - id: experience-mining
+    version: 1.0.0
+    category: experience
+    status: active
+    applicable_phases: [E1]
+    description: 挖掘候选经验供专家评审；绝不自动发布。
+    depends_on_rules: []
+    depends_on_methods: []
+    golden_examples: []
+  - id: atd-pipeline
+    version: 1.0.0
+    category: orchestration
+    status: active
+    applicable_phases: [DSH-A1, DSH-C1]
+    description: 在 DeepSeek Harness 上使用 atd_* 工具运行 ATD 设计/变更流水线。
+    depends_on_rules: [QA-TRACE-001, QA-CASE-001, QA-COV-001]
+    depends_on_methods: [boundary-value, equivalence-partitioning, decision-table, state-transition, scenario, exception]
+    golden_examples: []

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "run-manifest.schema.json",
+  "type": "object",
+  "required": [
+    "run_id",
+    "project_id",
+    "task_id",
+    "dag",
+    "state",
+    "created_at",
+    "schema_version",
+    "tool_contract_version",
+    "inputs",
+    "phases"
+  ],
+  "properties": {
+    "run_id": { "type": "string", "minLength": 1 },
+    "project_id": { "type": "string", "minLength": 1 },
+    "task_id": { "type": "string", "minLength": 1 },
+    "dag": { "type": "string", "minLength": 1 },
+    "state": { "enum": ["running", "blocked", "completed", "failed", "cancelled"] },
+    "created_at": { "type": "string", "minLength": 1 },
+    "schema_version": { "type": "string" },
+    "tool_contract_version": { "type": "string" },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "name", "size", "sha256"],
+        "properties": {
+          "path": { "type": "string" },
+          "name": { "type": "string" },
+          "size": { "type": "integer", "minimum": 0 },
+          "sha256": { "type": "string", "pattern": "^sha256:[a-f0-9]{64}$" }
+        }
+      }
+    },
+    "phases": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": {
+            "enum": ["pending", "running", "blocked", "passed", "failed", "skipped"]
+          },
+          "attempt": { "type": "integer", "minimum": 0 },
+          "started_at": { "type": "string" },
+          "finished_at": { "type": "string" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "artifacts": { "type": "array" },
+    "gates": { "type": "object" }
+  },
+  "additionalProperties": true
+}

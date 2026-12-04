@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "regression-report.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": [
+        "report_id",
+        "change_set_id",
+        "unaffected_assets_verified",
+        "regressions",
+        "verdict",
+        "review_status"
+      ],
+      "properties": {
+        "artifact_type": { "const": "regression_report" },
+        "report_id": { "type": "string", "minLength": 1 },
+        "change_set_id": { "type": "string", "minLength": 1 },
+        "unaffected_assets_verified": { "type": "boolean" },
+        "regressions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["asset_id", "description", "severity"],
+            "properties": {
+              "asset_id": { "type": "string" },
+              "description": { "type": "string" },
+              "severity": { "enum": ["low", "medium", "high", "critical"] }
+            },
+            "additionalProperties": true
+          }
+        },
+        "verdict": { "enum": ["pass", "fail", "review"] },
+        "review_status": { "enum": ["PENDING", "COMPLETE"] }
+      }
+    }
+  ]
+}

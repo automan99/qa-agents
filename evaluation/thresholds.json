@@ -1,0 +1,13 @@
+{
+  "required_artifacts": [
+    "requirement_ir",
+    "business_rule_ir",
+    "test_point_ir",
+    "test_case_ir",
+    "review_report"
+  ],
+  "requirement_coverage_min": 1.0,
+  "test_point_coverage_min": 1.0,
+  "duplicate_rate_max": 0.0,
+  "traceability_completeness_min": 1.0
+}

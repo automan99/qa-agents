@@ -1,0 +1,14 @@
+id: EXAMPLE-ORDER-DOMAIN-001
+name: 订单领域参考检查
+scope: domain
+category: traceability
+priority: 50
+type: default
+condition:
+  - domain_is_order
+instruction:
+  - 要求每条订单规则都带来源引用
+validation:
+  - requirement_source_refs_non_empty
+version: 1.0.0
+enabled: false

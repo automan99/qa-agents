@@ -1,0 +1,21 @@
+{
+  "artifact_id": "CF-IR-ORD-001",
+  "artifact_type": "conflict_ir",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-001",
+  "source_refs": [
+    {
+      "document": "ORD-001@v1#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:424d51165edd7dcd4dcc396d2efab3b1168fe1ba1ad88fea91124cad18d4e908",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "conflicts": []
+}

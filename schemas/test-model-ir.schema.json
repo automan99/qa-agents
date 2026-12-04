@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "test-model-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["models"],
+      "properties": {
+        "artifact_type": { "const": "test_model_ir" },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "type", "description"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^TM-[A-Z0-9-]+$" },
+              "type": {
+                "enum": [
+                  "business_flow",
+                  "state_transition",
+                  "decision_table",
+                  "role_permission",
+                  "interaction",
+                  "data_relation",
+                  "dependency"
+                ]
+              },
+              "description": { "type": "string", "minLength": 1 },
+              "states": { "type": "array", "items": { "type": "string" } },
+              "transitions": {
+                "type": "array",
+                "items": { "type": "object" }
+              },
+              "decisions": { "type": "array", "items": { "type": "object" } },
+              "roles": { "type": "array", "items": { "type": "string" } },
+              "related_requirements": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  ]
+}

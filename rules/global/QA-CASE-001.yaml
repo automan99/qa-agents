@@ -1,0 +1,15 @@
+id: QA-CASE-001
+name: 必须具备可判定的预期结果
+scope: global
+category: case_quality
+priority: 100
+type: mandatory
+condition:
+  - artifact_contains_test_case
+instruction:
+  - 至少提供一条预期结果
+  - 让每条预期结果可观察、可判定
+validation:
+  - case_expected_results_non_empty
+version: 1.0.0
+enabled: true

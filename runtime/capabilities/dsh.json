@@ -1,0 +1,74 @@
+{
+  "host": "dsh",
+  "host_version": "0.2.2-rc.5 (npm latest, 2026-12-04)",
+  "adapter": {
+    "bundle": "dsh-atd-test-design",
+    "version": "0.8.1"
+  },
+  "capabilities": {
+    "model_provider": {
+      "status": "native",
+      "note": "由主机提供；本插件包不注册适配器。"
+    },
+    "tool_provider": {
+      "status": "native",
+      "note": "ctx.tools.register(defineTool(...))；插件包注册 atd_* 工具。"
+    },
+    "skill_registry": {
+      "status": "native",
+      "note": "ctx.skills.register；内置技能和方法都会被注册。"
+    },
+    "skill_loading": {
+      "status": "native",
+      "note": "主机 skill 工具加载已注册的技能正文。"
+    },
+    "session_isolation": {
+      "status": "native",
+      "note": "主机子代理拥有独立会话。"
+    },
+    "sandbox_approval": {
+      "status": "native",
+      "note": "主机策略管理插件包在主机侧启动的 python3 子进程。"
+    },
+    "storage": {
+      "status": "adapted",
+      "note": "项目本地的 .atd 运行/产物目录。"
+    },
+    "plan": {
+      "status": "native",
+      "note": "主机计划模式；ATD DAG 计划由工具平面计算。"
+    },
+    "subagent_spawn": {
+      "status": "native",
+      "note": "主机 subagent 工具/提供方；插件包的技能在可用时会使用它们。"
+    },
+    "workflow_dag": {
+      "status": "native",
+      "note": "主机工作流引擎；存在 workflowEngine 时会注册 atd_run_design_workflow。"
+    },
+    "hooks": {
+      "status": "native",
+      "note": "ctx.on 支持 agent/pre-step 和 tools/* hook。tools/pre-execute 与 tool/pre-execute 的注册已在 0.2.2-rc.5 上验证；拒绝语义尚未验证。"
+    },
+    "plugin_composition": {
+      "status": "native",
+      "note": "已使用 @deepseek-ai/dsh@0.2.2-rc.5 和 dsh-tools 0.0.1-rc.1 验证 profile 组合与真实 apply()（30 个工具、59 个技能、2 个 hook、2 个工作流工具）。"
+    },
+    "compaction": {
+      "status": "native",
+      "note": "主机上下文压缩；持久事实保留在产物中。"
+    },
+    "mcp_support": {
+      "status": "native",
+      "note": "主机支持 MCP；本插件包改用主机侧 Python 工具。"
+    },
+    "python_tool_plane": {
+      "status": "adapted",
+      "note": "插件包通过 child_process 运行随附的 Python CLI。"
+    },
+    "security_boundary": {
+      "status": "adapted",
+      "note": "ATD_ALLOWED_ROOTS 加 lib/hooks.js 的 pre-tool-use 路径守卫；注册已在 0.2.2-rc.5 上验证，拒绝语义尚未验证。"
+    }
+  }
+}

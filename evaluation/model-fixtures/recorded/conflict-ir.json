@@ -1,0 +1,21 @@
+{
+  "artifact_id": "CF-IR-MODEL",
+  "artifact_type": "conflict_ir",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "RUN-MODEL",
+  "source_refs": [
+    {
+      "document": "ORD-001@v1#规则"
+    }
+  ],
+  "created_by": "requirement-analyzer",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "conflicts": []
+}

@@ -1,0 +1,30 @@
+{
+  "artifact_id": "REV-ORD-001",
+  "artifact_type": "review_report",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-001",
+  "source_refs": [
+    {
+      "document": "ORD-001@v1#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:05f7937516d9075a9d2fc0e7ef3449aaa1e5c43b88e3890476ff9d27a2601e95",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "review_id": "REV-ORD-001",
+  "gate": "G4",
+  "target_artifacts": [
+    "TC-IR-ORD-001"
+  ],
+  "score": 96,
+  "verdict": "pass",
+  "findings": [],
+  "blockers": [],
+  "review_status": "complete"
+}

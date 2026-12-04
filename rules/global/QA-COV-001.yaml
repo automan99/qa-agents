@@ -1,0 +1,18 @@
+id: QA-COV-001
+name: 边界值覆盖
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - requirement_has_numeric_or_logical_boundary
+instruction:
+  - 识别最小值
+  - 识别最大值
+  - 识别紧邻边界内侧的值
+  - 识别紧邻边界外侧的值
+  - 创建边界测试点
+validation:
+  - boundary_point_exists_for_boundary_requirement
+version: 1.0.0
+enabled: true

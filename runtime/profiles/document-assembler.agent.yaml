@@ -1,0 +1,39 @@
+agent:
+  id: document-assembler
+  name: 文档装配器（Document Assembler）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - coverage-analysis
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - requirement_ir
+      - business_rule_ir
+      - strategy_ir
+      - test_model_ir
+      - test_point_ir
+      - test_case_ir
+      - risk_ir
+      - review_report
+      - coverage_data
+    exclude:
+      - full_conversation
+      - designer_rationale
+  output:
+    schema: acceptance-test-design.md
+    format: markdown
+  limits:
+    timeout_seconds: 600
+    retry: 2

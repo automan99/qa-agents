@@ -1,0 +1,39 @@
+agent:
+  id: experience-retriever
+  name: 经验检索器（Experience Retriever）
+  role: specialist
+  tools:
+    - Read
+    - Write
+    - Grep
+    - Glob
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - experience-retrieval
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - requirement_ir
+      - business_rule_ir
+      - applicable_rules
+      - experience_assets
+    exclude:
+      - full_conversation
+      - unrelated_test_cases
+  output:
+    schema: experience-context.schema.json
+    format: json
+  limits:
+    timeout_seconds: 300
+    retry: 2

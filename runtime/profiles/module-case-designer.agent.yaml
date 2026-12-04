@@ -1,0 +1,47 @@
+agent:
+  id: module-case-designer
+  name: 模块用例设计器（Module Case Designer）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - test-case-standard
+    optional:
+      - coverage-analysis
+  methods:
+    required:
+      - boundary-value
+      - equivalence-partitioning
+      - decision-table
+      - state-transition
+      - scenario
+      - exception
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - requirement_ir
+      - strategy_ir
+      - test_model_ir
+      - test_point_slice
+      - experience_context
+      - applicable_rules
+    exclude:
+      - full_conversation
+      - other_modules_cases
+      - designer_rationale
+  output:
+    schema: test-case-ir.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 2

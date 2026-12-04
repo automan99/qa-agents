@@ -1,0 +1,316 @@
+version: '1.0'
+description: 用于确定性和模型驱动评估的贴近真实需求/变更语料。
+samples:
+- id: ORD-001
+  kind: design
+  domain: ord
+  path: requirements/ORD-001.md
+  description: 订单最低金额，按用户分层。
+  expectations:
+    required_terms:
+    - 最低金额
+    - ORDER_AMOUNT_TOO_LOW
+    - VIP
+    required_numbers:
+    - '200'
+    - '100'
+    - '199.99'
+    - '99.99'
+    min_acceptance_criteria: 3
+    min_sections: 3
+- id: PAY-001
+  kind: design
+  domain: pay
+  path: requirements/PAY-001.md
+  description: WeChat/Alipay payment with QR timeout and callback checks.
+  expectations:
+    required_terms:
+    - 微信支付
+    - 支付宝
+    - payment_timeout
+    - PAYMENT_QR_EXPIRED
+    required_numbers:
+    - '15'
+    - '3'
+    min_acceptance_criteria: 3
+    min_sections: 3
+- id: REF-001
+  kind: design
+  domain: ref
+  path: requirements/REF-001.md
+  description: 退款时限、审核与重复退款保护。
+  expectations:
+    required_terms:
+    - 退款
+    - 原路退回
+    - REFUND_WINDOW_CLOSED
+    - REFUND_ALREADY_EXISTS
+    required_numbers:
+    - '7'
+    - '3'
+    min_acceptance_criteria: 4
+    min_sections: 3
+- id: CPN-001
+  kind: design
+  domain: cpn
+  path: requirements/CPN-001.md
+  description: 优惠券叠加限制与最低金额。
+  expectations:
+    required_terms:
+    - 优惠券
+    - COUPON_LIMIT_EXCEEDED
+    - COUPON_TYPE_CONFLICT
+    required_numbers:
+    - '2'
+    - '0.01'
+    min_acceptance_criteria: 4
+    min_sections: 3
+- id: INV-001
+  kind: design
+  domain: inv
+  path: requirements/INV-001.md
+  description: 库存预留及超时释放。
+  expectations:
+    required_terms:
+    - 预占
+    - SKU_STOCK_INSUFFICIENT
+    - 超卖
+    required_numbers:
+    - '30'
+    - '10'
+    min_acceptance_criteria: 3
+    min_sections: 3
+- id: AUTH-001
+  kind: design
+  domain: auth
+  path: requirements/AUTH-001.md
+  description: 登录锁定与管理员解锁。
+  expectations:
+    required_terms:
+    - 锁定
+    - ACCOUNT_LOCKED
+    - 审计
+    required_numbers:
+    - '5'
+    - '30'
+    min_acceptance_criteria: 4
+    min_sections: 3
+- id: SHIP-001
+  kind: design
+  domain: ship
+  path: requirements/SHIP-001.md
+  description: 按金额和地区计算运费。
+  expectations:
+    required_terms:
+    - 运费
+    - 偏远地区
+    - 基础运费
+    required_numbers:
+    - '99'
+    - '8'
+    - '12'
+    min_acceptance_criteria: 4
+    min_sections: 3
+- id: INVC-001
+  kind: design
+  domain: invc
+  path: requirements/INVC-001.md
+  description: 发票开具与退款作废。
+  expectations:
+    required_terms:
+    - 发票
+    - TAX_ID_REQUIRED
+    - ORDER_NOT_INVOICEABLE
+    required_numbers:
+    - '1'
+    min_acceptance_criteria: 4
+    min_sections: 3
+- id: SUB-001
+  kind: design
+  domain: sub
+  path: requirements/SUB-001.md
+  description: 订阅续费重试与 past_due 状态。
+  expectations:
+    required_terms:
+    - 续费
+    - past_due
+    - 自动续费
+    required_numbers:
+    - '3'
+    - '24'
+    - '30'
+    min_acceptance_criteria: 4
+    min_sections: 3
+- id: SCH-001
+  kind: design
+  domain: sch
+  path: requirements/SCH-001.md
+  description: 搜索筛选、分页与边界。
+  expectations:
+    required_terms:
+    - 搜索
+    - KEYWORD_TOO_SHORT
+    - INVALID_PRICE_RANGE
+    required_numbers:
+    - '2'
+    - '50'
+    - '500'
+    min_acceptance_criteria: 4
+    min_sections: 3
+- id: NTF-001
+  kind: design
+  domain: ntf
+  path: requirements/NTF-001.md
+  description: 通知渠道偏好与每日上限。
+  expectations:
+    required_terms:
+    - 通知
+    - 退订
+    - 营销
+    required_numbers:
+    - '5'
+    - '180'
+    min_acceptance_criteria: 4
+    min_sections: 3
+- id: ADM-001
+  kind: design
+  domain: adm
+  path: requirements/ADM-001.md
+  description: 不可变管理员审计日志与导出限制。
+  expectations:
+    required_terms:
+    - 审计
+    - LOG_IMMUTABLE
+    - EXPORT_NOT_AUTHORIZED
+    required_numbers:
+    - '1'
+    - '10000'
+    min_acceptance_criteria: 5
+    min_sections: 3
+- id: ORD-002
+  kind: change
+  domain: ord
+  old_path: changes/ORD-002-old.md
+  new_path: changes/ORD-002-new.md
+  description: 订单最低金额上调；新增企业用户层。
+  expectations:
+    new_terms:
+    - 300 元
+    - 150 元
+    - 企业用户
+    removed_terms:
+    - 200 元
+    - 100 元
+    changed_sections:
+    - 规则
+    min_changes: 1
+- id: REF-002
+  kind: change
+  domain: ref
+  old_path: changes/REF-002-old.md
+  new_path: changes/REF-002-new.md
+  description: 退款时限延长；新增部分退款。
+  expectations:
+    new_terms:
+    - 15 天
+    - 部分退款
+    - REFUND_LIMIT_EXCEEDED
+    removed_terms:
+    - 7 天
+    changed_sections:
+    - 规则
+    min_changes: 1
+- id: CPN-002
+  kind: change
+  domain: cpn
+  old_path: changes/CPN-002-old.md
+  new_path: changes/CPN-002-new.md
+  description: 优惠券上限上调；特价商品排除。
+  expectations:
+    new_terms:
+    - 3 张
+    - 特价商品
+    - COUPON_NOT_APPLICABLE
+    removed_terms:
+    - 2 张
+    changed_sections:
+    - 规则
+    min_changes: 1
+- id: AUTH-002
+  kind: change
+  domain: auth
+  old_path: changes/AUTH-002-old.md
+  new_path: changes/AUTH-002-new.md
+  description: 锁定时间缩短；三次失败后启用 MFA。
+  expectations:
+    new_terms:
+    - 15 分钟
+    - MFA_REQUIRED
+    - 短信二次验证
+    removed_terms:
+    - 30 分钟
+    changed_sections:
+    - 规则
+    min_changes: 1
+- id: SHIP-002
+  kind: change
+  domain: ship
+  old_path: changes/SHIP-002-old.md
+  new_path: changes/SHIP-002-new.md
+  description: 免运费门槛与会员日规则。
+  expectations:
+    new_terms:
+    - 129 元
+    - 15 元
+    - 会员日
+    removed_terms:
+    - 98.99 元
+    changed_sections:
+    - 规则
+    min_changes: 1
+- id: SUB-002
+  kind: change
+  domain: sub
+  old_path: changes/SUB-002-old.md
+  new_path: changes/SUB-002-new.md
+  description: 套餐降级于下一计费周期生效。
+  expectations:
+    new_terms:
+    - 降级
+    - 下一个计费周期
+    removed_terms: []
+    changed_sections:
+    - 规则
+    min_changes: 1
+- id: INV-002
+  kind: change
+  domain: inv
+  old_path: changes/INV-002-old.md
+  new_path: changes/INV-002-new.md
+  description: 缺货补单限制与分配优先级。
+  expectations:
+    new_terms:
+    - backorder
+    - BACKORDER_LIMIT_EXCEEDED
+    - 缺货
+    removed_terms:
+    - SKU_STOCK_INSUFFICIENT
+    changed_sections:
+    - 规则
+    min_changes: 1
+- id: INVC-002
+  kind: change
+  domain: invc
+  old_path: changes/INVC-002-old.md
+  new_path: changes/INVC-002-new.md
+  description: 增值税专用发票的金额与时限规则。
+  expectations:
+    new_terms:
+    - 增值税
+    - 13%
+    - BANK_ACCOUNT_REQUIRED
+    - INVOICE_WINDOW_CLOSED
+    removed_terms: []
+    changed_sections:
+    - 规则
+    min_changes: 1

@@ -1,0 +1,28 @@
+{
+  "artifact_id": "UAV-ORD-002",
+  "artifact_type": "unaffected_verification",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-002",
+  "source_refs": [
+    {
+      "document": "ORD-002@v2#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 2,
+  "content_hash": "sha256:265d1d8b062dad1256bedd7cbd4743d40d46f5d1ce5e65ebc54901f5cbbb59df",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [
+    "TC-IR-ORD-001"
+  ],
+  "supersedes": "TC-IR-ORD-001",
+  "verification_status": "pass",
+  "checked": [
+    "TC-3",
+    "TC-8"
+  ],
+  "unexpected": []
+}

@@ -1,0 +1,275 @@
+{
+  "artifact_id": "TC-IR-ORD-001",
+  "artifact_type": "test_case_ir",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-001",
+  "source_refs": [
+    {
+      "document": "ORD-001@v1#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:0843d530110c9a51c2dfceb98a9221b9c055ebbff36c069c1fcc43662be21517",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "test_cases": [
+    {
+      "case_id": "TC-1",
+      "title": "普通用户 199.99 元被拒绝",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "boundary",
+      "design_method": "boundary-value",
+      "preconditions": [
+        "普通用户已登录"
+      ],
+      "test_data": [
+        {
+          "amount": 199.99
+        }
+      ],
+      "steps": [
+        "提交订单"
+      ],
+      "expected_results": [
+        "订单被拒绝并返回 ORDER_AMOUNT_TOO_LOW"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-1"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft"
+    },
+    {
+      "case_id": "TC-2",
+      "title": "普通用户 200 元成功",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "boundary",
+      "design_method": "boundary-value",
+      "preconditions": [
+        "普通用户已登录"
+      ],
+      "test_data": [
+        {
+          "amount": 200
+        }
+      ],
+      "steps": [
+        "提交订单"
+      ],
+      "expected_results": [
+        "订单创建成功"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-1"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft"
+    },
+    {
+      "case_id": "TC-3",
+      "title": "游客无创建权限",
+      "module": "order",
+      "priority": "P0",
+      "test_type": "permission",
+      "design_method": "equivalence-partitioning",
+      "preconditions": [
+        "游客未登录"
+      ],
+      "test_data": [
+        {
+          "role": "guest"
+        }
+      ],
+      "steps": [
+        "提交订单"
+      ],
+      "expected_results": [
+        "返回无权限错误"
+      ],
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "test_point_ids": [
+        "TP-2"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft"
+    },
+    {
+      "case_id": "TC-4",
+      "title": "VIP 99.99 元被拒绝",
+      "module": "order",
+      "priority": "P1",
+      "test_type": "boundary",
+      "design_method": "boundary-value",
+      "preconditions": [
+        "VIP 用户已登录"
+      ],
+      "test_data": [
+        {
+          "amount": 99.99
+        }
+      ],
+      "steps": [
+        "提交订单"
+      ],
+      "expected_results": [
+        "订单被拒绝并返回 ORDER_AMOUNT_TOO_LOW"
+      ],
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "test_point_ids": [
+        "TP-3"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft"
+    },
+    {
+      "case_id": "TC-5",
+      "title": "VIP 100 元成功",
+      "module": "order",
+      "priority": "P1",
+      "test_type": "boundary",
+      "design_method": "boundary-value",
+      "preconditions": [
+        "VIP 用户已登录"
+      ],
+      "test_data": [
+        {
+          "amount": 100
+        }
+      ],
+      "steps": [
+        "提交订单"
+      ],
+      "expected_results": [
+        "订单创建成功"
+      ],
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "test_point_ids": [
+        "TP-3"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft"
+    },
+    {
+      "case_id": "TC-6",
+      "title": "普通用户使用 VIP 阈值被拒绝",
+      "module": "order",
+      "priority": "P1",
+      "test_type": "permission",
+      "design_method": "equivalence-partitioning",
+      "preconditions": [
+        "普通用户已登录"
+      ],
+      "test_data": [
+        {
+          "role": "normal_user",
+          "amount": 150
+        }
+      ],
+      "steps": [
+        "提交订单"
+      ],
+      "expected_results": [
+        "订单被拒绝"
+      ],
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "test_point_ids": [
+        "TP-4"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft"
+    },
+    {
+      "case_id": "TC-7",
+      "title": "支付前取消订单",
+      "module": "order",
+      "priority": "P1",
+      "test_type": "state",
+      "design_method": "state-transition",
+      "preconditions": [
+        "存在 created 状态的订单"
+      ],
+      "test_data": [
+        {
+          "order_id": "O-1"
+        }
+      ],
+      "steps": [
+        "提交订单"
+      ],
+      "expected_results": [
+        "订单状态变为 cancelled"
+      ],
+      "requirement_ids": [
+        "REQ-3"
+      ],
+      "test_point_ids": [
+        "TP-5"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft"
+    }
+  ]
+}

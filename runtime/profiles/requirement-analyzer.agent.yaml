@@ -1,0 +1,30 @@
+agent:
+  id: requirement-analyzer
+  name: 需求分析器（Requirement Analyzer）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - requirement-analysis
+    optional: []
+  rules:
+    scopes:
+      - global
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - document_ir
+      - applicable_rules
+    exclude:
+      - full_conversation
+  output:
+    schema: requirement-ir.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 2

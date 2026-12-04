@@ -1,0 +1,44 @@
+{
+  "artifact_id": "RISK-IR-ORD-001",
+  "artifact_type": "risk_ir",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-001",
+  "source_refs": [
+    {
+      "document": "ORD-001@v1#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:1c93185463929aad383e6d942a42545e79b0faa68513456ac72b0afe48423aed",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "risks": [
+    {
+      "id": "RISK-1",
+      "description": "阈值边界 0.01 元误差导致误拒",
+      "category": "boundary",
+      "level": "HIGH",
+      "affected_requirements": [
+        "REQ-1",
+        "REQ-2"
+      ],
+      "mitigation": "覆盖阈值与阈值减 0.01 的用例"
+    },
+    {
+      "id": "RISK-2",
+      "description": "普通用户与 VIP 分层混淆",
+      "category": "permission",
+      "level": "MEDIUM",
+      "affected_requirements": [
+        "REQ-1",
+        "REQ-2"
+      ],
+      "mitigation": "按角色划分权限测试点"
+    }
+  ]
+}

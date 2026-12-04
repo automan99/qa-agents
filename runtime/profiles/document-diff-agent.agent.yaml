@@ -1,0 +1,33 @@
+agent:
+  id: document-diff-agent
+  name: 文档差异代理（Document Diff Agent）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - document-diff
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - old_document
+      - new_document
+      - applicable_rules
+    exclude:
+      - full_conversation
+      - generated_test_cases
+  output:
+    schema: document-diff-ir.schema.json
+    format: json
+  limits:
+    timeout_seconds: 300
+    retry: 2

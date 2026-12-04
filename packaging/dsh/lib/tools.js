@@ -1,0 +1,505 @@
+/**
+ * ATD 工具平面的工具规格。
+ *
+ * 这里只有纯数据和 argv 构建器，因此无需 DSH 运行时即可导入和测试。
+ * 插件入口会用 defineTool() 包装每个规格。
+ */
+
+function lines(value) {
+  return String(value || '')
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function commas(value) {
+  return String(value || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+function pushOptional(argv, flag, value) {
+  if (value !== undefined && value !== null && value !== '') argv.push(flag, String(value))
+}
+
+export const TOOL_SPECS = [
+  {
+    name: 'atd_init_run',
+    description:
+      '创建一个 ATD 运行目录。docs 是用换行分隔的绝对文档路径列表；dag 为 first-design 或 change。',
+    parameters: {
+      project: { type: 'string', required: true, description: '项目 ID（字母、数字、. _ -）' },
+      docs: { type: 'string', required: true, description: '换行分隔的绝对文档路径' },
+      run_id: { type: 'string', description: '可选的运行 ID' },
+      dag: { type: 'string', description: 'first-design（默认）或 change' },
+      root: { type: 'string', description: '运行根目录，默认 .atd' },
+    },
+    buildArgs(args) {
+      const argv = ['init-run', '--project', args.project]
+      for (const doc of lines(args.docs)) argv.push('--doc', doc)
+      pushOptional(argv, '--run-id', args.run_id)
+      pushOptional(argv, '--dag', args.dag)
+      pushOptional(argv, '--root', args.root)
+      return argv
+    },
+  },
+  {
+    name: 'atd_parse_docs',
+    description:
+      '在运行目录中把一份文档（Markdown/文本、OpenAPI、PDF、DOCX、XLSX）解析为 Document IR 或 Interface IR。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      doc: { type: 'string', required: true, description: '绝对文档路径' },
+      document_id: { type: 'string', required: true },
+      version: { type: 'string', required: true },
+      format: {
+        type: 'string',
+        description: 'auto、markdown、text、openapi、pdf、docx 或 xlsx',
+      },
+      redact: {
+        type: 'string',
+        description: 'auto、none、secrets、pii 或 all（auto = secrets）',
+      },
+      out: { type: 'string', description: '可选输出路径' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'parse-docs',
+        '--run-dir',
+        args.run_dir,
+        '--doc',
+        args.doc,
+        '--document-id',
+        args.document_id,
+        '--version',
+        args.version,
+      ]
+      pushOptional(argv, '--format', args.format)
+      pushOptional(argv, '--redact', args.redact)
+      pushOptional(argv, '--out', args.out)
+      return argv
+    },
+  },
+  {
+    name: 'atd_validate',
+    description: '按各自的 JSON Schema 校验运行中的所有产物。',
+    parameters: { run_dir: { type: 'string', required: true } },
+    buildArgs: (args) => ['validate', '--run-dir', args.run_dir],
+  },
+  {
+    name: 'atd_build_traceability',
+    description: '为运行构建可追溯性图和覆盖率。',
+    parameters: { run_dir: { type: 'string', required: true } },
+    buildArgs: (args) => ['build-traceability', '--run-dir', args.run_dir],
+  },
+  {
+    name: 'atd_check_gate',
+    description: '运行质量门禁：G1–G5、C-G1 或 C-G4。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      gate: { type: 'string', required: true, description: 'G1、G2、G3、G4、G5、C-G1 或 C-G4' },
+    },
+    buildArgs: (args) => ['check-gate', '--gate', args.gate, '--run-dir', args.run_dir],
+  },
+  {
+    name: 'atd_check_rules',
+    description: '对运行执行可机器检查的规则校验。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      rules_root: { type: 'string', description: '规则根目录，默认 rules' },
+      scopes: { type: 'string', description: '逗号分隔的作用域，默认全部' },
+      facts: { type: 'string', description: '逗号分隔的条件事实' },
+    },
+    buildArgs(args) {
+      const argv = ['check-rules', '--run-dir', args.run_dir]
+      pushOptional(argv, '--rules-root', args.rules_root)
+      for (const scope of commas(args.scopes)) argv.push('--scope', scope)
+      for (const fact of commas(args.facts)) argv.push('--facts', fact)
+      return argv
+    },
+  },
+  {
+    name: 'atd_select_methods',
+    description:
+      '根据需求信号选择测试设计方法，并写出 method-selection.json。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      catalog: { type: 'string', description: '可选的方法目录路径' },
+      out: { type: 'string', description: '可选输出路径' },
+    },
+    buildArgs(args) {
+      const argv = ['select-methods', '--run-dir', args.run_dir]
+      pushOptional(argv, '--catalog', args.catalog)
+      pushOptional(argv, '--out', args.out)
+      return argv
+    },
+  },
+  {
+    name: 'atd_select_rules',
+    description: '按作用域和可选条件事实选择适用规则。',
+    parameters: {
+      rules_root: { type: 'string', description: '规则根目录，默认 rules' },
+      scopes: { type: 'string', description: '逗号分隔的作用域，默认全部' },
+      facts: { type: 'string', description: '逗号分隔的条件事实' },
+      out: { type: 'string' },
+    },
+    buildArgs(args) {
+      const argv = ['select-rules']
+      pushOptional(argv, '--rules-root', args.rules_root)
+      for (const scope of commas(args.scopes)) argv.push('--scope', scope)
+      for (const fact of commas(args.facts)) argv.push('--facts', fact)
+      pushOptional(argv, '--out', args.out)
+      return argv
+    },
+  },
+  {
+    name: 'atd_plan',
+    description: '在模块并行度受限的前提下计算下一批 DAG 任务。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      max_parallel: { type: 'number', description: '最大并行代理数，默认 4' },
+    },
+    buildArgs(args) {
+      const argv = ['plan', '--run-dir', args.run_dir]
+      if (typeof args.max_parallel === 'number') {
+        argv.push('--max-parallel', String(args.max_parallel))
+      }
+      return argv
+    },
+  },
+  {
+    name: 'atd_group_modules',
+    description: '按模块对测试点分组，并写出 module-groups.json 和 module-plan.json。',
+    parameters: { run_dir: { type: 'string', required: true } },
+    buildArgs: (args) => ['group-modules', '--run-dir', args.run_dir],
+  },
+  {
+    name: 'atd_merge_cases',
+    description: '合并各模块的用例产物，先逐个校验产物。',
+    parameters: { run_dir: { type: 'string', required: true } },
+    buildArgs: (args) => ['merge-cases', '--run-dir', args.run_dir],
+  },
+  {
+    name: 'atd_render_doc',
+    description: '为运行渲染验收测试设计文档。',
+    parameters: { run_dir: { type: 'string', required: true } },
+    buildArgs: (args) => ['render-doc', '--run-dir', args.run_dir],
+  },
+  {
+    name: 'atd_update_phase',
+    description: '把阶段状态迁移记录到 run.json。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      phase: { type: 'string', required: true },
+      status: { type: 'string', required: true },
+    },
+    buildArgs: (args) => [
+      'update-phase',
+      '--run-dir',
+      args.run_dir,
+      '--phase',
+      args.phase,
+      '--status',
+      args.status,
+    ],
+  },
+  {
+    name: 'atd_doc_diff',
+    description: '根据两份文档构建确定性 Document Diff IR。',
+    parameters: {
+      old: { type: 'string', required: true },
+      new: { type: 'string', required: true },
+      out: { type: 'string', required: true },
+      document_id: { type: 'string', required: true },
+      old_version: { type: 'string', required: true },
+      new_version: { type: 'string', required: true },
+      run_dir: { type: 'string' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'doc-diff',
+        '--old',
+        args.old,
+        '--new',
+        args.new,
+        '--out',
+        args.out,
+        '--document-id',
+        args.document_id,
+        '--old-version',
+        args.old_version,
+        '--new-version',
+        args.new_version,
+      ]
+      pushOptional(argv, '--run-dir', args.run_dir)
+      return argv
+    },
+  },
+  {
+    name: 'atd_impact',
+    description: '根据 Change IR 和可追溯性图构建确定性 Impact IR。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      change: { type: 'string', required: true },
+      out: { type: 'string', required: true },
+    },
+    buildArgs: (args) => [
+      'impact',
+      '--run-dir',
+      args.run_dir,
+      '--change',
+      args.change,
+      '--out',
+      args.out,
+    ],
+  },
+  {
+    name: 'atd_change_plan',
+    description: '把受影响资产和用例按模块组织成变更工作项。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      impact: { type: 'string', required: true },
+      out: { type: 'string', required: true },
+    },
+    buildArgs: (args) => [
+      'change-plan',
+      '--run-dir',
+      args.run_dir,
+      '--impact',
+      args.impact,
+      '--out',
+      args.out,
+    ],
+  },
+  {
+    name: 'atd_change_set_from_run',
+    description: '根据基线用例和合并后的用例 IR 构建变更集（需先执行 merge-incremental）。',
+    parameters: {
+      baseline_dir: { type: 'string', required: true },
+      run_dir: { type: 'string', required: true },
+      impact: { type: 'string', required: true },
+      out: { type: 'string', required: true },
+      base_version: { type: 'string' },
+      target_version: { type: 'string' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'change-set-from-run',
+        '--baseline-dir',
+        args.baseline_dir,
+        '--run-dir',
+        args.run_dir,
+        '--impact',
+        args.impact,
+        '--out',
+        args.out,
+      ]
+      pushOptional(argv, '--base-version', args.base_version)
+      pushOptional(argv, '--target-version', args.target_version)
+      return argv
+    },
+  },
+  {
+    name: 'atd_merge_incremental',
+    description: '把基线用例与按模块的增量变更合并，保持未受影响的用例不变。',
+    parameters: {
+      baseline_dir: { type: 'string', required: true },
+      run_dir: { type: 'string', required: true },
+    },
+    buildArgs: (args) => [
+      'merge-incremental',
+      '--baseline-dir',
+      args.baseline_dir,
+      '--run-dir',
+      args.run_dir,
+    ],
+  },
+  {
+    name: 'atd_verify_regression',
+    description: '确定性地验证未受影响的用例保持逐字节一致。',
+    parameters: {
+      baseline_dir: { type: 'string', required: true },
+      run_dir: { type: 'string', required: true },
+      change_set: { type: 'string', required: true },
+      out: { type: 'string', required: true },
+    },
+    buildArgs: (args) => [
+      'verify-regression',
+      '--baseline-dir',
+      args.baseline_dir,
+      '--run-dir',
+      args.run_dir,
+      '--change-set',
+      args.change_set,
+      '--out',
+      args.out,
+    ],
+  },
+  {
+    name: 'atd_publish_baseline',
+    description: '在必需门禁通过后发布不可变基线。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      baseline_dir: { type: 'string', required: true },
+    },
+    buildArgs: (args) => [
+      'publish-baseline',
+      '--run-dir',
+      args.run_dir,
+      '--baseline-dir',
+      args.baseline_dir,
+    ],
+  },
+  {
+    name: 'atd_compare_baseline',
+    description: '按文件和用例 ID 比较两个基线。',
+    parameters: {
+      old: { type: 'string', required: true },
+      new: { type: 'string', required: true },
+    },
+    buildArgs: (args) => ['compare-baseline', '--old', args.old, '--new', args.new],
+  },
+  {
+    name: 'atd_eval',
+    description: '按黄金数据集阈值评估运行结果。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      thresholds: { type: 'string', required: true },
+    },
+    buildArgs: (args) => [
+      'eval',
+      '--run-dir',
+      args.run_dir,
+      '--thresholds',
+      args.thresholds,
+    ],
+  },
+  {
+    name: 'atd_change_set',
+    description: '根据基线/候选资产映射和 Impact IR 构建变更集。',
+    parameters: {
+      base: { type: 'string', required: true },
+      candidate: { type: 'string', required: true },
+      impact: { type: 'string', required: true },
+      out: { type: 'string', required: true },
+      run_dir: { type: 'string' },
+      base_version: { type: 'string' },
+      target_version: { type: 'string' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'change-set',
+        '--base',
+        args.base,
+        '--candidate',
+        args.candidate,
+        '--impact',
+        args.impact,
+        '--out',
+        args.out,
+      ]
+      pushOptional(argv, '--run-dir', args.run_dir)
+      pushOptional(argv, '--base-version', args.base_version)
+      pushOptional(argv, '--target-version', args.target_version)
+      return argv
+    },
+  },
+  {
+    name: 'atd_validate_model_output',
+    description:
+      '在工具平面接收之前，把一份模型/代理 JSON 响应校验为草稿产物。',
+    parameters: {
+      file: { type: 'string', required: true },
+      artifact_type: { type: 'string' },
+    },
+    buildArgs(args) {
+      const argv = ['validate-model-output', '--file', args.file]
+      pushOptional(argv, '--artifact-type', args.artifact_type)
+      return argv
+    },
+  },
+  {
+    name: 'atd_transition_artifact',
+    description:
+      '执行一次合法的产物生命周期迁移（draft 到 published），并记录到 run.json。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      artifact: { type: 'string', required: true },
+      to: { type: 'string', required: true },
+      quality_status: { type: 'string' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'transition-artifact',
+        '--run-dir',
+        args.run_dir,
+        '--artifact',
+        args.artifact,
+        '--to',
+        args.to,
+      ]
+      pushOptional(argv, '--quality-status', args.quality_status)
+      return argv
+    },
+  },
+  {
+    name: 'atd_verify_lifecycle',
+    description:
+      '校验内容哈希、生命周期状态、运行台账和不可变基线。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      baseline_dir: { type: 'string' },
+      strict: { type: 'boolean' },
+    },
+    buildArgs(args) {
+      const argv = ['verify-lifecycle', '--run-dir', args.run_dir]
+      pushOptional(argv, '--baseline-dir', args.baseline_dir)
+      if (args.strict === true) argv.push('--strict')
+      return argv
+    },
+  },
+  {
+    name: 'atd_redact',
+    description:
+      '对文本中的 secrets 或 PII 脱敏，并报告确定性发现。',
+    parameters: {
+      doc: { type: 'string', required: true },
+      out: { type: 'string' },
+      mode: { type: 'string', description: 'none、secrets、pii 或 all' },
+    },
+    buildArgs(args) {
+      const argv = ['redact', '--doc', args.doc]
+      pushOptional(argv, '--out', args.out)
+      pushOptional(argv, '--mode', args.mode)
+      return argv
+    },
+  },
+  {
+    name: 'atd_security_check',
+    description: '检查路径是否在 ATD_ALLOWED_ROOTS 内。',
+    parameters: { path: { type: 'string', required: true } },
+    buildArgs: (args) => ['security-check', '--path', args.path],
+  },
+  {
+    name: 'atd_recover_lifecycle',
+    description:
+      '在迁移中断后，于运行锁下完成未决的生命周期事务。',
+    parameters: { run_dir: { type: 'string', required: true } },
+    buildArgs: (args) => ['recover-lifecycle', '--run-dir', args.run_dir],
+  },
+  {
+    name: 'atd_migrate_run',
+    description:
+      '对旧式运行执行 dry-run 或实际应用标准哈希封存与生命周期台账迁移。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      apply: { type: 'boolean', description: '实际应用变更；默认仅 dry-run' },
+    },
+    buildArgs(args) {
+      const argv = ['migrate-run', '--run-dir', args.run_dir]
+      if (args.apply === true) argv.push('--apply')
+      return argv
+    },
+  },
+]

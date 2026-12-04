@@ -1,0 +1,77 @@
+{
+  "artifact_id": "STR-IR-ORD-001",
+  "artifact_type": "strategy_ir",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-001",
+  "source_refs": [
+    {
+      "document": "ORD-001@v1#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:7705739361eede675d2e86ade3dc71692a5dc095ad81c711973bb60ffa79299a",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "strategy_id": "STR-ORD-001",
+  "scope": {
+    "in_scope": [
+      "order amount",
+      "user tier",
+      "cancel before payment"
+    ],
+    "out_of_scope": [
+      "payment gateway internals"
+    ]
+  },
+  "objectives": [
+    "验证金额阈值与用户层级",
+    "验证支付前取消"
+  ],
+  "risk_level": "HIGH",
+  "test_dimensions": [
+    "functional",
+    "boundary",
+    "permission",
+    "state"
+  ],
+  "methods": [
+    {
+      "name": "boundary-value",
+      "rationale": "200/100 元是明确数值边界",
+      "risks_covered": [
+        "REQ-1",
+        "REQ-2"
+      ]
+    },
+    {
+      "name": "equivalence-partitioning",
+      "rationale": "区分普通用户与 VIP",
+      "risks_covered": [
+        "REQ-1",
+        "REQ-2"
+      ]
+    },
+    {
+      "name": "state-transition",
+      "rationale": "取消改变订单状态",
+      "risks_covered": [
+        "REQ-3"
+      ]
+    }
+  ],
+  "coverage_targets": {
+    "requirements": "100%"
+  },
+  "key_scenarios": [
+    "199.99/200 元",
+    "99.99/100 元",
+    "支付前取消"
+  ],
+  "inapplicable_methods": [],
+  "pending_items": []
+}

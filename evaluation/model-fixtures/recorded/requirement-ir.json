@@ -1,0 +1,78 @@
+{
+  "artifact_id": "REQ-IR-MODEL",
+  "artifact_type": "requirement_ir",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "RUN-MODEL",
+  "source_refs": [
+    {
+      "document": "ORD-001@v1#规则"
+    }
+  ],
+  "created_by": "requirement-analyzer",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "title": "普通用户最低订单金额",
+      "description": "普通用户单笔订单金额不得低于 200 元。",
+      "type": "functional",
+      "priority": "P0",
+      "acceptance_criteria": [
+        "普通用户提交 199.99 元订单被拒绝并返回 ORDER_AMOUNT_TOO_LOW",
+        "普通用户提交 200 元订单成功"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "trust_level": "explicit_requirement",
+      "confidence": 1.0,
+      "status": "active",
+      "roles": [
+        "normal_user"
+      ],
+      "boundaries": [
+        {
+          "field": "amount",
+          "min": 200
+        }
+      ]
+    },
+    {
+      "id": "REQ-2",
+      "title": "VIP 最低订单金额",
+      "description": "VIP 用户单笔订单金额不得低于 100 元。",
+      "type": "functional",
+      "priority": "P1",
+      "acceptance_criteria": [
+        "VIP 用户提交 99.99 元订单被拒绝",
+        "VIP 用户提交 100 元订单成功"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "trust_level": "explicit_requirement",
+      "confidence": 1.0,
+      "status": "active",
+      "roles": [
+        "vip_user"
+      ],
+      "boundaries": [
+        {
+          "field": "amount",
+          "min": 100
+        }
+      ]
+    }
+  ]
+}

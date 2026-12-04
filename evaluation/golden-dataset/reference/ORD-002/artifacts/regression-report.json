@@ -1,0 +1,28 @@
+{
+  "artifact_id": "RR-ORD-002",
+  "artifact_type": "regression_report",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-002",
+  "source_refs": [
+    {
+      "document": "ORD-002@v2#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 2,
+  "content_hash": "sha256:859f2ad5341ed46a131bb5dcff60256888a8effff1f7daf69b5c44e901bb2c9a",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [
+    "TC-IR-ORD-001"
+  ],
+  "supersedes": "TC-IR-ORD-001",
+  "report_id": "RR-ORD-002",
+  "change_set_id": "CS-ORD-002",
+  "unaffected_assets_verified": true,
+  "regressions": [],
+  "verdict": "pass",
+  "review_status": "COMPLETE"
+}

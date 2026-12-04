@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "change-set.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": [
+        "change_set_id",
+        "base_version",
+        "target_version",
+        "changes",
+        "review_status"
+      ],
+      "properties": {
+        "artifact_type": { "const": "change_set" },
+        "change_set_id": { "type": "string", "minLength": 1 },
+        "base_version": { "type": "string", "minLength": 1 },
+        "target_version": { "type": "string", "minLength": 1 },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["asset_id", "action"],
+            "properties": {
+              "asset_id": { "type": "string", "minLength": 1 },
+              "action": {
+                "enum": [
+                  "UNCHANGED",
+                  "MODIFIED",
+                  "ADDED",
+                  "OBSOLETE",
+                  "REVIEW_REQUIRED",
+                  "CONFLICTED"
+                ]
+              },
+              "reason": { "type": "string" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "review_status": { "enum": ["PENDING", "PASSED", "FAILED"] }
+      }
+    }
+  ]
+}

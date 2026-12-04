@@ -1,0 +1,17 @@
+{
+  "fixture_id": "FX-001",
+  "required_artifacts": [
+    "requirement_ir",
+    "business_rule_ir",
+    "requirement_quality_report",
+    "conflict_ir"
+  ],
+  "expected_gate_g1": "fail",
+  "expected_blockers": [
+    "VIP 用户的金额限制：待确认"
+  ],
+  "traceability": {
+    "require_no_orphan_cases": true
+  },
+  "notes": "The VIP restriction is ambiguous and must be surfaced as pending confirmation, never invented."
+}

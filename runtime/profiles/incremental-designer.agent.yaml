@@ -1,0 +1,51 @@
+agent:
+  id: incremental-designer
+  name: 增量设计器（Incremental Designer）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - incremental-generation
+      - test-case-standard
+    optional:
+      - coverage-analysis
+  methods:
+    required:
+      - boundary-value
+      - equivalence-partitioning
+      - decision-table
+      - state-transition
+      - scenario
+      - exception
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - change_ir
+      - impact_ir
+      - affected_asset_slice
+      - requirement_ir
+      - strategy_ir
+      - test_model_ir
+      - test_point_ir
+      - experience_context
+      - applicable_rules
+    exclude:
+      - full_conversation
+      - unaffected_cases
+      - other_modules_cases
+  output:
+    schema: test-case-ir.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 2

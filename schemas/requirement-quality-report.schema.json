@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "requirement-quality-report.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": [
+        "report_id",
+        "requirement_artifact",
+        "completeness",
+        "ambiguities",
+        "conflicts",
+        "blocking_items"
+      ],
+      "properties": {
+        "artifact_type": { "const": "requirement_quality_report" },
+        "report_id": { "type": "string", "minLength": 1 },
+        "requirement_artifact": { "type": "string", "minLength": 1 },
+        "completeness": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "ambiguities": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "conflicts": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "blocking_items": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+version: "1.0"
+provenance: synthetic-recorded
+live_model_verified: false
+agent: requirement-analyzer
+model: unverified-recording
+description: Recorded hand-off shapes used to test the prompt/JSON contract without a live model.
+responses:
+  - file: requirement-ir.json
+    artifact_type: requirement_ir
+  - file: business-rule-ir.json
+    artifact_type: business_rule_ir
+  - file: requirement-quality-report.json
+    artifact_type: requirement_quality_report
+  - file: conflict-ir.json
+    artifact_type: conflict_ir

@@ -1,0 +1,44 @@
+{
+  "artifact_id": "TM-IR-ORD-001",
+  "artifact_type": "test_model_ir",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-001",
+  "source_refs": [
+    {
+      "document": "ORD-001@v1#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:d9b07ec9f1ca129d6046b41bea5c5eff6611b177a487043dd4025320becc4aab",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "models": [
+    {
+      "id": "TM-ORDER-001",
+      "type": "state_transition",
+      "description": "订单创建与取消状态",
+      "states": [
+        "created",
+        "paid",
+        "cancelled"
+      ],
+      "transitions": [
+        {
+          "from": "created",
+          "to": "cancelled",
+          "event": "cancel_before_payment"
+        },
+        {
+          "from": "created",
+          "to": "paid",
+          "event": "pay"
+        }
+      ]
+    }
+  ]
+}

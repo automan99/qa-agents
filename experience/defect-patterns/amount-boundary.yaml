@@ -1,0 +1,13 @@
+id: EXP-AMOUNT-001
+type: defect_pattern
+content: 金额限制的边界变更往往会遗留过时的最小值和最大值用例；每当限制变化时，都要重新检查紧邻边界内侧和外侧的值。
+applicability:
+  - amount
+  - minimum
+  - maximum
+  - boundary
+  - order
+source: defect-history
+confidence: 0.8
+reuse_policy: pattern_only
+status: active

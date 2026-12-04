@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "requirement-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["requirements"],
+      "properties": {
+        "artifact_type": { "const": "requirement_ir" },
+        "requirements": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "description",
+              "type",
+              "priority",
+              "acceptance_criteria",
+              "source_refs",
+              "trust_level",
+              "confidence",
+              "status"
+            ],
+            "properties": {
+              "id": { "type": "string", "pattern": "^REQ-[A-Z0-9-]+$" },
+              "title": { "type": "string", "minLength": 1 },
+              "description": { "type": "string", "minLength": 1 },
+              "type": { "enum": ["functional", "nonfunctional", "constraint"] },
+              "priority": { "enum": ["P0", "P1", "P2", "P3"] },
+              "acceptance_criteria": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "source_refs": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "object" }
+              },
+              "trust_level": {
+                "enum": [
+                  "explicit_requirement",
+                  "design_fact",
+                  "user_confirmed",
+                  "historical_experience",
+                  "ai_inference",
+                  "pending_assumption"
+                ]
+              },
+              "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+              "status": {
+                "enum": ["active", "deprecated", "pending_confirmation"]
+              },
+              "roles": { "type": "array", "items": { "type": "string" } },
+              "inputs": { "type": "array", "items": { "type": "string" } },
+              "outputs": { "type": "array", "items": { "type": "string" } },
+              "states": { "type": "array", "items": { "type": "string" } },
+              "boundaries": {
+                "type": "array",
+                "items": { "type": "object" }
+              },
+              "exceptions": { "type": "array", "items": { "type": "string" } },
+              "ambiguities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "description", "severity", "status"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "description": { "type": "string" },
+                    "severity": { "enum": ["low", "medium", "high"] },
+                    "status": { "enum": ["open", "resolved"] }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "requirement_ids": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+# Optional document-depth engines. The base install uses the standard library.
+# - pypdf: preferred PDF text extraction, including empty-password decryption
+# - xlrd: legacy .xls (BIFF) reading; convert to .xlsx to avoid this dependency
+pypdf>=5
+xlrd>=2
+
+# External binaries (not installed by pip):
+# - pdftotext (poppler-utils): PDF fallback when pypdf is absent
+# - antiword: legacy .doc text extraction
+# - tesseract + pytesseract: OCR for image-only PDFs (not implemented here)

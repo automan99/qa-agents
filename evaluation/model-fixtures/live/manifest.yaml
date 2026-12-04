@@ -1,0 +1,12 @@
+version: "1.0"
+provenance: live-claude-cli
+live_model_verified: true
+captured_at: "2026-12-04"
+model: deepseek-flash[1M]
+cli: claude-code 2.1.263
+agent: requirement-analyzer
+responses_dir: .
+description: One real non-interactive Claude CLI JSON response, schema-validated as a draft conflict_ir. Scope is the JSON hand-off shape only; DSH and full workflow prompts remain unverified.
+responses:
+  - file: conflict-ir.json
+    artifact_type: conflict_ir

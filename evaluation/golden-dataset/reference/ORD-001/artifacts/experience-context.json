@@ -1,0 +1,30 @@
+{
+  "artifact_id": "EXP-CTX-ORD-001",
+  "artifact_type": "experience_context",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-001",
+  "source_refs": [
+    {
+      "document": "ORD-001@v1#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:27601d1ef81096c5dab363e85ccb7e51660521f1e14bba5f98c32b3e0c687b56",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "experiences": [
+    {
+      "id": "EXP-BOUNDARY-001",
+      "content": "金额边界历史缺陷集中在阈值本身与阈值减 0.01。",
+      "source": "defect-history",
+      "applicability": "amount boundaries",
+      "confidence": 0.8,
+      "reuse_policy": "pattern_only"
+    }
+  ]
+}

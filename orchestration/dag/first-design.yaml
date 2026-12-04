@@ -1,0 +1,97 @@
+id: first-design
+version: 1.0.0
+description: 首次验收测试设计 DAG。
+nodes:
+  - id: A1
+    name: requirement-analysis
+    agent: requirement-analyzer
+    depends_on: []
+    outputs:
+      - requirement-ir.json
+      - business-rule-ir.json
+      - requirement-quality-report.json
+      - conflict-ir.json
+    gate_after: G1
+  - id: A2
+    name: experience-retrieval
+    agent: experience-retriever
+    depends_on:
+      - A1
+    outputs:
+      - experience-context.json
+  - id: A3
+    name: test-strategy
+    agent: test-strategist
+    depends_on:
+      - A1
+      - A2
+    outputs:
+      - strategy-ir.json
+    gate_after: G2
+  - id: A4
+    name: test-modeling
+    agent: test-modeler
+    depends_on:
+      - A3
+    outputs:
+      - test-model-ir.json
+  - id: A5
+    name: test-point-design
+    agent: test-point-designer
+    depends_on:
+      - A4
+      - A2
+    outputs:
+      - test-point-ir.json
+    gate_after: G3
+  - id: A6
+    name: module-case-design
+    agent: module-case-designer
+    depends_on:
+      - A5
+    parallel_group: modules
+    fan_out: by_module
+    outputs:
+      - test-case-ir.json
+  - id: A7
+    name: risk-exploration
+    agent: risk-explorer
+    depends_on:
+      - A5
+    parallel_group: modules
+    outputs:
+      - risk-ir.json
+  - id: A8
+    name: independent-review
+    agent: independent-reviewer
+    depends_on:
+      - A6
+      - A7
+    outputs:
+      - review-report.json
+    gate_after: G4
+  - id: A9
+    name: document-assembly
+    agent: document-assembler
+    depends_on:
+      - A8
+    outputs:
+      - acceptance-test-design.md
+    gate_after: G5
+gates:
+  - id: G1
+    after: A1
+  - id: G2
+    after: A3
+  - id: G3
+    after: A5
+  - id: G4
+    after: A8
+  - id: G5
+    after: A9
+repair_loop:
+  after: A8
+  max_rounds: 2
+  targets:
+    - A6
+  gate: G4

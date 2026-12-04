@@ -1,0 +1,81 @@
+id: change
+version: 1.0.0
+description: 增量变更与回归工作流。
+nodes:
+  - id: C1
+    name: document-diff
+    agent: tool-plane
+    depends_on: []
+    outputs:
+      - document-diff-ir.json
+  - id: C2
+    name: semantic-change-analysis
+    agent: change-analyzer
+    depends_on:
+      - C1
+    outputs:
+      - change-ir.json
+    gate_after: C-G1
+  - id: C3
+    name: impact-analysis
+    agent: tool-plane
+    depends_on:
+      - C2
+    outputs:
+      - impact-ir.json
+  - id: C4
+    name: affected-asset-planning
+    agent: tool-plane
+    depends_on:
+      - C3
+    outputs:
+      - module-plan.json
+  - id: C5
+    name: incremental-design
+    agent: incremental-designer
+    depends_on:
+      - C4
+    parallel_group: affected_modules
+    fan_out: by_module
+    outputs:
+      - test-case-ir.json
+  - id: C5B
+    name: change-set-build
+    agent: tool-plane
+    depends_on:
+      - C5
+    outputs:
+      - change-set.json
+  - id: C6
+    name: regression-review
+    agent: regression-reviewer
+    depends_on:
+      - C5B
+    outputs:
+      - regression-report.json
+    gate_after: C-G4
+  - id: C6B
+    name: document-render
+    agent: tool-plane
+    depends_on:
+      - C6
+    outputs:
+      - acceptance-test-design.md
+  - id: C7
+    name: baseline-publish
+    agent: tool-plane
+    depends_on:
+      - C6B
+    outputs:
+      - baseline
+gates:
+  - id: C-G1
+    after: C2
+  - id: C-G4
+    after: C6
+repair_loop:
+  after: C6
+  max_rounds: 2
+  targets:
+    - C5
+  gate: C-G4

@@ -1,0 +1,35 @@
+agent:
+  id: experience-miner
+  name: 经验挖掘器（Experience Miner）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - experience-mining
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - requirement_ir
+      - review_report
+      - change_set
+      - regression_report
+      - applicable_rules
+    exclude:
+      - full_conversation
+      - unpublished_experience
+  output:
+    schema: experience-context.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 2

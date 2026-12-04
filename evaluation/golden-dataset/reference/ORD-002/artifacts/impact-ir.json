@@ -1,0 +1,62 @@
+{
+  "artifact_id": "IMP-IR-ORD-002",
+  "artifact_type": "impact_ir",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-002",
+  "source_refs": [
+    {
+      "document": "ORD-002@v2#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 2,
+  "content_hash": "sha256:054feeda090d5313b441f3bbd9d427735f6aceae8be05ab6637d28bf1038446e",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [
+    "TC-IR-ORD-001"
+  ],
+  "supersedes": "TC-IR-ORD-001",
+  "impact_id": "IMP-CHG-ORD-002-1",
+  "change_id": "CHG-ORD-002-1",
+  "affected_assets": [
+    {
+      "asset_id": "TC-1",
+      "impact_type": "MODIFY",
+      "impact_level": "HIGH",
+      "reason": "阈值 200 改为 300"
+    },
+    {
+      "asset_id": "TC-2",
+      "impact_type": "MODIFY",
+      "impact_level": "HIGH",
+      "reason": "阈值 200 改为 300"
+    },
+    {
+      "asset_id": "TC-4",
+      "impact_type": "MODIFY",
+      "impact_level": "HIGH",
+      "reason": "VIP 阈值 100 改为 150"
+    },
+    {
+      "asset_id": "TC-5",
+      "impact_type": "MODIFY",
+      "impact_level": "HIGH",
+      "reason": "VIP 阈值 100 改为 150"
+    },
+    {
+      "asset_id": "TP-1",
+      "impact_type": "REVIEW_REQUIRED",
+      "impact_level": "MEDIUM",
+      "reason": "边界点需更新"
+    },
+    {
+      "asset_id": "TC-9",
+      "impact_type": "ADD_REQUIRED",
+      "impact_level": "HIGH",
+      "reason": "新增企业用户阈值"
+    }
+  ]
+}

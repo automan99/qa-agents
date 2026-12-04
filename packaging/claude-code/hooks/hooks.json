@@ -1,0 +1,16 @@
+{
+  "description": "ATD 路径防护：把 .atd 运行和基线路径限制在 ATD_ALLOWED_ROOTS 内",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit|Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PLUGIN_ROOT/tools/atd/hook_guard.py\" --host claude-code"
+          }
+        ]
+      }
+    ]
+  }
+}

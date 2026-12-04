@@ -1,0 +1,155 @@
+# ATD 双宿主插件（M6）
+
+这是一个跑在 **Claude Code** 和 **DeepSeek Harness (DSH)** 上的 AI 原生测试设计与变更保障插件。
+
+它负责产出验收测试设计文档、结构化 IR、可追溯性、质量门禁证据和增量变更集；也能把文档解析成 Document/Interface IR、选择并检查规则、计算设计与变更指标、按黄金阈值评估运行结果，以及检索或挖掘经验。它只做设计与保障，不生成、也不执行测试代码。
+
+## 状态
+
+里程碑与当前状态：
+
+- M1 首次设计流水线：九个代理、九个技能、六种方法、G1–G5。
+- M2 变更流水线：文档差异、语义变更分析、有界影响传播、增量用例合并、变更集、回归门禁 C-G4、不可变基线。
+- M3 评估：设计与变更指标、黄金数据集清单（manifest）、阈值评估、统一格式的 JSONL 审计日志、经验加载与选择，以及只产出候选的经验挖掘器。
+- M4：支持 Markdown 与 OpenAPI 的 Document IR / Interface IR 解析；A1 读取结构化 IR；规则引擎负责加载/校验/作用域选择/机器检查；完整方法目录（功能、组合、数据、异常、DFX、探索性）以及为 A3 提供输入的确定性方法选择器。
+- M5：分层 Domain/Project/User 规则加载，带作用域目录校验和结构化的强制冲突报告；用标准库解析 PDF/DOCX/XLSX 并生成 Document IR；`ATD_ALLOWED_ROOTS` 路径允许列表、解析阶段对 secrets/PII 脱敏，以及 Claude Code/DSH 的 pre-tool-use 防护；强制产物按 `draft → validating → review_pending → approved → published` 流转，包含哈希封存和已发布产物不可变；28 篇文档的黄金语料及 CLI 端到端测试；以及录制的模型 prompt/JSON 契约测试。
+- M6：深度 OpenAPI Interface IR（components、本地 `$ref`、循环、请求体、响应 schema、operation 元数据）；黄金语料期望，外加 ORD-001 参考运行和 `run_golden_eval.py`；带文件锁、日志恢复和 `migrate-run` 的生命周期事务；对评审/回归报告做批准证据检查；自定义脱敏模式与 `--block-on-redactions`；显式拒绝旧式 `.doc/.xls`；DSH 能力检查则采用默认拒绝（fail closed）策略。
+- Claude Code 同时打包 `/atd-test-design:design` 和 `/atd-test-design:change`。
+- DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
+  `dsh-tools 0.0.1-rc.1` 验证（30 个工具、59 个技能、2 个 hook、2 个工作流工具）；由模型驱动的 DSH 工作流运行和 pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
+
+## 目录布局
+
+```
+docs/superpowers/specs/   设计文档
+docs/superpowers/plans/   M0–M6 实施计划
+runtime/                  契约、profile、能力、适配器
+orchestration/dag/        业务 DAG 定义（first-design、change）
+tools/atd/                确定性工具平面及测试
+schemas/                  JSON Schema
+skills/                   过程性技能及注册表
+rules/                    global/domain/project/user 规则
+methods/                  方法知识资产
+experience/               经验资产
+packaging/                宿主打包模板
+conformance/              夹具与不变量
+evaluation/               黄金数据集、阈值、评估框架
+build.py                  生成 dist/claude-code 和 dist/dsh
+```
+
+## 环境要求
+
+- Python 3.11+
+- `jsonschema>=4.19`
+- `PyYAML>=6.0`
+
+## 文档支持
+
+- Markdown/文本 → 基于章节的 Document IR。
+- OpenAPI YAML/JSON → Interface IR，包含 operation 元数据、参数、请求体、响应详情/schema、`components.schemas`、本地 `$ref` 解析、循环标记和未解析的外部引用。
+- PDF → 文本：优先使用可选的 `pypdf`，其次 `pdftotext`，最后使用内置的字面量/十六进制 + FlateDecode 提取器。使用可选引擎处理加密 PDF 时，设置 `ATD_PDF_PASSWORD`；纯图片 PDF 会报告 `parse_warnings`（未实现 OCR）。
+- DOCX → 标题、段落、表格、页眉/页脚、脚注和尾注；XLSX → 工作表、共享字符串、单元格值、日期格式和公式索引（仅缓存值）。
+- `.xls` 使用可选的 `xlrd`；`.doc` 使用可选的 `antiword` 二进制。缺少它们时，CLI 会提示转换为 `.xlsx`/`.docx`。
+- 二进制文档同样支持 `doc-diff`。
+- 可选引擎列在 `requirements-optional.txt` 中。
+
+## 构建
+
+```bash
+python3 build.py --target all --out dist
+```
+
+## 测试
+
+```bash
+python3 -m unittest discover -s tools/atd/tests -t . -v
+```
+
+## Claude Code（M2）
+
+先构建，再用宿主的插件命令把 `dist/claude-code/` 安装为本地插件。插件提供以下命令：
+
+```
+/atd-test-design:design <doc1.md> [doc2.md ...] [--project NAME]
+/atd-test-design:change <new-doc1.md> [new-doc2.md ...] --project NAME --baseline PATH
+```
+
+`design` 跑完 A1–A9 和 G1–G5，最多修复两轮。`change` 跑 C1–C7：文档差异 → 语义变更 → 影响分析 → 变更集 → 增量设计 → 回归评审（C-G4）→ 新基线。
+
+## DSH（Cordis 插件包：Web + Desktop）
+
+`dist/dsh/` 是可安装的插件包，面向最新发布的 DSH `0.2.2-rc.5` 系列。Web 和 Desktop 使用不同的 profile。
+
+```bash
+# Web
+dsh plugin --profile web add ./dist/dsh
+dsh --profile web --dump-config
+
+# Desktop：先完整启动一次，然后在 设置 -> 插件 -> 安装本地 dist/dsh
+# （或者，如果你的 CLI 支持 desktop profile）
+dsh plugin --profile desktop add ./dist/dsh
+```
+
+它声明 `dsh.bundle.patch`，通过 Cordis 注册 `atd_*` 工具和技能，并在宿主存在工作流引擎时暴露 `atd_run_design_workflow` / `atd_run_change_workflow`。宿主的 subagent/workflow 工具驱动角色执行；否则 `atd-pipeline` 技能回退为顺序执行各阶段。
+
+参见 `packaging/dsh/README.md` 和 `packaging/dsh/OPEN-QUESTIONS.md`。
+
+## 评估
+
+```bash
+python3 tools/atd/cli.py eval \
+  --run-dir .atd/projects/<project>/runs/<run> \
+  --thresholds evaluation/thresholds.json
+```
+
+黄金清单位于 `evaluation/golden-dataset/manifest.yaml`；28 篇需求/变更语料、对应的确定性期望以及运行器如下：
+
+```bash
+python3 evaluation/run_golden.py
+```
+
+`evaluation/golden-dataset/reference/ORD-001/` 是一次完整参考运行（G1–G5 全部通过）。用它自评，或评估任何按 `<runs-root>/<sample-id>/artifacts/` 组织的模型运行目录：
+
+```bash
+python3 evaluation/run_golden_eval.py \
+  --runs-root evaluation/golden-dataset/reference --sample ORD-001
+```
+
+校验录制的模型交接响应：
+
+```bash
+python3 tools/atd/cli.py validate-model-output --file <response.json>
+python3 evaluation/run_model_contract.py
+```
+
+指标覆盖需求/测试点/业务规则/验收标准的覆盖率、重复率、无依据假设和可追溯性完整度。经验资产从 `experience/` 加载，按适用性选择；挖掘出的经验在评审前只是候选，不会自动转正。
+
+## 安全
+
+- `ATD_ALLOWED_ROOTS`（用路径分隔符分隔）限制运行目录、基线和工具输出。未设置时，工具平面保持此前较宽松的行为。如果希望在未配置允许列表时直接拒绝，可设置 `ATD_SECURITY_STRICT=1`。
+- `tools/atd/cli.py security-check --path <path>` 用于评估单个路径。
+- `parse-docs` 默认脱敏 secrets（`--redact none|secrets|pii|all`），并将发现记录到 Document IR。通过 `--redaction-patterns <yaml>` 或 `ATD_REDACTION_PATTERNS` 添加组织特定模式；使用 `--block-on-redactions` 可在检测到任何内容时失败而不写出产物。
+- 旧式 `.doc`/`.xls` 输入会被拒绝并提示转换；请使用 `.docx` 和 `.xlsx`。
+- `packaging/claude-code/hooks/hooks.json` 和 `packaging/dsh/lib/hooks.js` 为宿主工具调用安装相同的 pre-tool-use 路径防护。当缺少必需的 `tools`/`skills` 能力时，DSH 插件包现在采用默认拒绝（fail closed）策略。
+
+## 产物生命周期
+
+只有工具平面可以推进状态：
+
+```bash
+python3 tools/atd/cli.py transition-artifact \
+  --run-dir <run> --artifact <artifact.json> --to <status>
+python3 tools/atd/cli.py verify-lifecycle --run-dir <run> [--baseline-dir <baseline>]
+python3 tools/atd/cli.py recover-lifecycle --run-dir <run>
+python3 tools/atd/cli.py migrate-run --run-dir <run> [--apply]
+```
+
+`draft → validating` 会封存 `content_hash`；批准需要 `quality_status: passed`、评审门禁（首次设计为 `G4`，变更为 `C-G4`），以及通过的 `review_report`/`regression_report`。当评审报告的 `target_artifacts` 包含该产物时，以该定向报告为准。发布需要运行门禁（`G5` 或 `C-G4`）。每次状态迁移都会持有排他运行锁，并写入恢复日志，所以中断的迁移可以由 `recover-lifecycle` 接着完成。设置 `ATD_LEDGER_KEY` 可对生命周期台账做 HMAC 签名；此后 `verify-lifecycle` 能发现台账篡改，也会拒绝在缺少密钥时校验已签名的运行。已发布载荷不可变，并会与 `run.json` 台账核对。`publish-baseline` 会封存每个复制的产物；`verify-lifecycle --baseline-dir` 会重新校验基线 `manifest.json` 中的文件哈希，并拒绝未列出或被修改的文件。
+
+`migrate-run` 先做 dry-run，检查哪些非草稿产物使用了非标准哈希或缺少台账条目；确认后再用 `--apply` 封存并补记。若产物哈希与现有台账条目对不上，就视为被篡改，直接拒绝。
+
+## 确定性
+
+- 只有工具平面能分配 ID、构建可追溯性、计算覆盖率、裁定门禁结果。
+- 代理只写草稿产物；工具负责状态迁移。
+- 产物是代理之间唯一的通信总线。

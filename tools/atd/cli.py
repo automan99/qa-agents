@@ -1,0 +1,1238 @@
+"""ATD 确定性工具平面的命令行接口。"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tools.atd.artifacts import load_run_artifacts
+from tools.atd.baseline import compare_baselines, publish_baseline
+from tools.atd.change_plan import build_change_plan
+from tools.atd.change_set import build_change_set, build_change_set_from_cases
+from tools.atd.common import (
+    load_json,
+    sha256_text,
+    utc_now,
+    write_json_atomic,
+    write_text_atomic,
+)
+from tools.atd.doc_diff import build_document_diff_ir
+from tools.atd.documents import build_document_ir, build_interface_ir, extract_text
+from tools.atd.evaluate import evaluate_run
+from tools.atd.gate import check_gate
+from tools.atd.impact import build_impact_ir
+from tools.atd.incremental_merge import merge_incremental_cases
+from tools.atd.init_run import init_run
+from tools.atd.lifecycle import (
+    STATUSES,
+    recover_lifecycle,
+    seal_artifact,
+    transition_artifact_in_run,
+    verify_lifecycle,
+)
+from tools.atd.merge import merge_case_irs
+from tools.atd.methods import build_method_selection, load_catalog
+from tools.atd.migrate import migrate_run
+from tools.atd.model_output import validate_model_output
+from tools.atd.modules import build_module_plan, group_test_points
+from tools.atd.redaction import (
+    load_patterns,
+    patterns_from_env,
+    redact_text,
+)
+from tools.atd.render import render_document
+from tools.atd.regression import verify_unaffected
+from tools.atd.rules import (
+    SCOPES,
+    check_rule_compliance,
+    load_rule_layers,
+    resolve_rule_conflicts,
+    select_rules_layered,
+    validate_rules,
+)
+from tools.atd.run_state import record_gate, update_phase
+from tools.atd.scheduler import build_plan, load_dag
+from tools.atd.security import allowed_roots, check_path, enforce_args
+from tools.atd.traceability import build_traceability
+from tools.atd.validate import schema_for_artifact, validate_artifact
+
+ROOT = Path(__file__).resolve().parents[2]
+SCHEMAS_DIR = ROOT / "schemas"
+
+
+def _load_artifacts(run_dir: Path) -> dict[str, dict]:
+    return load_run_artifacts(run_dir)
+
+
+def _cmd_init_run(args: argparse.Namespace) -> int:
+    run_dir = init_run(
+        root=Path(args.root),
+        project_id=args.project,
+        run_id=args.run_id,
+        docs=[Path(doc) for doc in args.doc],
+        dag=args.dag,
+    )
+    print(run_dir)
+    return 0
+
+
+def _cmd_validate(args: argparse.Namespace) -> int:
+    errors: list[str] = []
+    targets: list[tuple[Path, Path]] = []
+
+    if args.artifact:
+        try:
+            data = load_json(Path(args.artifact))
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(f"{args.artifact}：JSON 无效（{exc}）", file=sys.stderr)
+            return 1
+        try:
+            if args.schema:
+                schema_path = Path(args.schema)
+            else:
+                schema_path = schema_for_artifact(
+                    data.get("artifact_type", ""), SCHEMAS_DIR
+                )
+        except ValueError as exc:
+            print(f"{args.artifact}：{exc}", file=sys.stderr)
+            return 1
+        targets.append((Path(args.artifact), schema_path))
+    elif args.run_dir:
+        run_dir = Path(args.run_dir)
+        for path in sorted((run_dir / "artifacts").glob("*.json")):
+            try:
+                data = load_json(path)
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                errors.append(f"{path}：JSON 无效（{exc}）")
+                continue
+            artifact_type = data.get("artifact_type")
+            if not artifact_type:
+                if path.name in {
+                    "module-groups.json",
+                    "module-plan.json",
+                    "module-progress.json",
+                    "change-plan.json",
+                    "assembly-narrative.json",
+                }:
+                    continue
+                errors.append(f"{path}：缺少 artifact_type")
+                continue
+            try:
+                schema_path = schema_for_artifact(artifact_type, SCHEMAS_DIR)
+            except ValueError as exc:
+                errors.append(f"{path}：{exc}")
+                continue
+            targets.append((path, schema_path))
+    else:
+        print("validate 需要 --artifact 或 --run-dir", file=sys.stderr)
+        return 2
+
+    for path, schema_path in targets:
+        try:
+            data = load_json(path)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            errors.append(f"{path}：JSON 无效（{exc}）")
+            continue
+        for error in validate_artifact(data, schema_path, SCHEMAS_DIR):
+            errors.append(f"{path}：{error}")
+
+    if errors:
+        for error in errors:
+            print(error)
+        return 1
+    print(f"已校验 {len(targets)} 个产物")
+    return 0
+
+
+def _cmd_build_traceability(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    result = build_traceability(artifacts)
+    write_json_atomic(run_dir / "artifacts" / "traceability.json", result)
+    coverage = result["coverage"]
+    print(
+        "可追溯性：需求 "
+        f"{coverage['requirements']['covered']}/{coverage['requirements']['total']}，"
+        "测试点 "
+        f"{coverage['test_points']['covered']}/{coverage['test_points']['total']}"
+    )
+    return 0
+
+
+def _cmd_check_gate(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    result = check_gate(args.gate, artifacts)
+    write_json_atomic(run_dir / "gates" / f"{result['gate']}.json", result)
+    record_gate(run_dir, result["gate"], result["status"])
+    phase = GATE_PHASES.get(result["gate"])
+    if phase:
+        update_phase(
+            run_dir, phase, "passed" if result["status"] == "pass" else "failed"
+        )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["status"] == "pass" else 1
+
+
+def _cmd_update_phase(args: argparse.Namespace) -> int:
+    run = update_phase(Path(args.run_dir), args.phase, args.status)
+    print(json.dumps(run["phases"][args.phase], ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_render_doc(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    narrative_path = run_dir / "artifacts" / "assembly-narrative.json"
+    narrative = load_json(narrative_path) if narrative_path.exists() else None
+    document = render_document(artifacts, narrative)
+    output = run_dir / "final" / "acceptance-test-design.md"
+    write_text_atomic(output, document)
+    print(output)
+    return 0
+
+
+GATE_PHASES = {
+    "G1": "A1",
+    "G2": "A3",
+    "G3": "A5",
+    "G4": "A8",
+    "G5": "A9",
+    "C-G4": "C6",
+}
+
+
+def _cmd_plan(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    run = load_json(run_dir / "run.json")
+    completed = {
+        phase
+        for phase, info in run.get("phases", {}).items()
+        if isinstance(info, dict) and info.get("status") in ("passed", "completed")
+    }
+    module_groups = None
+    module_path = run_dir / "artifacts" / "module-groups.json"
+    if module_path.exists():
+        module_groups = load_json(module_path)
+    dag = load_dag(ROOT / "orchestration" / "dag" / "first-design.yaml")
+    plan = build_plan(
+        dag,
+        completed,
+        max_parallel=args.max_parallel,
+        module_groups=module_groups,
+    )
+    write_json_atomic(run_dir / "plan.json", plan)
+    print(json.dumps(plan, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_group_modules(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    artifact = artifacts.get("test_point_ir") or {}
+    points = artifact.get("test_points", []) if isinstance(artifact, dict) else []
+    groups = group_test_points(points)
+    write_json_atomic(run_dir / "artifacts" / "module-groups.json", groups)
+    write_json_atomic(
+        run_dir / "artifacts" / "module-plan.json", build_module_plan(points)
+    )
+    print(json.dumps(groups, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_merge_cases(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    run = load_json(run_dir / "run.json")
+    cases_dir = run_dir / "artifacts" / "cases"
+    if cases_dir.is_dir():
+        files = sorted(cases_dir.glob("*.json"))
+    else:
+        canonical = run_dir / "artifacts" / "test-case-ir.json"
+        files = [canonical] if canonical.exists() else []
+
+    if not files:
+        print("merge-cases：未找到用例产物", file=sys.stderr)
+        return 1
+
+    artifacts = []
+    for path in files:
+        try:
+            data = load_json(path)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(f"merge-cases：无效的 {path}：{exc}", file=sys.stderr)
+            return 1
+        schema_path = schema_for_artifact("test_case_ir", SCHEMAS_DIR)
+        errors = validate_artifact(data, schema_path, SCHEMAS_DIR)
+        if errors:
+            print(f"merge-cases：无效的 {path}：", file=sys.stderr)
+            for error in errors:
+                print(f"  {error}", file=sys.stderr)
+            return 1
+        artifacts.append(data)
+
+    merged, errors = merge_case_irs(artifacts)
+    if errors:
+        for error in errors:
+            print(error, file=sys.stderr)
+        return 1
+
+    cases = merged["test_cases"]
+    source_refs = []
+    for case in cases:
+        source_refs.extend(case.get("source_refs", []) or [])
+    if not source_refs:
+        source_refs = [{"document": "merged-case-artifacts"}]
+
+    artifact = {
+        "artifact_id": "TC-IR-MERGED",
+        "artifact_type": "test_case_ir",
+        "schema_version": "1.0",
+        "project_id": run.get("project_id", "UNKNOWN"),
+        "task_id": run.get("task_id", run.get("run_id", "UNKNOWN")),
+        "source_refs": source_refs,
+        "created_by": "atd-tool-plane",
+        "created_at": utc_now(),
+        "version": 1,
+        "content_hash": sha256_text(
+            json.dumps(merged, ensure_ascii=False, sort_keys=True)
+        ),
+        "status": "draft",
+        "quality_status": "pending",
+        "lineage": [],
+        "supersedes": None,
+        "test_cases": cases,
+    }
+    seal_artifact(artifact)
+    write_json_atomic(run_dir / "artifacts" / "test-case-ir.json", artifact)
+    print(f"已合并 {len(cases)} 个用例")
+    return 0
+
+
+def _cmd_change_set(args: argparse.Namespace) -> int:
+    base = load_json(Path(args.base))
+    candidate = load_json(Path(args.candidate))
+    impact = load_json(Path(args.impact))
+    result = build_change_set(
+        base,
+        candidate,
+        impact,
+        base_version=args.base_version,
+        target_version=args.target_version,
+    )
+
+    if getattr(args, "run_dir", None):
+        run_dir = Path(args.run_dir)
+        run = load_json(run_dir / "run.json")
+        change_set_id = f"CS-{run.get('run_id', 'RUN')}"
+        artifact = {
+            "artifact_id": change_set_id,
+            "artifact_type": "change_set",
+            "schema_version": "1.0",
+            "project_id": run.get("project_id", "UNKNOWN"),
+            "task_id": run.get("task_id", run.get("run_id", "UNKNOWN")),
+            "source_refs": [{"document": "change-set"}],
+            "created_by": "atd-tool-plane",
+            "created_at": utc_now(),
+            "version": 1,
+            "content_hash": sha256_text(
+                json.dumps(result, ensure_ascii=False, sort_keys=True)
+            ),
+            "status": "draft",
+            "quality_status": "pending",
+            "lineage": [],
+            "supersedes": None,
+            "change_set_id": change_set_id,
+            "base_version": result["base_version"],
+            "target_version": result["target_version"],
+            "changes": result["changes"],
+            "review_status": result["review_status"],
+        }
+        seal_artifact(artifact)
+        write_json_atomic(Path(args.out), artifact)
+        print(json.dumps(artifact, ensure_ascii=False, indent=2))
+        return 0
+
+    write_json_atomic(Path(args.out), result)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_change_set_from_run(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    baseline_path = Path(args.baseline_dir) / "artifacts" / "test-case-ir.json"
+    candidate_path = run_dir / "artifacts" / "test-case-ir.json"
+    if not baseline_path.exists():
+        print(
+            f"change-set-from-run：找不到基线用例产物： {baseline_path}",
+            file=sys.stderr,
+        )
+        return 1
+    if not candidate_path.exists():
+        print(
+            "change-set-from-run：找不到合并后的用例产物；请先运行 merge-incremental",
+            file=sys.stderr,
+        )
+        return 1
+
+    baseline = load_json(baseline_path)
+    candidate = load_json(candidate_path)
+    impact = load_json(Path(args.impact))
+    result = build_change_set_from_cases(
+        baseline.get("test_cases", []) or [],
+        candidate.get("test_cases", []) or [],
+        impact,
+        base_version=args.base_version,
+        target_version=args.target_version,
+    )
+
+    run = load_json(run_dir / "run.json")
+    change_set_id = f"CS-{run.get('run_id', 'RUN')}"
+    artifact = {
+        "artifact_id": change_set_id,
+        "artifact_type": "change_set",
+        "schema_version": "1.0",
+        "project_id": run.get("project_id", "UNKNOWN"),
+        "task_id": run.get("task_id", run.get("run_id", "UNKNOWN")),
+        "source_refs": [{"document": "merged-case-ir"}],
+        "created_by": "atd-tool-plane",
+        "created_at": utc_now(),
+        "version": 1,
+        "content_hash": sha256_text(
+            json.dumps(result, ensure_ascii=False, sort_keys=True)
+        ),
+        "status": "draft",
+        "quality_status": "pending",
+        "lineage": [],
+        "supersedes": None,
+        "change_set_id": change_set_id,
+        "base_version": result["base_version"],
+        "target_version": result["target_version"],
+        "changes": result["changes"],
+        "review_status": result["review_status"],
+    }
+    seal_artifact(artifact)
+    write_json_atomic(Path(args.out), artifact)
+    print(json.dumps(artifact, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_change_plan(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    impact = load_json(Path(args.impact))
+    artifacts = _load_artifacts(run_dir)
+    plan = build_change_plan(impact, artifacts)
+    write_json_atomic(Path(args.out), plan)
+    print(json.dumps(plan, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_merge_incremental(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    baseline_path = Path(args.baseline_dir) / "artifacts" / "test-case-ir.json"
+    if not baseline_path.exists():
+        print(
+            f"merge-incremental：找不到基线用例产物： {baseline_path}",
+            file=sys.stderr,
+        )
+        return 1
+
+    baseline = load_json(baseline_path)
+    baseline_cases = baseline.get("test_cases", [])
+    if not isinstance(baseline_cases, list):
+        baseline_cases = []
+
+    changed: list[dict] = []
+    incremental_dir = run_dir / "artifacts" / "incremental"
+    if incremental_dir.is_dir():
+        for path in sorted(incremental_dir.glob("*.json")):
+            try:
+                data = load_json(path)
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                print(f"merge-incremental：无效的 {path}：{exc}", file=sys.stderr)
+                return 1
+            cases = data.get("test_cases", [])
+            if isinstance(cases, list):
+                changed.extend(cases)
+
+    merged, errors = merge_incremental_cases(baseline_cases, changed)
+    if errors:
+        for error in errors:
+            print(error, file=sys.stderr)
+        return 1
+
+    run = load_json(run_dir / "run.json")
+    source_refs: list = []
+    for case in merged:
+        source_refs.extend(case.get("source_refs", []) or [])
+    if not source_refs:
+        source_refs = [{"document": "incremental-merge"}]
+
+    base_version = baseline.get("version", 1)
+    if not isinstance(base_version, int):
+        base_version = 1
+    base_artifact_id = baseline.get("artifact_id")
+    lineage = list(baseline.get("lineage", []) or [])
+    if base_artifact_id:
+        lineage.append(base_artifact_id)
+
+    artifact = {
+        "artifact_id": "TC-IR-INCREMENTAL",
+        "artifact_type": "test_case_ir",
+        "schema_version": "1.0",
+        "project_id": run.get("project_id", "UNKNOWN"),
+        "task_id": run.get("task_id", run.get("run_id", "UNKNOWN")),
+        "source_refs": source_refs,
+        "created_by": "atd-tool-plane",
+        "created_at": utc_now(),
+        "version": base_version + 1,
+        "content_hash": sha256_text(
+            json.dumps({"test_cases": merged}, ensure_ascii=False, sort_keys=True)
+        ),
+        "status": "draft",
+        "quality_status": "pending",
+        "lineage": lineage,
+        "supersedes": base_artifact_id,
+        "test_cases": merged,
+    }
+    seal_artifact(artifact)
+    write_json_atomic(run_dir / "artifacts" / "test-case-ir.json", artifact)
+    print(f"已合并 {len(merged)} 个用例")
+    return 0
+
+
+def _cmd_publish_baseline(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    run_path = run_dir / "run.json"
+    if not run_path.exists():
+        print(
+            "publish-baseline：缺少 run.json，无法校验必需的门禁",
+            file=sys.stderr,
+        )
+        return 1
+    run = load_json(run_path)
+    gate = "C-G4" if run.get("dag") == "change" else "G5"
+    try:
+        result = publish_baseline(
+            run_dir, Path(args.baseline_dir), required_gate=gate
+        )
+    except (FileExistsError, ValueError) as exc:
+        print(f"publish-baseline：{exc}", file=sys.stderr)
+        return 1
+    print(result)
+    return 0
+
+
+def _cmd_compare_baseline(args: argparse.Namespace) -> int:
+    result = compare_baselines(Path(args.old), Path(args.new))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_doc_diff(args: argparse.Namespace) -> int:
+    try:
+        old_text, _, _ = extract_text(Path(args.old))
+        new_text, _, _ = extract_text(Path(args.new))
+    except (OSError, ValueError) as exc:
+        print(f"doc-diff：{exc}", file=sys.stderr)
+        return 1
+    run = {}
+    if args.run_dir:
+        run = load_json(Path(args.run_dir) / "run.json")
+    artifact = build_document_diff_ir(
+        old_text,
+        new_text,
+        document_id=args.document_id,
+        old_version=args.old_version,
+        new_version=args.new_version,
+        project_id=run.get("project_id", "UNKNOWN"),
+        task_id=run.get("task_id", run.get("run_id", "UNKNOWN")),
+        created_at=run.get("created_at", "1970-01-01T00:00:00Z"),
+    )
+    seal_artifact(artifact)
+    write_json_atomic(Path(args.out), artifact)
+    print(json.dumps(artifact, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_impact(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    change_ir = load_json(Path(args.change))
+    run_path = run_dir / "run.json"
+    run = load_json(run_path) if run_path.exists() else {}
+    traceability_path = run_dir / "artifacts" / "traceability.json"
+    if traceability_path.exists():
+        traceability = load_json(traceability_path)
+    else:
+        traceability = build_traceability(load_run_artifacts(run_dir))
+    assets = load_run_artifacts(run_dir)
+    artifact = build_impact_ir(
+        change_ir,
+        traceability,
+        assets,
+        project_id=run.get("project_id", "UNKNOWN"),
+        task_id=run.get("task_id", run.get("run_id", "UNKNOWN")),
+        created_at=run.get("created_at", "1970-01-01T00:00:00Z"),
+    )
+    seal_artifact(artifact)
+    write_json_atomic(Path(args.out), artifact)
+    print(json.dumps(artifact, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_verify_regression(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    baseline_path = Path(args.baseline_dir) / "artifacts" / "test-case-ir.json"
+    merged_path = run_dir / "artifacts" / "test-case-ir.json"
+    if not baseline_path.exists() or not merged_path.exists():
+        print(
+            "verify-regression：需要基线用例产物和合并后的用例产物",
+            file=sys.stderr,
+        )
+        return 1
+    baseline = load_json(baseline_path)
+    merged = load_json(merged_path)
+    change_set = load_json(Path(args.change_set))
+    result = verify_unaffected(
+        baseline.get("test_cases", []) or [],
+        merged.get("test_cases", []) or [],
+        change_set,
+    )
+    run = load_json(run_dir / "run.json")
+    artifact = {
+        "artifact_id": "UAV-1",
+        "artifact_type": "unaffected_verification",
+        "schema_version": "1.0",
+        "project_id": run.get("project_id", "UNKNOWN"),
+        "task_id": run.get("task_id", run.get("run_id", "UNKNOWN")),
+        "source_refs": [{"document": "baseline-case-ir"}],
+        "created_by": "atd-tool-plane",
+        "created_at": utc_now(),
+        "version": 1,
+        "content_hash": sha256_text(
+            json.dumps(result, ensure_ascii=False, sort_keys=True)
+        ),
+        "status": "draft",
+        "quality_status": "pending",
+        "lineage": [],
+        "supersedes": None,
+        "verification_status": result["status"],
+        "checked": result["checked"],
+        "unexpected": result["unexpected"],
+    }
+    seal_artifact(artifact)
+    write_json_atomic(Path(args.out), artifact)
+    print(json.dumps(artifact, ensure_ascii=False, indent=2))
+    return 0 if result["status"] == "pass" else 1
+
+
+def _cmd_select_methods(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    requirements = (
+        artifacts.get("requirement_ir", {}).get("requirements", [])
+        if isinstance(artifacts.get("requirement_ir"), dict)
+        else []
+    )
+    experiences = (
+        artifacts.get("experience_context", {}).get("experiences", [])
+        if isinstance(artifacts.get("experience_context"), dict)
+        else []
+    )
+    catalog_path = Path(args.catalog) if args.catalog else ROOT / "methods" / "catalog.json"
+    catalog = load_catalog(catalog_path)
+    run_path = run_dir / "run.json"
+    run = load_json(run_path) if run_path.exists() else {}
+    artifact = build_method_selection(
+        requirements,
+        catalog,
+        has_history=bool(experiences),
+        project_id=run.get("project_id", "UNKNOWN"),
+        task_id=run.get("task_id", run.get("run_id", "UNKNOWN")),
+        created_at=run.get("created_at", "1970-01-01T00:00:00Z"),
+    )
+    output = Path(args.out) if args.out else run_dir / "artifacts" / "method-selection.json"
+    write_json_atomic(output, artifact)
+    print(json.dumps(artifact, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _write_conflict_report(path: str | None, conflicts: list[str]) -> None:
+    if not path:
+        return
+    write_json_atomic(
+        Path(path),
+        {
+            "status": "fail" if conflicts else "pass",
+            "conflicts": conflicts,
+        },
+    )
+
+
+def _cmd_select_rules(args: argparse.Namespace) -> int:
+    rules, layer_errors = load_rule_layers(Path(args.rules_root))
+    if layer_errors:
+        for error in layer_errors:
+            print(error, file=sys.stderr)
+        _write_conflict_report(args.report, layer_errors)
+        return 1
+    errors = validate_rules(rules)
+    if errors:
+        for error in errors:
+            print(error, file=sys.stderr)
+        _write_conflict_report(args.report, errors)
+        return 1
+    effective, conflicts = resolve_rule_conflicts(rules)
+    if conflicts:
+        for conflict in conflicts:
+            print(conflict, file=sys.stderr)
+        _write_conflict_report(args.report, conflicts)
+        return 1
+    scopes = args.scope or list(SCOPES)
+    facts = set(args.facts) if args.facts else None
+    selected, _ = select_rules_layered(effective, scopes, facts)
+    _write_conflict_report(args.report, [])
+    if args.out:
+        write_json_atomic(Path(args.out), selected)
+    print(json.dumps(selected, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_check_rules(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    rules, layer_errors = load_rule_layers(Path(args.rules_root))
+    if layer_errors:
+        for error in layer_errors:
+            print(error, file=sys.stderr)
+        return 1
+    validation_errors = validate_rules(rules)
+    if validation_errors:
+        for error in validation_errors:
+            print(error, file=sys.stderr)
+        return 1
+    effective, conflicts = resolve_rule_conflicts(rules)
+    if conflicts:
+        for conflict in conflicts:
+            print(conflict, file=sys.stderr)
+        write_json_atomic(
+            run_dir / "gates" / "rule-conflicts.json",
+            {"status": "fail", "conflicts": conflicts},
+        )
+        return 1
+    scopes = args.scope or list(SCOPES)
+    facts = set(args.facts) if args.facts else None
+    selected, _ = select_rules_layered(effective, scopes, facts)
+    artifacts = _load_artifacts(run_dir)
+    errors: list[str] = []
+    for rule in selected:
+        errors.extend(check_rule_compliance(rule, artifacts))
+    result = {
+        "status": "pass" if not errors else "fail",
+        "errors": errors,
+    }
+    write_json_atomic(run_dir / "gates" / "rules.json", result)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if not errors else 1
+
+
+def _cmd_parse_docs(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    run_path = run_dir / "run.json"
+    run = load_json(run_path) if run_path.exists() else {}
+    path = Path(args.doc)
+    data_format = args.format
+    if data_format == "auto":
+        suffix = path.suffix.lower()
+        if suffix in (".yaml", ".yml", ".json"):
+            text = path.read_text(encoding="utf-8")
+            data_format = "openapi" if "openapi" in text.lower() else "text"
+        elif suffix == ".md":
+            data_format = "markdown"
+        elif suffix in (".pdf", ".docx", ".xlsx"):
+            data_format = suffix.lstrip(".")
+        else:
+            data_format = "text"
+
+    redact_mode = "secrets" if args.redact == "auto" else args.redact
+    try:
+        redaction_patterns = (
+            load_patterns(Path(args.redaction_patterns))
+            if args.redaction_patterns
+            else patterns_from_env()
+        )
+    except (OSError, ValueError) as exc:
+        print(f"parse-docs：{exc}", file=sys.stderr)
+        return 1
+    try:
+        if data_format == "openapi":
+            artifact = build_interface_ir(
+                path,
+                args.document_id,
+                args.version,
+                project_id=run.get("project_id", "UNKNOWN"),
+                task_id=run.get("task_id", run.get("run_id", "UNKNOWN")),
+                created_at=run.get("created_at", "1970-01-01T00:00:00Z"),
+                redact_mode=redact_mode,
+                redact_patterns=redaction_patterns,
+            )
+            default_name = "interface-ir.json"
+        else:
+            artifact = build_document_ir(
+                path,
+                args.document_id,
+                args.version,
+                project_id=run.get("project_id", "UNKNOWN"),
+                task_id=run.get("task_id", run.get("run_id", "UNKNOWN")),
+                created_at=run.get("created_at", "1970-01-01T00:00:00Z"),
+                redact_mode=redact_mode,
+                redact_patterns=redaction_patterns,
+            )
+            default_name = "document-ir.json"
+    except (OSError, ValueError) as exc:
+        print(f"parse-docs：{exc}", file=sys.stderr)
+        return 1
+
+    if args.block_on_redactions and artifact.get("redactions"):
+        print(
+            json.dumps(
+                {
+                    "status": "blocked",
+                    "reason": "检测到敏感值",
+                    "redactions": artifact["redactions"],
+                },
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
+        )
+        return 1
+
+    output = Path(args.out) if args.out else run_dir / "artifacts" / default_name
+    write_json_atomic(output, artifact)
+    print(json.dumps(artifact, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_eval(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    thresholds = load_json(Path(args.thresholds))
+    result = evaluate_run(run_dir, thresholds)
+    write_json_atomic(run_dir / "final" / "eval-report.json", result)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["status"] == "pass" else 1
+
+
+def _cmd_selftest(args: argparse.Namespace) -> int:
+    print("ATD 工具平面状态正常")
+    print(f"根目录：{ROOT}")
+    print(f"schema 目录：{SCHEMAS_DIR}")
+    print("运行测试：python3 -m unittest discover -s tools/atd/tests -t . -v")
+    return 0
+
+
+def _cmd_security_check(args: argparse.Namespace) -> int:
+    errors = check_path(Path(args.path), "path")
+    result = {
+        "allowed": not errors,
+        "path": str(Path(args.path).expanduser().resolve()),
+        "roots": [str(root) for root in allowed_roots()],
+        "errors": errors,
+    }
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if not errors else 1
+
+
+def _cmd_redact(args: argparse.Namespace) -> int:
+    text = Path(args.doc).read_text(encoding="utf-8")
+    try:
+        patterns = (
+            load_patterns(Path(args.patterns))
+            if args.patterns
+            else patterns_from_env()
+        )
+    except (OSError, ValueError) as exc:
+        print(f"redact: {exc}", file=sys.stderr)
+        return 1
+    redacted, findings = redact_text(text, args.mode, patterns)
+    if args.block_on_redactions and findings:
+        print(
+            json.dumps(
+                {
+                    "status": "blocked",
+                    "reason": "检测到敏感值",
+                    "findings": findings,
+                },
+                ensure_ascii=False,
+            ),
+            file=sys.stderr,
+        )
+        return 1
+    if args.out:
+        write_text_atomic(Path(args.out), redacted)
+    print(
+        json.dumps(
+            {
+                "redacted": bool(findings),
+                "findings": findings,
+                "output": str(Path(args.out)) if args.out else None,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _cmd_transition_artifact(args: argparse.Namespace) -> int:
+    try:
+        artifact = transition_artifact_in_run(
+            Path(args.run_dir),
+            Path(args.artifact),
+            args.to,
+            quality_status=args.quality_status,
+        )
+    except (OSError, ValueError) as exc:
+        print(f"transition-artifact：{exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(artifact, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_verify_lifecycle(args: argparse.Namespace) -> int:
+    result = verify_lifecycle(
+        Path(args.run_dir),
+        strict=args.strict,
+        baseline_dir=Path(args.baseline_dir) if args.baseline_dir else None,
+    )
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["status"] == "pass" else 1
+
+
+def _cmd_validate_model_output(args: argparse.Namespace) -> int:
+    result = validate_model_output(Path(args.file), args.artifact_type)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["status"] == "pass" else 1
+
+
+def _cmd_recover_lifecycle(args: argparse.Namespace) -> int:
+    recovered = recover_lifecycle(Path(args.run_dir))
+    print(
+        json.dumps(
+            {
+                "run_dir": str(Path(args.run_dir)),
+                "recovered": recovered,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _cmd_migrate_run(args: argparse.Namespace) -> int:
+    result = migrate_run(Path(args.run_dir), apply=args.apply)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["status"] == "pass" else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="atd", description="ATD 确定性工具平面")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    init_parser = subparsers.add_parser("init-run", help="创建运行目录")
+    init_parser.add_argument("--root", default=".atd")
+    init_parser.add_argument("--project", required=True)
+    init_parser.add_argument("--run-id")
+    init_parser.add_argument("--doc", action="append", required=True)
+    init_parser.add_argument(
+        "--dag", choices=["first-design", "change"], default="first-design"
+    )
+    init_parser.set_defaults(func=_cmd_init_run)
+
+    validate_parser = subparsers.add_parser("validate", help="校验产物")
+    validate_parser.add_argument("--artifact")
+    validate_parser.add_argument("--schema")
+    validate_parser.add_argument("--run-dir")
+    validate_parser.set_defaults(func=_cmd_validate)
+
+    trace_parser = subparsers.add_parser(
+        "build-traceability", help="构建可追溯性图"
+    )
+    trace_parser.add_argument("--run-dir", required=True)
+    trace_parser.set_defaults(func=_cmd_build_traceability)
+
+    gate_parser = subparsers.add_parser("check-gate", help="运行质量门禁")
+    gate_parser.add_argument(
+        "--gate",
+        required=True,
+        choices=["G1", "G2", "G3", "G4", "G5", "C-G1", "C-G4"],
+    )
+    gate_parser.add_argument("--run-dir", required=True)
+    gate_parser.set_defaults(func=_cmd_check_gate)
+
+    render_parser = subparsers.add_parser("render-doc", help="渲染设计文档")
+    render_parser.add_argument("--run-dir", required=True)
+    render_parser.set_defaults(func=_cmd_render_doc)
+
+    plan_parser = subparsers.add_parser("plan", help="计算下一批 DAG 任务")
+    plan_parser.add_argument("--run-dir", required=True)
+    plan_parser.add_argument("--max-parallel", type=int, default=4)
+    plan_parser.set_defaults(func=_cmd_plan)
+
+    update_phase_parser = subparsers.add_parser(
+        "update-phase", help="记录阶段状态迁移"
+    )
+    update_phase_parser.add_argument("--run-dir", required=True)
+    update_phase_parser.add_argument("--phase", required=True)
+    update_phase_parser.add_argument(
+        "--status",
+        required=True,
+        choices=["pending", "running", "passed", "failed", "skipped"],
+    )
+    update_phase_parser.set_defaults(func=_cmd_update_phase)
+
+    group_parser = subparsers.add_parser(
+        "group-modules", help="按模块对测试点分组"
+    )
+    group_parser.add_argument("--run-dir", required=True)
+    group_parser.set_defaults(func=_cmd_group_modules)
+
+    merge_parser = subparsers.add_parser(
+        "merge-cases", help="合并各模块的用例产物"
+    )
+    merge_parser.add_argument("--run-dir", required=True)
+    merge_parser.set_defaults(func=_cmd_merge_cases)
+
+    change_set_parser = subparsers.add_parser(
+        "change-set", help="根据基线/候选映射构建变更集"
+    )
+    change_set_parser.add_argument("--base", required=True)
+    change_set_parser.add_argument("--candidate", required=True)
+    change_set_parser.add_argument("--impact", required=True)
+    change_set_parser.add_argument("--out", required=True)
+    change_set_parser.add_argument("--run-dir")
+    change_set_parser.add_argument("--base-version", default="V1")
+    change_set_parser.add_argument("--target-version", default="V2")
+    change_set_parser.set_defaults(func=_cmd_change_set)
+
+    merge_incremental_parser = subparsers.add_parser(
+        "merge-incremental", help="把基线用例与增量变更合并"
+    )
+    merge_incremental_parser.add_argument("--baseline-dir", required=True)
+    merge_incremental_parser.add_argument("--run-dir", required=True)
+    merge_incremental_parser.set_defaults(func=_cmd_merge_incremental)
+
+    change_from_run_parser = subparsers.add_parser(
+        "change-set-from-run",
+        help="根据基线和合并后的用例构建变更集",
+    )
+    change_from_run_parser.add_argument("--baseline-dir", required=True)
+    change_from_run_parser.add_argument("--run-dir", required=True)
+    change_from_run_parser.add_argument("--impact", required=True)
+    change_from_run_parser.add_argument("--out", required=True)
+    change_from_run_parser.add_argument("--base-version", default="V1")
+    change_from_run_parser.add_argument("--target-version", default="V2")
+    change_from_run_parser.set_defaults(func=_cmd_change_set_from_run)
+
+    change_plan_parser = subparsers.add_parser(
+        "change-plan", help="把受影响资产按模块组织成工作项"
+    )
+    change_plan_parser.add_argument("--run-dir", required=True)
+    change_plan_parser.add_argument("--impact", required=True)
+    change_plan_parser.add_argument("--out", required=True)
+    change_plan_parser.set_defaults(func=_cmd_change_plan)
+
+    doc_diff_parser = subparsers.add_parser(
+        "doc-diff", help="构建确定性文档差异 IR"
+    )
+    doc_diff_parser.add_argument("--old", required=True)
+    doc_diff_parser.add_argument("--new", required=True)
+    doc_diff_parser.add_argument("--out", required=True)
+    doc_diff_parser.add_argument("--document-id", required=True)
+    doc_diff_parser.add_argument("--old-version", required=True)
+    doc_diff_parser.add_argument("--new-version", required=True)
+    doc_diff_parser.add_argument("--run-dir")
+    doc_diff_parser.set_defaults(func=_cmd_doc_diff)
+
+    impact_parser = subparsers.add_parser(
+        "impact", help="构建确定性影响 IR"
+    )
+    impact_parser.add_argument("--run-dir", required=True)
+    impact_parser.add_argument("--change", required=True)
+    impact_parser.add_argument("--out", required=True)
+    impact_parser.set_defaults(func=_cmd_impact)
+
+    verify_parser = subparsers.add_parser(
+        "verify-regression", help="验证未受影响的用例保持不变"
+    )
+    verify_parser.add_argument("--baseline-dir", required=True)
+    verify_parser.add_argument("--run-dir", required=True)
+    verify_parser.add_argument("--change-set", required=True)
+    verify_parser.add_argument("--out", required=True)
+    verify_parser.set_defaults(func=_cmd_verify_regression)
+
+    parse_docs_parser = subparsers.add_parser(
+        "parse-docs", help="构建 Document IR 或 Interface IR"
+    )
+    parse_docs_parser.add_argument("--run-dir", required=True)
+    parse_docs_parser.add_argument("--doc", required=True)
+    parse_docs_parser.add_argument("--document-id", required=True)
+    parse_docs_parser.add_argument("--version", required=True)
+    parse_docs_parser.add_argument(
+        "--format",
+        choices=["auto", "markdown", "text", "openapi", "pdf", "docx", "xlsx"],
+        default="auto",
+    )
+    parse_docs_parser.add_argument(
+        "--redact",
+        choices=["auto", "none", "secrets", "pii", "all"],
+        default="auto",
+        help="对解析文本中的敏感值脱敏（auto = secrets）",
+    )
+    parse_docs_parser.add_argument(
+        "--redaction-patterns",
+        help="包含额外脱敏模式的 YAML/JSON 文件",
+    )
+    parse_docs_parser.add_argument(
+        "--block-on-redactions",
+        action="store_true",
+        help="发现敏感值时直接失败，不写出产物",
+    )
+    parse_docs_parser.add_argument("--out")
+    parse_docs_parser.set_defaults(func=_cmd_parse_docs)
+
+    select_rules_parser = subparsers.add_parser(
+        "select-rules", help="选择适用规则"
+    )
+    select_rules_parser.add_argument("--rules-root", default="rules")
+    select_rules_parser.add_argument("--scope", action="append")
+    select_rules_parser.add_argument("--facts", action="append")
+    select_rules_parser.add_argument("--report", help="写出结构化冲突报告")
+    select_rules_parser.add_argument("--out")
+    select_rules_parser.set_defaults(func=_cmd_select_rules)
+
+    select_methods_parser = subparsers.add_parser(
+        "select-methods", help="根据需求信号选择测试设计方法"
+    )
+    select_methods_parser.add_argument("--run-dir", required=True)
+    select_methods_parser.add_argument("--catalog")
+    select_methods_parser.add_argument("--out")
+    select_methods_parser.set_defaults(func=_cmd_select_methods)
+
+    check_rules_parser = subparsers.add_parser(
+        "check-rules", help="运行可机器检查的规则校验"
+    )
+    check_rules_parser.add_argument("--run-dir", required=True)
+    check_rules_parser.add_argument("--rules-root", default="rules")
+    check_rules_parser.add_argument("--scope", action="append")
+    check_rules_parser.add_argument("--facts", action="append")
+    check_rules_parser.set_defaults(func=_cmd_check_rules)
+
+    publish_parser = subparsers.add_parser(
+        "publish-baseline", help="发布不可变基线"
+    )
+    publish_parser.add_argument("--run-dir", required=True)
+    publish_parser.add_argument("--baseline-dir", required=True)
+    publish_parser.set_defaults(func=_cmd_publish_baseline)
+
+    compare_parser = subparsers.add_parser(
+        "compare-baseline", help="比较两个基线"
+    )
+    compare_parser.add_argument("--old", required=True)
+    compare_parser.add_argument("--new", required=True)
+    compare_parser.set_defaults(func=_cmd_compare_baseline)
+
+    eval_parser = subparsers.add_parser(
+        "eval", help="按质量阈值评估运行结果"
+    )
+    eval_parser.add_argument("--run-dir", required=True)
+    eval_parser.add_argument("--thresholds", required=True)
+    eval_parser.set_defaults(func=_cmd_eval)
+
+    security_parser = subparsers.add_parser(
+        "security-check", help="检查路径是否在 ATD_ALLOWED_ROOTS 内"
+    )
+    security_parser.add_argument("--path", required=True)
+    security_parser.set_defaults(func=_cmd_security_check)
+
+    redact_parser = subparsers.add_parser(
+        "redact", help="对文本文档中的 secrets 或 PII 脱敏"
+    )
+    redact_parser.add_argument("--doc", required=True)
+    redact_parser.add_argument("--out")
+    redact_parser.add_argument(
+        "--mode", choices=["none", "secrets", "pii", "all"], default="secrets"
+    )
+    redact_parser.add_argument(
+        "--patterns", help="包含额外脱敏模式的 YAML/JSON 文件"
+    )
+    redact_parser.add_argument(
+        "--block-on-redactions",
+        action="store_true",
+        help="发现敏感值时直接失败，不写出输出",
+    )
+    redact_parser.set_defaults(func=_cmd_redact)
+
+    transition_parser = subparsers.add_parser(
+        "transition-artifact", help="执行一次合法的产物生命周期迁移"
+    )
+    transition_parser.add_argument("--run-dir", required=True)
+    transition_parser.add_argument("--artifact", required=True)
+    transition_parser.add_argument("--to", required=True, choices=list(STATUSES))
+    transition_parser.add_argument(
+        "--quality-status", choices=["pending", "passed", "failed"]
+    )
+    transition_parser.set_defaults(func=_cmd_transition_artifact)
+
+    verify_lifecycle_parser = subparsers.add_parser(
+        "verify-lifecycle", help="校验哈希、状态和不可变性"
+    )
+    verify_lifecycle_parser.add_argument("--run-dir", required=True)
+    verify_lifecycle_parser.add_argument("--baseline-dir")
+    verify_lifecycle_parser.add_argument("--strict", action="store_true")
+    verify_lifecycle_parser.set_defaults(func=_cmd_verify_lifecycle)
+
+    model_output_parser = subparsers.add_parser(
+        "validate-model-output",
+        help="把一份模型/代理 JSON 响应校验为草稿产物",
+    )
+    model_output_parser.add_argument("--file", required=True)
+    model_output_parser.add_argument("--artifact-type")
+    model_output_parser.set_defaults(func=_cmd_validate_model_output)
+
+    recover_parser = subparsers.add_parser(
+        "recover-lifecycle",
+        help="在运行锁下完成未决的生命周期事务",
+    )
+    recover_parser.add_argument("--run-dir", required=True)
+    recover_parser.set_defaults(func=_cmd_recover_lifecycle)
+
+    migrate_parser = subparsers.add_parser(
+        "migrate-run",
+        help="封存旧式产物哈希，并补齐缺失的生命周期台账条目",
+    )
+    migrate_parser.add_argument("--run-dir", required=True)
+    migrate_parser.add_argument("--apply", action="store_true")
+    migrate_parser.set_defaults(func=_cmd_migrate_run)
+
+    selftest_parser = subparsers.add_parser("selftest", help="打印工具平面状态")
+    selftest_parser.set_defaults(func=_cmd_selftest)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    errors = enforce_args(args)
+    if errors:
+        for error in errors:
+            print(error, file=sys.stderr)
+        return 1
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

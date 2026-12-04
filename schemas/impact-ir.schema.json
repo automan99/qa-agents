@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "impact-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["impact_id", "change_id", "affected_assets"],
+      "properties": {
+        "artifact_type": { "const": "impact_ir" },
+        "impact_id": { "type": "string", "minLength": 1 },
+        "change_id": { "type": "string", "minLength": 1 },
+        "affected_assets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "asset_id",
+              "impact_type",
+              "impact_level",
+              "reason"
+            ],
+            "properties": {
+              "asset_id": { "type": "string", "minLength": 1 },
+              "impact_type": {
+                "enum": [
+                  "NONE",
+                  "MODIFY",
+                  "ADD_REQUIRED",
+                  "OBSOLETE",
+                  "REVIEW_REQUIRED"
+                ]
+              },
+              "impact_level": {
+                "enum": ["NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
+              },
+              "reason": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+id: QA-TRACE-001
+name: 必须具备来源可追溯性
+scope: global
+category: traceability
+priority: 100
+type: mandatory
+condition:
+  - artifact_contains_requirement_or_rule
+instruction:
+  - 为每条需求附加来源引用
+  - 为每条业务规则附加来源引用
+  - 保留文档 id、版本和章节
+validation:
+  - requirement_source_refs_non_empty
+  - business_rule_source_refs_non_empty
+version: 1.0.0
+enabled: true

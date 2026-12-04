@@ -1,0 +1,13 @@
+id: EXP-DOMAIN-ORDER-001
+type: domain_knowledge
+content: 订单生命周期通常包含 created、paid、cancelled 和 refunded 状态；权限规则和取消规则必须结合状态检查，而不能只看角色。
+applicability:
+  - order
+  - state
+  - cancel
+  - permission
+  - payment
+source: domain-expert
+confidence: 0.85
+reuse_policy: heuristic_only
+status: active

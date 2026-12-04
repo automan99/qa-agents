@@ -1,0 +1,36 @@
+agent:
+  id: risk-explorer
+  name: 风险探索器（Risk Explorer）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - risk-analysis
+      - coverage-analysis
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - requirement_ir
+      - business_rule_ir
+      - test_model_ir
+      - test_point_ir
+      - applicable_rules
+    exclude:
+      - full_conversation
+      - generated_test_cases
+  output:
+    schema: risk-ir.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 2

@@ -1,0 +1,112 @@
+{
+  "artifact_id": "TP-IR-ORD-001",
+  "artifact_type": "test_point_ir",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-001",
+  "source_refs": [
+    {
+      "document": "ORD-001@v1#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:813803ec88a9a4d3632f9ef12272e5732dfd14ca403dd59bec23372c42400a6c",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "test_points": [
+    {
+      "id": "TP-1",
+      "title": "普通用户金额阈值",
+      "module": "order",
+      "category": "boundary",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "boundary-value"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "id": "TP-2",
+      "title": "普通用户权限",
+      "module": "order",
+      "category": "permission",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "equivalence-partitioning"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "id": "TP-3",
+      "title": "VIP 金额阈值",
+      "module": "order",
+      "category": "boundary",
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "design_methods": [
+        "boundary-value"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "id": "TP-4",
+      "title": "VIP 权限",
+      "module": "order",
+      "category": "permission",
+      "requirement_ids": [
+        "REQ-2"
+      ],
+      "design_methods": [
+        "equivalence-partitioning"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "status": "active"
+    },
+    {
+      "id": "TP-5",
+      "title": "支付前取消状态",
+      "module": "order",
+      "category": "state",
+      "requirement_ids": [
+        "REQ-3"
+      ],
+      "design_methods": [
+        "state-transition"
+      ],
+      "source_refs": [
+        {
+          "document": "ORD-001@v1#规则"
+        }
+      ],
+      "status": "active"
+    }
+  ]
+}

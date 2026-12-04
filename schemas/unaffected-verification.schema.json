@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "unaffected-verification.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["verification_status", "checked", "unexpected"],
+      "properties": {
+        "artifact_type": { "const": "unaffected_verification" },
+        "verification_status": { "enum": ["pass", "fail"] },
+        "checked": { "type": "array", "items": { "type": "string" } },
+        "unexpected": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["case_id", "reason"],
+            "properties": {
+              "case_id": { "type": "string" },
+              "reason": { "type": "string" }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  ]
+}

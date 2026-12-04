@@ -1,0 +1,37 @@
+agent:
+  id: impact-analyzer
+  name: 影响分析器（Impact Analyzer）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - impact-analysis
+      - coverage-analysis
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - change_ir
+      - traceability
+      - requirement_ir
+      - test_point_ir
+      - test_case_ir
+      - applicable_rules
+    exclude:
+      - full_conversation
+      - designer_rationale
+  output:
+    schema: impact-ir.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 2

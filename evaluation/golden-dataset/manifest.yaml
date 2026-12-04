@@ -1,0 +1,28 @@
+version: "1.0"
+fixtures:
+  - id: FX-001
+    description: 订单最低金额，故意保留 VIP 歧义。
+    fixture_path: conformance/fixtures/FX-001/prd.md
+    thresholds:
+      required_artifacts:
+        - requirement_ir
+        - business_rule_ir
+        - requirement_quality_report
+      requirement_coverage_min: 1.0
+      duplicate_rate_max: 0.0
+    expected_gates:
+      G1: fail
+  - id: FX-002
+    description: 干净的取消流程，没有含糊的限制。
+    fixture_path: conformance/fixtures/FX-002/prd.md
+    thresholds:
+      required_artifacts:
+        - requirement_ir
+        - test_point_ir
+        - test_case_ir
+      requirement_coverage_min: 1.0
+      test_point_coverage_min: 1.0
+      duplicate_rate_max: 0.0
+    expected_gates:
+      G1: pass
+      G4: pass

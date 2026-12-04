@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "traceability.schema.json",
+  "type": "object",
+  "required": [
+    "generated_at",
+    "nodes",
+    "edges",
+    "coverage",
+    "orphans",
+    "uncovered_requirements",
+    "uncovered_test_points"
+  ],
+  "properties": {
+    "generated_at": { "type": "string", "minLength": 1 },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "type"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "type": {
+            "enum": ["requirement", "business_rule", "test_point", "test_case"]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "relation"],
+        "properties": {
+          "from": { "type": "string", "minLength": 1 },
+          "to": { "type": "string", "minLength": 1 },
+          "relation": {
+            "enum": [
+              "DERIVED_FROM",
+              "IMPLEMENTED_BY",
+              "DEPENDS_ON",
+              "VALIDATED_BY",
+              "COVERED_BY",
+              "AFFECTS",
+              "SUPERSEDES",
+              "CONFLICTS_WITH",
+              "REQUIRES_REVIEW"
+            ]
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["requirements", "test_points", "test_cases"],
+      "properties": {
+        "requirements": {
+          "type": "object",
+          "required": ["total", "covered"],
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "covered": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "test_points": {
+          "type": "object",
+          "required": ["total", "covered"],
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "covered": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "test_cases": {
+          "type": "object",
+          "required": ["total"],
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "orphans": {
+      "type": "object",
+      "required": ["business_rules", "test_points", "test_cases"],
+      "properties": {
+        "business_rules": { "type": "array", "items": { "type": "string" } },
+        "test_points": { "type": "array", "items": { "type": "string" } },
+        "test_cases": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "uncovered_requirements": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "uncovered_test_points": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  },
+  "additionalProperties": true
+}

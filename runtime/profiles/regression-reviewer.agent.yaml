@@ -1,0 +1,39 @@
+agent:
+  id: regression-reviewer
+  name: 回归评审员（Regression Reviewer）
+  role: reviewer
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - regression-review
+      - review-rubric
+      - coverage-analysis
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - change_ir
+      - impact_ir
+      - change_set
+      - unaffected_assets
+      - test_case_ir
+      - review_rubric
+      - applicable_rules
+    exclude:
+      - designer_rationale
+      - full_conversation
+  output:
+    schema: regression-report.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 2

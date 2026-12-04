@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agent-profile.schema.json",
+  "type": "object",
+  "required": ["agent"],
+  "properties": {
+    "agent": {
+      "type": "object",
+      "required": [
+        "id",
+        "role",
+        "runtime",
+        "skills",
+        "rules",
+        "context",
+        "output",
+        "limits"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "tools": {
+          "type": "array",
+          "items": { "enum": ["Read", "Write", "Grep", "Glob"] }
+        },
+        "runtime": {
+          "type": "object",
+          "required": ["provider", "execution_mode"],
+          "properties": {
+            "provider": { "type": "string" },
+            "execution_mode": { "enum": ["spawn", "fork", "external"] },
+            "model_profile": { "type": "string" }
+          },
+          "additionalProperties": true
+        },
+        "skills": {
+          "type": "object",
+          "required": ["required"],
+          "properties": {
+            "required": { "type": "array", "items": { "type": "string" } },
+            "optional": { "type": "array", "items": { "type": "string" } }
+          },
+          "additionalProperties": true
+        },
+        "methods": {
+          "type": "object",
+          "properties": {
+            "required": { "type": "array", "items": { "type": "string" } },
+            "optional": { "type": "array", "items": { "type": "string" } }
+          },
+          "additionalProperties": true
+        },
+        "rules": {
+          "type": "object",
+          "required": ["scopes"],
+          "properties": {
+            "scopes": {
+              "type": "array",
+              "items": { "enum": ["global", "domain", "project", "user"] }
+            }
+          },
+          "additionalProperties": true
+        },
+        "context": {
+          "type": "object",
+          "required": ["mode", "include", "exclude"],
+          "properties": {
+            "mode": { "enum": ["artifact_only", "forked_history"] },
+            "include": { "type": "array", "items": { "type": "string" } },
+            "exclude": { "type": "array", "items": { "type": "string" } }
+          },
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "required": ["schema", "format"],
+          "properties": {
+            "schema": { "type": "string", "minLength": 1 },
+            "format": { "enum": ["json", "markdown"] }
+          },
+          "additionalProperties": true
+        },
+        "limits": {
+          "type": "object",
+          "required": ["timeout_seconds", "retry"],
+          "properties": {
+            "timeout_seconds": { "type": "integer", "minimum": 1 },
+            "retry": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,66 @@
+{
+  "artifact_id": "CS-ORD-002",
+  "artifact_type": "change_set",
+  "schema_version": "1.0",
+  "project_id": "GOLD",
+  "task_id": "ORD-002",
+  "source_refs": [
+    {
+      "document": "ORD-002@v2#规则"
+    }
+  ],
+  "created_by": "reference-golden",
+  "created_at": "2026-12-04T00:00:00Z",
+  "version": 2,
+  "content_hash": "sha256:52ffa1ec218340e09091dee180fa7f4a6695567f8a49c6a7ce7f69140d765f29",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [
+    "TC-IR-ORD-001"
+  ],
+  "supersedes": "TC-IR-ORD-001",
+  "change_set_id": "CS-ORD-002",
+  "base_version": "V1",
+  "target_version": "V2",
+  "changes": [
+    {
+      "asset_id": "TC-1",
+      "action": "MODIFIED",
+      "reason": "普通用户阈值调整"
+    },
+    {
+      "asset_id": "TC-2",
+      "action": "MODIFIED",
+      "reason": "普通用户阈值调整"
+    },
+    {
+      "asset_id": "TC-3",
+      "action": "UNCHANGED"
+    },
+    {
+      "asset_id": "TC-4",
+      "action": "MODIFIED",
+      "reason": "VIP 阈值调整"
+    },
+    {
+      "asset_id": "TC-5",
+      "action": "MODIFIED",
+      "reason": "VIP 阈值调整"
+    },
+    {
+      "asset_id": "TC-6",
+      "action": "ADDED",
+      "reason": "企业用户规则新增"
+    },
+    {
+      "asset_id": "TC-7",
+      "action": "ADDED",
+      "reason": "企业用户规则新增"
+    },
+    {
+      "asset_id": "TC-8",
+      "action": "UNCHANGED"
+    }
+  ],
+  "review_status": "PASSED"
+}

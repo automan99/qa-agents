@@ -1,0 +1,13 @@
+id: EXAMPLE-PROJECT-001
+name: 项目特定评审提醒
+scope: project
+category: review
+priority: 50
+type: default
+condition:
+  - project_requires_extra_review
+instruction:
+  - 在配置要求时增加一条额外评审发现
+validation: []
+version: 1.0.0
+enabled: false

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "risk-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["risks"],
+      "properties": {
+        "artifact_type": { "const": "risk_ir" },
+        "risks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "description",
+              "category",
+              "level",
+              "affected_requirements",
+              "mitigation"
+            ],
+            "properties": {
+              "id": { "type": "string", "pattern": "^RISK-[A-Z0-9-]+$" },
+              "description": { "type": "string", "minLength": 1 },
+              "category": { "type": "string", "minLength": 1 },
+              "level": { "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+              "affected_requirements": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "mitigation": { "type": "string", "minLength": 1 },
+              "cross_module": { "type": "boolean" }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  ]
+}

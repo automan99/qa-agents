@@ -1,0 +1,21 @@
+{
+  "host": "claude-code",
+  "host_version": "unverified",
+  "capabilities": {
+    "skill_discovery": { "status": "native", "note": "插件技能可以按名称和描述被发现。" },
+    "skill_loading": { "status": "native", "note": "Skill 工具按需加载技能正文。" },
+    "subagent_spawn": { "status": "native", "note": "通过 Agent 工具并显式指定 subagent_type 启动子代理。" },
+    "subagent_fork": { "status": "adapted", "note": "仅在需要继承上下文时使用 fork。" },
+    "parallel_execution": { "status": "native", "note": "在一条消息中发起多个 Agent 调用。" },
+    "workflow_dag": { "status": "emulated", "note": "scheduler.py 计算计划；命令剧本负责执行。" },
+    "structured_output": { "status": "adapted", "note": "JSON 文件由工具平面校验；已录制一次实时 Claude CLI conflict_ir 冒烟响应。" },
+    "context_isolation": { "status": "native", "note": "子代理拥有独立上下文。" },
+    "compaction": { "status": "adapted", "note": "主机上下文压缩加产物检查点。" },
+    "cancellation": { "status": "adapted", "note": "任务停止方式因主机而异。" },
+    "session_recovery": { "status": "emulated", "note": "run.json 加幂等阶段。" },
+    "tool_calling": { "status": "native", "note": "CLI/MCP 工具平面。" },
+    "event_observability": { "status": "adapted", "note": "audit.jsonl 和 hook。" },
+    "security_boundary": { "status": "adapted", "note": "ATD_ALLOWED_ROOTS 加 hooks/hooks.json 的 pre-tool-use 路径守卫。" },
+    "token_metrics": { "status": "unverified", "note": "M0 阶段仅提供代理指标（proxy metrics）。" }
+  }
+}
