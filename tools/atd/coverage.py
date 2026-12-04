@@ -1,8 +1,9 @@
-"""覆盖项目录加载、校验与适用谓词注册表。"""
+"""覆盖项目录加载、校验、适用谓词与义务生成。"""
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 
 import yaml
 
@@ -331,3 +332,724 @@ def evaluate_predicate(name: str, artifacts: dict, target: dict) -> bool:
     if predicate is None:
         raise ValueError(f"未知谓词 {name!r}")
     return bool(predicate(artifacts, target))
+
+
+# ---------------------------------------------------------------------------
+# 义务生成核心
+# ---------------------------------------------------------------------------
+
+PRIORITY_TIERS: dict[str, str] = {
+    "P0": "CRITICAL",
+    "P1": "HIGH",
+    "P2": "MEDIUM",
+    "P3": "LOW",
+}
+TIER_RANK: dict[str, int] = {"LOW": 0, "MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
+
+_STATUS_ACTIVE = "active"
+_STATUS_DEPRECATED = "deprecated"
+_STATUS_PENDING = "pending_confirmation"
+
+# required_evidence 字段的默认匹配方式；生成器可以按来源事实升级为 equals。
+_FIELD_MATCH_DEFAULTS: dict[str, str] = {
+    "requirement_id": "equals",
+    "boundary_field": "equals",
+    "boundary_value": "equals",
+    "condition_values": "equals",
+    "from_state": "equals",
+    "event": "equals",
+    "to_state": "equals",
+    "role": "equals",
+    "action": "equals",
+    "owner": "equals",
+    "operation_id": "equals",
+    "expected_status": "equals",
+    "expected_result": "equals",
+    "expected_effect": "equals",
+    "test_point_id": "non_empty",
+    "input_partition": "non_empty",
+    "expected_outcome": "non_empty",
+    "expected_action": "non_empty",
+    "invalid_input": "non_empty",
+    "failure_mode": "non_empty",
+    "expected_error": "non_empty",
+    "expected_recovery": "non_empty",
+    "expected_schema": "non_empty",
+    "expected_state": "non_empty",
+}
+
+
+def typed_target_key(target: dict) -> str:
+    """为目标实例生成稳定、可区分的键；文档版本/章节不参与。"""
+    target = target if isinstance(target, dict) else {}
+    target_type = target.get("type") or "target"
+    target_id = target.get("id") or ""
+
+    if target_type == "requirement" and target.get("exception") is not None:
+        return f"requirement:{target_id}|exception={target['exception']}"
+
+    if target_type == "business_rule":
+        parts = [
+            f"business_rule:{target_id}",
+            f"condition={target.get('condition', 0)}",
+        ]
+        if target.get("exception") is not None:
+            parts.append(f"exception={target['exception']}")
+        return "|".join(parts)
+
+    if target_type == "requirement":
+        return f"requirement:{target_id}|field={target.get('field', '')}"
+
+    parts = [f"{target_type}:{target_id}"]
+    for key in sorted(k for k in target if k not in {"type", "id"}):
+        parts.append(f"{key}={target[key]}")
+    return "|".join(parts)
+
+
+def compute_obligation_id(
+    family: str,
+    typed_target_key: str,
+    dimension_id: str,
+    coverage_item: str,
+) -> str:
+    """稳定义务 ID：COB-<FAMILY>-<sha256(key|dimension|item)[:12]>。"""
+    payload = f"{typed_target_key}|{dimension_id}|{coverage_item}"
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]
+    return f"COB-{family.upper()}-{digest}"
+
+
+def _item_status(item: Any) -> str:
+    if not isinstance(item, dict):
+        return _STATUS_ACTIVE
+    status = item.get("status")
+    if status in {_STATUS_ACTIVE, _STATUS_DEPRECATED, _STATUS_PENDING}:
+        return status
+    # 缺省视为 active；未知状态不静默丢弃。
+    return _STATUS_ACTIVE
+
+
+def _is_pending(item: Any) -> bool:
+    return _item_status(item) == _STATUS_PENDING
+
+
+def _eligible(items: Iterable[Any]) -> list[dict]:
+    return [
+        item
+        for item in items
+        if isinstance(item, dict) and _item_status(item) != _STATUS_DEPRECATED
+    ]
+
+
+def _target_ids(artifacts: dict, target: dict) -> set[str]:
+    """返回与该目标关联的所有需求/规则 ID，用于策略与风险等级合并。"""
+    ids: set[str] = set()
+    target = target if isinstance(target, dict) else {}
+    if target.get("id"):
+        ids.add(str(target["id"]))
+    if target.get("requirement_id"):
+        ids.add(str(target["requirement_id"]))
+    if target.get("type") == "business_rule" and target.get("id"):
+        for rule in _rules(artifacts):
+            if rule.get("id") == target["id"]:
+                for requirement_id in rule.get("requirement_ids") or []:
+                    ids.add(str(requirement_id))
+    return ids
+
+
+def _target_priorities(artifacts: dict, target: dict) -> list[str]:
+    target = target if isinstance(target, dict) else {}
+    priorities: list[str] = []
+    if target.get("priority") in PRIORITY_TIERS:
+        priorities.append(target["priority"])
+
+    requirement_ids = _target_ids(artifacts, target)
+    for requirement in _requirements(artifacts):
+        if requirement.get("id") in requirement_ids and requirement.get("priority") in PRIORITY_TIERS:
+            priorities.append(requirement["priority"])
+    return priorities
+
+
+def determine_tier(artifacts: dict, target: dict, *, include_risk: bool = False) -> str:
+    """按需求优先级、策略风险与（可选）风险 IR 取最高风险层。"""
+    artifacts = artifacts if isinstance(artifacts, dict) else {}
+    tiers: list[str] = []
+
+    for priority in _target_priorities(artifacts, target):
+        tier = PRIORITY_TIERS.get(priority)
+        if tier:
+            tiers.append(tier)
+
+    strategy = artifacts.get("strategy_ir")
+    if isinstance(strategy, dict) and strategy.get("risk_level") in TIER_RANK:
+        tiers.append(strategy["risk_level"])
+
+    if include_risk:
+        risk_ir = artifacts.get("risk_ir")
+        target_ids = _target_ids(artifacts, target)
+        for risk in _dicts(risk_ir.get("risks")) if isinstance(risk_ir, dict) else []:
+            if risk.get("level") not in TIER_RANK:
+                continue
+            affected = {str(item) for item in risk.get("affected_requirements") or []}
+            if target_ids & affected:
+                tiers.append(risk["level"])
+
+    if not tiers:
+        # 缺省按 MEDIUM：宁可多生成，不静默漏项。
+        return "MEDIUM"
+    return max(tiers, key=lambda tier: TIER_RANK[tier])
+
+
+def _items_for_tier(dimension: dict, tier: str) -> list[dict]:
+    """按 risk_tiers 裁剪覆盖项；缺少某个 tier 时按 all 处理。"""
+    items = [item for item in dimension.get("coverage_items") or [] if isinstance(item, dict)]
+    risk_tiers = dimension.get("risk_tiers")
+    selected: Any = "all"
+    if isinstance(risk_tiers, dict):
+        selected = risk_tiers.get(tier, "all")
+    if selected == "all" or not isinstance(selected, list):
+        return items
+    allowed = set(selected)
+    return [item for item in items if item.get("id") in allowed]
+
+
+def _required_evidence(
+    dimension: dict,
+    expected_values: dict,
+) -> list[dict]:
+    evidence: list[dict] = []
+    for entry in dimension.get("required_evidence") or []:
+        if isinstance(entry, str):
+            field = entry
+            explicit_match = None
+        elif isinstance(entry, dict):
+            field = entry.get("field")
+            explicit_match = entry.get("match")
+        else:
+            continue
+        if not isinstance(field, str) or not field:
+            continue
+        match = explicit_match or _FIELD_MATCH_DEFAULTS.get(field, "present")
+        if match in {"equals", "enum"} and field not in expected_values:
+            # 没有可推导值时不能假装是精确匹配。
+            match = "present"
+        evidence.append({"field": field, "match": match})
+    return evidence
+
+
+def _make_raw(
+    *,
+    family: str,
+    dimension: dict,
+    coverage_item: str,
+    target: dict,
+    source_refs: Any,
+    status: str = "uncovered",
+    expected_values: dict | None = None,
+    question: str | None = None,
+) -> dict:
+    raw = {
+        "family": family,
+        "dimension_id": dimension.get("id"),
+        "coverage_item": coverage_item,
+        "target": dict(target),
+        "source_refs": source_refs if isinstance(source_refs, list) else [],
+        "status": status,
+    }
+    if expected_values:
+        raw["expected_values"] = expected_values
+    if question:
+        raw["question"] = question
+    return raw
+
+
+def _pending_question(req_id: str) -> str:
+    return f"需求 {req_id} 状态为 pending_confirmation，请确认需求后再生成覆盖义务。"
+
+
+def _generate_requirement(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    family = "requirement"
+    dimension_id = dimension.get("id")
+    obligations: list[dict] = []
+    for requirement in _eligible(_requirements(artifacts)):
+        req_id = requirement.get("id") or ""
+        target = {"type": "requirement", "id": req_id}
+        item_ids = {item.get("id") for item in items_for_tier(target)}
+        pending_source = _is_pending(requirement)
+        source_refs = requirement.get("source_refs") or []
+
+        if dimension_id == "REQ":
+            if "requirement" not in item_ids:
+                continue
+            obligations.append(_make_raw(
+                family=family,
+                dimension=dimension,
+                coverage_item="requirement",
+                target=target,
+                source_refs=source_refs,
+                status="pending" if pending_source else "uncovered",
+                expected_values={"requirement_id": req_id},
+                question=_pending_question(req_id) if pending_source else None,
+            ))
+        elif dimension_id == "AC":
+            if "acceptance_criterion" not in item_ids:
+                continue
+            criteria = requirement.get("acceptance_criteria")
+            criteria = criteria if isinstance(criteria, list) else []
+            if not criteria:
+                obligations.append(_make_raw(
+                    family=family,
+                    dimension=dimension,
+                    coverage_item="acceptance_criterion",
+                    target=target,
+                    source_refs=source_refs,
+                    status="pending",
+                    expected_values={"requirement_id": req_id},
+                    question=f"需求 {req_id} 缺少 acceptance_criteria，无法生成验收标准覆盖义务。",
+                ))
+                continue
+            for index, _criterion in enumerate(criteria):
+                criterion_target = {
+                    "type": "acceptance_criterion",
+                    "id": req_id,
+                    "index": index,
+                }
+                obligations.append(_make_raw(
+                    family=family,
+                    dimension=dimension,
+                    coverage_item="acceptance_criterion",
+                    target=criterion_target,
+                    source_refs=source_refs,
+                    status="pending" if pending_source else "uncovered",
+                    expected_values={"requirement_id": req_id},
+                    question=_pending_question(req_id) if pending_source else None,
+                ))
+    return obligations
+
+
+_BVA_DIMENSION = "BVA"
+_BVA_ITEMS = ("min", "min_inside", "min_outside", "max", "max_inside", "max_outside")
+
+
+def _first_present(value: dict, keys: Iterable[str]) -> tuple[bool, Any]:
+    for key in keys:
+        if key in value and value[key] is not None:
+            return True, value[key]
+    return False, None
+
+
+def _shift(value: Any, delta: int) -> Any:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError("non-numeric boundary")
+    return value + delta
+
+
+def _boundary_value(item_id: str, lower: Any, upper: Any, boundary: dict) -> Any:
+    step = 1
+    inclusive_min = boundary.get("inclusive_min", True)
+    inclusive_max = boundary.get("inclusive_max", True)
+    if item_id == "min":
+        return lower
+    if item_id == "min_inside":
+        return _shift(lower, step)
+    if item_id == "min_outside":
+        return _shift(lower, -step) if inclusive_min else lower
+    if item_id == "max":
+        return upper
+    if item_id == "max_inside":
+        return _shift(upper, -step)
+    if item_id == "max_outside":
+        return _shift(upper, step) if inclusive_max else upper
+    raise KeyError(item_id)
+
+
+def _generate_boundary(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    if dimension.get("id") != _BVA_DIMENSION:
+        return []
+    family = "boundary"
+    obligations: list[dict] = []
+    for requirement in _eligible(_requirements(artifacts)):
+        req_id = requirement.get("id") or ""
+        source_refs = requirement.get("source_refs") or []
+        pending_source = _is_pending(requirement)
+        for boundary in _dicts(requirement.get("boundaries")):
+            field = boundary.get("field") or boundary.get("name")
+            target = {"type": "requirement", "id": req_id}
+            if field:
+                target["field"] = field
+            selected = [item for item in items_for_tier(target) if item.get("id") in _BVA_ITEMS]
+
+            has_lower, lower = _first_present(boundary, ("min", "minimum"))
+            has_upper, upper = _first_present(boundary, ("max", "maximum"))
+
+            for item in selected:
+                item_id = item.get("id")
+                needs_lower = item_id in {"min", "min_inside", "min_outside"}
+                needs_upper = item_id in {"max", "max_inside", "max_outside"}
+                expected: dict = {}
+                question: str | None = None
+                status = "pending" if pending_source else "uncovered"
+
+                if not field:
+                    status = "pending"
+                    question = "边界缺少 field，无法推导 boundary_field。"
+                elif needs_lower and not has_lower:
+                    status = "pending"
+                    question = f"边界 {field} 缺少最小值 min，无法推导 {item_id} 的期望值。"
+                    expected = {"boundary_field": field}
+                elif needs_upper and not has_upper:
+                    status = "pending"
+                    question = f"边界 {field} 缺少最大值 max，无法推导 {item_id} 的期望值。"
+                    expected = {"boundary_field": field}
+                else:
+                    try:
+                        value = _boundary_value(item_id, lower, upper, boundary)
+                    except (KeyError, TypeError):
+                        status = "pending"
+                        value = None
+                        expected = {"boundary_field": field}
+                        question = f"边界 {field} 的值类型无法推导 {item_id} 的期望值。"
+                    else:
+                        expected = {"boundary_field": field, "boundary_value": value}
+
+                if pending_source:
+                    question = _pending_question(req_id)
+
+                obligations.append(_make_raw(
+                    family=family,
+                    dimension=dimension,
+                    coverage_item=item_id,
+                    target=target,
+                    source_refs=source_refs,
+                    status=status,
+                    expected_values=expected,
+                    question=question if status == "pending" else None,
+                ))
+    return obligations
+
+
+def _generate_functional(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    dimension_id = dimension.get("id")
+    if dimension_id not in {"EP-VALID", "EP-INVALID"}:
+        return []
+    coverage_item = "valid_partition" if dimension_id == "EP-VALID" else "invalid_partition"
+    family = "functional"
+    obligations: list[dict] = []
+    for requirement in _eligible(_requirements(artifacts)):
+        req_id = requirement.get("id") or ""
+        target = {"type": "requirement", "id": req_id}
+        item_ids = {item.get("id") for item in items_for_tier(target)}
+        if coverage_item not in item_ids:
+            continue
+        # 只有存在可划分的结构化输入时才生成有效/无效分区。
+        if not (
+            _has_any_key(requirement, ("inputs",))
+            or _has_any_key(requirement, ("boundaries",))
+            or _has_any_key(requirement, ("exceptions",))
+        ):
+            continue
+        pending_source = _is_pending(requirement)
+        obligations.append(_make_raw(
+            family=family,
+            dimension=dimension,
+            coverage_item=coverage_item,
+            target=target,
+            source_refs=requirement.get("source_refs") or [],
+            status="pending" if pending_source else "uncovered",
+            question=_pending_question(req_id) if pending_source else None,
+        ))
+    return obligations
+
+
+_EXCEPTION_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "TIMEOUT": ("timeout", "timed out", "超时"),
+    "RETRY": ("retry", "重试"),
+    "CANCEL": ("cancel", "取消"),
+    "CONCURRENCY": ("concurrent", "race", "lock", "并发", "竞争"),
+    "RESOURCE": ("resource", "exhaust", "memory", "disk", "资源", "耗尽"),
+    "DEPENDENCY": ("dependency", "third-party", "down", "依赖", "第三方"),
+    "PARTIAL": ("partial", "部分"),
+    "RECOVERY": ("recover", "restore", "恢复"),
+    "NETWORK": ("network", "offline", "disconnect", "断网", "网络"),
+    "RANGE": ("range", "out of bound", "越界", "范围"),
+    "TYPE": ("type", "类型"),
+    "FORMAT": ("format", "malformed", "invalid format", "格式"),
+    "NULL": ("null", "missing", "empty", "空值", "缺失"),
+}
+
+_THRESHOLD_DIMENSIONS = {"TIMEOUT", "RETRY", "RESOURCE"}
+
+
+def _classify_exception(text: str) -> str | None:
+    lowered = text.lower()
+    for dimension_id, keywords in _EXCEPTION_KEYWORDS.items():
+        if any(keyword in lowered for keyword in keywords):
+            return dimension_id
+    return None
+
+
+def _exception_text(exception: Any) -> str | None:
+    if isinstance(exception, str) and exception:
+        return exception
+    if isinstance(exception, dict):
+        for key in ("description", "text", "message"):
+            if isinstance(exception.get(key), str) and exception[key]:
+                return exception[key]
+    return None
+
+
+def _exception_policy_present(exception: Any, dimension_id: str) -> bool:
+    if not isinstance(exception, dict):
+        return False
+    if dimension_id == "TIMEOUT":
+        return exception.get("timeout_ms") is not None or exception.get("timeout") is not None
+    if dimension_id == "RETRY":
+        return exception.get("retry_count") is not None or exception.get("max_retries") is not None
+    if dimension_id == "RESOURCE":
+        return exception.get("limit") is not None or exception.get("threshold") is not None
+    return False
+
+
+def _threshold_question(text: str, dimension_id: str) -> str:
+    field = {
+        "TIMEOUT": "超时阈值",
+        "RETRY": "重试次数/退避策略",
+        "RESOURCE": "资源上限/阈值",
+    }[dimension_id]
+    return f"异常 '{text}' 缺少{field}，请补充后再生成覆盖义务。"
+
+
+def _exception_instances(
+    artifacts: dict,
+    dimension_id: str,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    obligations: list[dict] = []
+
+    for requirement in _eligible(_requirements(artifacts)):
+        req_id = requirement.get("id") or ""
+        target = {"type": "requirement", "id": req_id}
+        pending_source = _is_pending(requirement)
+        for exception in requirement.get("exceptions") or []:
+            text = _exception_text(exception)
+            if text is None:
+                continue
+            classification = _classify_exception(text)
+            if classification is None:
+                # 无法归类时在 NULL 维度生成 pending，绝不静默丢弃。
+                if dimension_id != "NULL":
+                    continue
+                status = "pending"
+                question = f"异常 '{text}' 无法归类到具体异常类型，请补充结构化异常信息。"
+            elif classification != dimension_id:
+                continue
+            elif dimension_id in _THRESHOLD_DIMENSIONS and not _exception_policy_present(
+                exception, dimension_id
+            ):
+                status = "pending"
+                question = _threshold_question(text, dimension_id)
+            else:
+                status = "uncovered"
+                question = None
+
+            if pending_source:
+                status = "pending"
+                question = _pending_question(req_id)
+
+            if status == "pending" and not question:
+                question = f"异常 '{text}' 信息不足，无法生成覆盖义务。"
+
+            selected = [
+                item for item in items_for_tier(target)
+                if item.get("id") is not None
+            ]
+            for item in selected:
+                obligations.append(_make_raw(
+                    family="exception",
+                    dimension=dimension,
+                    coverage_item=item["id"],
+                    target={"type": "requirement", "id": req_id, "exception": text},
+                    source_refs=requirement.get("source_refs") or [],
+                    status=status,
+                    question=question if status == "pending" else None,
+                ))
+
+    for rule in _eligible(_rules(artifacts)):
+        rule_id = rule.get("id") or ""
+        target = {"type": "business_rule", "id": rule_id}
+        pending_source = _is_pending(rule)
+        for exception in rule.get("exceptions") or []:
+            text = _exception_text(exception)
+            if text is None:
+                continue
+            classification = _classify_exception(text)
+            if classification is None:
+                if dimension_id != "NULL":
+                    continue
+                status = "pending"
+                question = f"异常 '{text}' 无法归类到具体异常类型，请补充结构化异常信息。"
+            elif classification != dimension_id:
+                continue
+            elif dimension_id in _THRESHOLD_DIMENSIONS and not _exception_policy_present(
+                exception, dimension_id
+            ):
+                status = "pending"
+                question = _threshold_question(text, dimension_id)
+            else:
+                status = "uncovered"
+                question = None
+
+            if pending_source:
+                status = "pending"
+                question = f"业务规则 {rule_id} 状态为 pending_confirmation，请确认规则后再生成覆盖义务。"
+
+            if status == "pending" and not question:
+                question = f"异常 '{text}' 信息不足，无法生成覆盖义务。"
+
+            selected = [
+                item for item in items_for_tier(target)
+                if item.get("id") is not None
+            ]
+            for item in selected:
+                obligations.append(_make_raw(
+                    family="exception",
+                    dimension=dimension,
+                    coverage_item=item["id"],
+                    target={
+                        "type": "business_rule",
+                        "id": rule_id,
+                        "condition": 0,
+                        "exception": text,
+                    },
+                    source_refs=rule.get("source_refs") or [],
+                    status=status,
+                    question=question if status == "pending" else None,
+                ))
+    return obligations
+
+
+def _generate_exception(
+    artifacts: dict,
+    dimension: dict,
+    items_for_tier: Callable[[dict], list[dict]],
+) -> list[dict]:
+    return _exception_instances(
+        artifacts,
+        str(dimension.get("id") or ""),
+        dimension,
+        items_for_tier,
+    )
+
+
+GENERATORS: dict[str, Callable[[dict, dict, Callable[[dict], list[dict]]], list[dict]]] = {
+    "requirement": _generate_requirement,
+    "functional": _generate_functional,
+    "boundary": _generate_boundary,
+    "exception": _generate_exception,
+}
+
+
+def _finalize_obligation(
+    raw: dict,
+    dimension: dict,
+    risk_level: str,
+) -> dict:
+    family = raw["family"]
+    target = raw["target"]
+    expected_values = raw.get("expected_values") or {}
+    status = raw.get("status", "uncovered")
+    obligation = {
+        "obligation_id": compute_obligation_id(
+            family,
+            typed_target_key(target),
+            dimension.get("id") or "",
+            raw["coverage_item"],
+        ),
+        "origin": "catalog",
+        "family": family,
+        "dimension_id": dimension.get("id"),
+        "coverage_item": raw["coverage_item"],
+        "technique": dimension.get("technique"),
+        "target": target,
+        "risk_level": risk_level,
+        "required_evidence": _required_evidence(
+            dimension,
+            expected_values,
+        ),
+        "source_refs": raw.get("source_refs") or [],
+        "status": status,
+        "covered_by": {"test_point_ids": [], "test_case_ids": []},
+        "disposition": None,
+    }
+    if expected_values:
+        obligation["expected_values"] = expected_values
+    if status == "pending":
+        obligation["question"] = raw.get("question") or "来源信息不足，无法生成覆盖义务。"
+    return obligation
+
+
+def derive_obligations(
+    artifacts: dict,
+    catalog: dict,
+    *,
+    tier_override: str | None = None,
+) -> list[dict]:
+    """从来源 IR 与目录生成稳定、可复现的覆盖义务列表。"""
+    if tier_override is not None and tier_override not in TIER_RANK:
+        raise ValueError(f"非法风险层 {tier_override!r}")
+    load_catalog_dict(catalog)
+    artifacts = artifacts if isinstance(artifacts, dict) else {}
+
+    def tier_for(target: dict) -> str:
+        if tier_override is not None:
+            return tier_override
+        return determine_tier(artifacts, target, include_risk=True)
+
+    obligations: list[dict] = []
+    seen: set[str] = set()
+    for family in catalog.get("families") or []:
+        family_id = family.get("id") if isinstance(family, dict) else None
+        generator = GENERATORS.get(family_id)
+        if generator is None:
+            raise ValueError(f"未注册 family {family_id!r} 的生成器")
+        for dimension in family.get("dimensions") or []:
+            if not isinstance(dimension, dict):
+                continue
+            applies_when = dimension.get("applies_when")
+            # 谓词是目录级的，用空目标求值以覆盖所有来源实例。
+            if not evaluate_predicate(applies_when, artifacts, {}):
+                continue
+
+            def items_for_tier(target: dict, dimension: dict = dimension) -> list[dict]:
+                return _items_for_tier(dimension, tier_for(target))
+
+            for raw in generator(artifacts, dimension, items_for_tier):
+                risk_level = tier_for(raw["target"])
+                obligation = _finalize_obligation(raw, dimension, risk_level)
+                obligation_id = obligation["obligation_id"]
+                if obligation_id in seen:
+                    continue
+                seen.add(obligation_id)
+                obligations.append(obligation)
+
+    obligations.sort(
+        key=lambda obligation: (
+            obligation["family"],
+            typed_target_key(obligation["target"]),
+            obligation["dimension_id"],
+            obligation["coverage_item"],
+        )
+    )
+    return obligations
