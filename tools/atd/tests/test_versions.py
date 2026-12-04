@@ -64,5 +64,20 @@ class VersionsTest(unittest.TestCase):
             self.assertEqual(manifest["version"], versions["adapter_claude_code"])
 
 
+    def test_progress_tools_in_contract(self):
+        contract = json.loads(
+            (ROOT / "tools/atd/tool_contract.json").read_text(encoding="utf-8")
+        )
+        names = {tool["name"] for tool in contract["tools"]}
+        self.assertTrue(
+            {"atd.emit_event", "atd.update_module", "atd.run_status"} <= names
+        )
+        self.assertEqual(contract["contract_version"], "1.8")
+        update_phase = next(
+            tool for tool in contract["tools"] if tool["name"] == "atd.update_phase"
+        )
+        self.assertIn("agent?", update_phase["inputs"])
+
+
 if __name__ == "__main__":
     unittest.main()

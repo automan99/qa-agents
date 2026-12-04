@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.7",
+  "contract_version": "1.8",
   "tools": [
     {
       "name": "atd.init_run",
@@ -52,8 +52,26 @@
     {
       "name": "atd.update_phase",
       "argv": ["python3", "tools/atd/cli.py", "update-phase"],
-      "inputs": ["run_dir", "phase", "status"],
+      "inputs": ["run_dir", "phase", "status", "agent?"],
       "outputs": ["run.json phase status"]
+    },
+    {
+      "name": "atd.emit_event",
+      "argv": ["python3", "tools/atd/cli.py", "emit-event"],
+      "inputs": ["run_dir", "event", "phase", "agent?", "module?", "status?", "message?", "artifact?"],
+      "outputs": ["event_record"]
+    },
+    {
+      "name": "atd.update_module",
+      "argv": ["python3", "tools/atd/cli.py", "update-module"],
+      "inputs": ["run_dir", "phase", "module", "status", "agent?"],
+      "outputs": ["module-progress.json"]
+    },
+    {
+      "name": "atd.run_status",
+      "argv": ["python3", "tools/atd/cli.py", "run-status"],
+      "inputs": ["run_dir"],
+      "outputs": ["run_status"]
     },
     {
       "name": "atd.doc_diff",

@@ -148,6 +148,20 @@ python3 tools/atd/cli.py migrate-run --run-dir <run> [--apply]
 
 `migrate-run` 先做 dry-run，检查哪些非草稿产物使用了非标准哈希或缺少台账条目；确认后再用 `--apply` 封存并补记。若产物哈希与现有台账条目对不上，就视为被篡改，直接拒绝。
 
+## 进度
+
+运行期进度由工具平面写入：
+
+```bash
+python3 tools/atd/cli.py update-phase --run-dir <run> --phase A1 --status running --agent requirement-analyzer
+python3 tools/atd/cli.py update-module --run-dir <run> --phase A6 --module order --status running
+python3 tools/atd/cli.py emit-event --run-dir <run> --event decision_required --phase A1 --message "..."
+python3 tools/atd/cli.py run-status --run-dir <run> --json
+```
+
+事件追加到 `<run>/logs/audit.jsonl`；模块进度写入
+`<run>/artifacts/module-progress.json`。`run-status` 是控制台与对话进度卡读取的确定性来源。
+
 ## 确定性
 
 - 只有工具平面能分配 ID、构建可追溯性、计算覆盖率、裁定门禁结果。
