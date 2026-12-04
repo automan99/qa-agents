@@ -1,6 +1,7 @@
 """确定性的设计与变更质量指标。"""
 from __future__ import annotations
 
+import re
 from collections import Counter
 from datetime import datetime, timezone
 
@@ -8,6 +9,51 @@ from .coverage import coverage_metrics as _coverage_metrics
 
 _RISK_WEIGHTS = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
 _HIGH_RISK = {"CRITICAL", "HIGH"}
+# spec §9.3.2：近似重复 Jaccard 告警阈值（仅 warning，不自动失败）。
+NEAR_DUPLICATE_JACCARD = 0.85
+_TOKEN_PATTERN = re.compile(r"[a-z0-9_]+|[一-鿿]")
+
+
+def _text_tokens(value: object) -> set[str]:
+    if isinstance(value, str):
+        return set(_TOKEN_PATTERN.findall(value.lower()))
+    if isinstance(value, dict):
+        tokens: set[str] = set()
+        for item in value.values():
+            tokens.update(_text_tokens(item))
+        return tokens
+    if isinstance(value, (list, tuple)):
+        tokens = set()
+        for item in value:
+            tokens.update(_text_tokens(item))
+        return tokens
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return {str(value)}
+    return set()
+
+
+def _case_tokens(case: dict) -> set[str]:
+    tokens = _text_tokens(case.get("steps"))
+    tokens.update(_text_tokens(case.get("expected_results")))
+    return tokens
+
+
+def near_duplicate_warnings(
+    cases: list[dict], threshold: float = NEAR_DUPLICATE_JACCARD
+) -> int:
+    """统计 Jaccard ≥ threshold 的近似重复用例对（只告警）。"""
+    token_sets = [
+        tokens for tokens in (_case_tokens(case) for case in cases) if tokens
+    ]
+    warnings = 0
+    for index, left in enumerate(token_sets):
+        for right in token_sets[index + 1:]:
+            union = left | right
+            if not union:
+                continue
+            if len(left & right) / len(union) + 1e-9 >= threshold:
+                warnings += 1
+    return warnings
 # 九项质量自检的机器可校验键；缺任一键即视为未通过。
 _QUALITY_SELF_CHECK_KEYS = (
     "correctness",
@@ -426,6 +472,7 @@ def compute_design_metrics(artifacts: dict, traceability: dict) -> dict:
             acceptance_covered, len(requirements)
         ),
         "duplicate_rate": _ratio(duplicate_count, len(cases)),
+        "near_duplicate_warnings": near_duplicate_warnings(cases),
         "unsupported_assumption_rate": _ratio(
             unsupported_assumptions, len(requirements)
         ),

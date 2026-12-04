@@ -116,5 +116,29 @@ class ChangeMetricsTest(unittest.TestCase):
         self.assertEqual(metrics["affected_assets"], 2)
 
 
+class NearDuplicateMetricTest(unittest.TestCase):
+    def test_near_duplicate_pairs_are_reported_as_warnings(self):
+        from tools.atd.metrics import near_duplicate_warnings
+
+        cases = [
+            {
+                "case_id": "TC-1",
+                "steps": ["提交金额为 0 的订单"],
+                "expected_results": ["返回 HTTP 400"],
+            },
+            {
+                "case_id": "TC-2",
+                "steps": ["提交金额为 0 的订单"],
+                "expected_results": ["返回 HTTP 400"],
+            },
+            {
+                "case_id": "TC-3",
+                "steps": ["提交有效金额 200 的订单"],
+                "expected_results": ["创建成功"],
+            },
+        ]
+        self.assertEqual(near_duplicate_warnings(cases), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
