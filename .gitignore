@@ -3,3 +3,5 @@ __pycache__/
 dist/
 .atd/
 .superpowers/
+console/node_modules/
+console/dist/

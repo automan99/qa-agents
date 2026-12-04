@@ -22,7 +22,7 @@
 - All file access is confined to `config.root` (the `.atd` directory) plus read-only repo assets (`orchestration/`, `runtime/`, `skills/`, `methods/`, `rules/`).
 - Project IDs, run IDs, artifact keys, and rule IDs are validated; no `..` or absolute paths.
 - JSON error shape for every handled failure: `{"error": "<code>", "message": "<human readable>"}`.
-- Tests: `node --import tsx --test test` from `console/`. Use `app.inject()` for routes; use temp directories for run/rule fixtures.
+- Tests: `node --import tsx --test test/*.test.ts` from `console/`. Use `app.inject()` for routes; use temp directories for run/rule fixtures.
 - No LLM calls, no pipeline execution.
 
 ## Review Focus
@@ -86,7 +86,7 @@ console/
 
 - [ ] **Step 1: Scaffold and install**
 
-Create `console/package.json` with scripts `build: tsc -p tsconfig.json`, `test: node --import tsx --test test`, `dev: tsx watch src/main.ts`, `start: node dist/main.js`; deps `fastify@^5.2.0`, `yaml@^2.6.0`; dev deps `@types/node@^22.10.0`, `tsx@^4.19.0`, `typescript@^5.7.0`; `"engines": {"node": ">=20"}`.
+Create `console/package.json` with scripts `build: tsc -p tsconfig.json`, `test: node --import tsx --test test/*.test.ts`, `dev: tsx watch src/main.ts`, `start: node dist/main.js`; deps `fastify@^5.2.0`, `yaml@^2.6.0`; dev deps `@types/node@^22.10.0`, `tsx@^4.19.0`, `typescript@^5.7.0`; `"engines": {"node": ">=20"}`.
 
 Create `console/tsconfig.json`: `target ES2022`, `module NodeNext`, `moduleResolution NodeNext`, `strict true`, `outDir dist`, `rootDir src`, `skipLibCheck true`.
 
