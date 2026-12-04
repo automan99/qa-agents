@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "review-obligations.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["obligations"],
+      "properties": {
+        "artifact_type": { "const": "review_obligations" },
+        "obligations": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "obligation_id",
+              "family",
+              "coverage_item",
+              "target",
+              "required_evidence",
+              "source_refs",
+              "rationale"
+            ],
+            "properties": {
+              "obligation_id": { "type": "string", "minLength": 1 },
+              "family": { "type": "string", "minLength": 1 },
+              "dimension_id": { "type": "string" },
+              "coverage_item": { "type": "string", "minLength": 1 },
+              "technique": { "type": "string" },
+              "target": { "type": "object", "minProperties": 1 },
+              "risk_level": {
+                "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+              },
+              "required_evidence": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "object", "minProperties": 1 }
+              },
+              "expected_values": { "type": "object" },
+              "source_refs": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "object" }
+              },
+              "rationale": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  ]
+}

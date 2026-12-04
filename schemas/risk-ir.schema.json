@@ -30,9 +30,26 @@
                 "items": { "type": "string" }
               },
               "mitigation": { "type": "string", "minLength": 1 },
+              "obligation_ids": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
               "cross_module": { "type": "boolean" }
             },
             "additionalProperties": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["schema_version"],
+        "properties": { "schema_version": { "const": "2.0" } }
+      },
+      "then": {
+        "properties": {
+          "risks": {
+            "items": { "required": ["obligation_ids"] }
           }
         }
       }
