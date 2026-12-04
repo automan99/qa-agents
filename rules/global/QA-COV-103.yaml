@@ -1,0 +1,18 @@
+id: QA-COV-103
+name: 风险义务必须闭环
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - coverage_ledger_contains_risk_obligation
+instruction:
+  - HIGH/CRITICAL 风险义务必须为 covered / not_applicable / waived
+  - pending 与待批 N/A 不得通过风险闭环
+validation:
+  - risk_obligation_status_complete
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

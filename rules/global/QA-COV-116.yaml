@@ -1,0 +1,19 @@
+id: QA-COV-116
+name: 策略声明覆盖目标
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - artifact_contains_strategy_coverage_targets
+instruction:
+  - strategy-ir.coverage_targets 必须按 family 与 risk tier 声明目标
+  - 声明不得低于全局目录最低要求
+  - 缺失 family 或风险层目标视为 blocker
+validation:
+  - coverage_targets_declared
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

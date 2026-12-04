@@ -1,0 +1,19 @@
+id: QA-COV-110
+name: 异常路径覆盖完整
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - coverage_family_exception_present
+instruction:
+  - 空值、格式、类型、越界、超时、网络、重试、部分成功、并发、资源、恢复、取消、依赖失败必须覆盖
+  - pending 异常义务必须写明问题说明
+  - 异常证据必须携带 invalid_input/failure_mode 与 expected_error/recovery
+validation:
+  - exception_coverage_complete
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

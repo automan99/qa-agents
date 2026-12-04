@@ -1,0 +1,18 @@
+id: QA-COV-113
+name: 高风险 pending 阻塞
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - coverage_ledger_contains_high_risk_obligation
+instruction:
+  - HIGH/CRITICAL 义务不得停留在 pending 或待批 N/A
+  - 必须 covered、人工豁免或正式 N/A
+validation:
+  - pending_blocks_high_risk
+risk_tiers: [CRITICAL, HIGH]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

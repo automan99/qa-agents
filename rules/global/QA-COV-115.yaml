@@ -1,0 +1,19 @@
+id: QA-COV-115
+name: 评审员义务已处置
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - artifact_contains_review_obligations
+instruction:
+  - 评审员遗漏义务必须合并入台账
+  - 每条评审员义务必须完成处置
+  - reviewer 家族义务不得停留在非终态
+validation:
+  - reviewer_obligations_addressed
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

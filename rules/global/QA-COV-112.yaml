@@ -1,0 +1,19 @@
+id: QA-COV-112
+name: 无重复义务处置
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - artifact_contains_coverage_ledger
+instruction:
+  - 同一义务不得在台账、处置提议或豁免中重复出现
+  - 已 covered 的义务不得再申请豁免
+  - 一个义务只能有一种最终处置
+validation:
+  - no_duplicate_obligation_disposition
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true
