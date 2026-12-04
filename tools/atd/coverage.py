@@ -488,6 +488,9 @@ def compute_obligation_id(
 def _item_status(item: Any) -> str:
     if not isinstance(item, dict):
         return _STATUS_ACTIVE
+    # Interface IR 使用布尔 `deprecated` 标记退役操作。
+    if item.get("deprecated") is True:
+        return _STATUS_DEPRECATED
     status = item.get("status")
     if status in {_STATUS_ACTIVE, _STATUS_DEPRECATED, _STATUS_PENDING}:
         return status
@@ -894,7 +897,7 @@ def _generate_collection(
                 dimension=dimension,
                 coverage_item=item_id,
                 target=target,
-                source_refs=[],
+                source_refs=_stable_source_refs("boundary:COLLECTION"),
                 status="pending",
                 question="存在数据实体但缺少集合来源/容量声明，无法生成集合覆盖义务。",
             ))
@@ -2405,6 +2408,15 @@ def _entry_mutations(entry: dict) -> set[str]:
     return results
 
 
+def _stable_source_refs(section: str) -> list[dict]:
+    """无来源实例时使用的稳定目录引用，保证 source_refs 非空。"""
+    return [{"document": "coverage/catalog.yaml", "section": section}]
+
+
+def _entry_pending(entry: dict) -> bool:
+    return any(_is_pending(source) for source in _entry_sources(entry))
+
+
 def _generate_data(
     artifacts: dict,
     dimension: dict,
@@ -2417,10 +2429,26 @@ def _generate_data(
     obligations: list[dict] = []
 
     if dimension_id == "CRUD":
+        if not entries:
+            target = {"type": "data_entity", "id": "data"}
+            if _item_selected(items_for_tier, target, _CRUD_ITEMS[0]):
+                obligations.append(_make_raw(
+                    family="data",
+                    dimension=dimension,
+                    coverage_item=_CRUD_ITEMS[0],
+                    target=target,
+                    source_refs=_stable_source_refs("data:CRUD"),
+                    status="pending",
+                    question=(
+                        "存在 data_relation 模型但缺少可用实体声明，"
+                        "无法生成 CRUD 覆盖义务。"
+                    ),
+                ))
+            return obligations
         for entry in entries:
             name = entry["name"]
             target = {"type": "data_entity", "id": name, "entity": name}
-            base_status = "pending" if _is_pending(entry["source"]) else "uncovered"
+            base_status = "pending" if _entry_pending(entry) else "uncovered"
             for item_id in _CRUD_ITEMS:
                 if not _item_selected(items_for_tier, target, item_id):
                     continue
@@ -2439,10 +2467,26 @@ def _generate_data(
         return obligations
 
     if dimension_id == "CONSTRAINT":
+        if not entries:
+            target = {"type": "data_entity", "id": "data"}
+            if _item_selected(items_for_tier, target, "required"):
+                obligations.append(_make_raw(
+                    family="data",
+                    dimension=dimension,
+                    coverage_item="required",
+                    target=target,
+                    source_refs=_stable_source_refs("data:CONSTRAINT"),
+                    status="pending",
+                    question=(
+                        "存在 data_relation 模型但缺少可用实体声明，"
+                        "无法生成约束覆盖义务。"
+                    ),
+                ))
+            return obligations
         for entry in entries:
             name = entry["name"]
             base_target = {"type": "data_entity", "id": name, "entity": name}
-            base_status = "pending" if _is_pending(entry["source"]) else "uncovered"
+            base_status = "pending" if _entry_pending(entry) else "uncovered"
             if not entry["constraints"]:
                 if _item_selected(items_for_tier, base_target, "required"):
                     obligations.append(_make_raw(
@@ -2514,14 +2558,30 @@ def _generate_data(
                     target = {"type": "data_mutation", "id": operation}
                     if not _item_selected(items_for_tier, target, item_id):
                         continue
+                    operation_refs: list = []
+                    operation_pending = False
+                    for entry in entries:
+                        if operation not in _entry_mutations(entry):
+                            continue
+                        operation_refs.extend(entry["source_refs"])
+                        if _entry_pending(entry):
+                            operation_pending = True
+                    status = "pending" if operation_pending else "uncovered"
                     obligations.append(_make_raw(
                         family="data",
                         dimension=dimension,
                         coverage_item=item_id,
                         target=target,
-                        source_refs=[],
-                        status="uncovered",
+                        source_refs=(
+                            operation_refs
+                            or _stable_source_refs(f"data:{dimension_id}")
+                        ),
+                        status=status,
                         expected_values={"operation": operation},
+                        question=(
+                            _pending_question(operation)
+                            if operation_pending else None
+                        ),
                     ))
                 return obligations
             for entry in entries:
@@ -2549,10 +2609,20 @@ def _generate_data(
             for entry in entries:
                 name = entry["name"]
                 declared = _entry_has_signal(entry, keys)
+                pending_source = _entry_pending(entry)
                 target = {"type": "data_entity", "id": name, "entity": name}
                 if not _item_selected(items_for_tier, target, item_id):
                     continue
-                status = "uncovered" if declared else "pending"
+                if pending_source:
+                    status = "pending"
+                    question = _pending_question(name)
+                else:
+                    status = "uncovered" if declared else "pending"
+                    question = (
+                        None if declared else
+                        f"实体 {name} 缺少 {item_id} 相关声明，"
+                        "无法生成覆盖义务。"
+                    )
                 obligations.append(_make_raw(
                     family="data",
                     dimension=dimension,
@@ -2561,11 +2631,7 @@ def _generate_data(
                     source_refs=entry["source_refs"],
                     status=status,
                     expected_values={"entity": name},
-                    question=(
-                        None if declared else
-                        f"实体 {name} 缺少 {item_id} 相关声明，"
-                        "无法生成覆盖义务。"
-                    ),
+                    question=question,
                 ))
             if obligations:
                 return obligations
@@ -2577,7 +2643,7 @@ def _generate_data(
                     dimension=dimension,
                     coverage_item=item_id,
                     target=target,
-                    source_refs=[],
+                    source_refs=_stable_source_refs(f"data:{dimension_id}"),
                     status="pending",
                     question="缺少数据实体/操作声明，无法生成覆盖义务。",
                 ))
@@ -2619,12 +2685,14 @@ def _interface_target(interface: dict) -> dict:
 
 
 def _interface_operations(artifacts: dict) -> list[dict]:
-    operations = list(_eligible(_interfaces(artifacts)))
-    if operations:
-        return operations
+    interfaces = _dicts(_interfaces(artifacts))
+    if interfaces:
+        # Interface IR 一旦存在即以其为准；即使全部退役也不再回退到需求声明。
+        return _eligible(interfaces)
+    operations: list[dict] = []
     for requirement in _eligible(_requirements(artifacts)):
         for index, declaration in enumerate(_dicts(requirement.get("interfaces"))):
-            if not isinstance(declaration, dict):
+            if not isinstance(declaration, dict) or declaration.get("deprecated") is True:
                 continue
             operation = dict(declaration)
             operation.setdefault(
@@ -3232,14 +3300,21 @@ def _generate_quality(
         if not _item_selected(items_for_tier, target, item_id):
             continue
         declared, value = _signal_value([requirement], keys)
-        status = "uncovered" if declared else "pending"
+        if _is_pending(requirement):
+            status = "pending"
+            question = _pending_question(requirement_id)
+        elif declared:
+            status = "uncovered"
+            question = None
+        else:
+            status = "pending"
+            question = (
+                f"非功能需求 {requirement_id} 未声明 {item_id} 的阈值/矩阵/信号，"
+                "无法生成可验证的非功能覆盖义务。"
+            )
         expected: dict = {"requirement_id": requirement_id}
         if declared and isinstance(value, (str, int, float)) and not isinstance(value, bool):
             expected["expected_threshold"] = value
-        question = None if declared else (
-            f"非功能需求 {requirement_id} 未声明 {item_id} 的阈值/矩阵/信号，"
-            "无法生成可验证的非功能覆盖义务。"
-        )
         obligations.append(_make_raw(
             family="quality",
             dimension=dimension,
@@ -3332,7 +3407,18 @@ def _generate_security(
         if not _item_selected(items_for_tier, target, item_id):
             continue
         declared, _value = _signal_value([source["source"]], keys)
-        status = "uncovered" if declared else "pending"
+        if _is_pending(source["source"]):
+            status = "pending"
+            question = _pending_question(source["id"])
+        elif declared:
+            status = "uncovered"
+            question = None
+        else:
+            status = "pending"
+            question = (
+                f"{source['kind']} {source['id']} 未声明 {item_id} 安全要求，"
+                "无法生成安全覆盖义务。"
+            )
         obligations.append(_make_raw(
             family="security",
             dimension=dimension,
@@ -3341,11 +3427,7 @@ def _generate_security(
             source_refs=source["source_refs"],
             status=status,
             expected_values={"security_control": item_id},
-            question=(
-                None if declared else
-                f"{source['kind']} {source['id']} 未声明 {item_id} 安全要求，"
-                "无法生成安全覆盖义务。"
-            ),
+            question=question,
         ))
     return obligations
 
@@ -3382,6 +3464,8 @@ def _temporal_field_entries(artifacts: dict) -> list[dict]:
             raw_fields = requirement.get(key)
             if isinstance(raw_fields, dict):
                 raw_fields = [raw_fields]
+            elif isinstance(raw_fields, (str, int, float)) and not isinstance(raw_fields, bool):
+                raw_fields = [raw_fields]
             if not isinstance(raw_fields, list):
                 continue
             for index, raw in enumerate(raw_fields):
@@ -3389,6 +3473,8 @@ def _temporal_field_entries(artifacts: dict) -> list[dict]:
                     field = {"field": raw}
                 elif isinstance(raw, dict):
                     field = dict(raw)
+                elif isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                    field = {"field": str(raw)}
                 else:
                     continue
                 name = (
@@ -3521,6 +3607,10 @@ def _generate_time(
                 status = "pending"
                 question = f"时间字段 {name} 未声明时钟偏移容忍度，无法生成覆盖义务。"
 
+        if _is_pending(requirement):
+            status = "pending"
+            question = _pending_question(requirement_id)
+
         target = {
             "type": "temporal_field",
             "id": name,
@@ -3575,6 +3665,8 @@ def _locale_field_entries(artifacts: dict) -> list[dict]:
             raw_fields = requirement.get(key)
             if isinstance(raw_fields, dict):
                 raw_fields = [raw_fields]
+            elif isinstance(raw_fields, (str, int, float)) and not isinstance(raw_fields, bool):
+                raw_fields = [raw_fields]
             if not isinstance(raw_fields, list):
                 continue
             for index, raw in enumerate(raw_fields):
@@ -3582,6 +3674,8 @@ def _locale_field_entries(artifacts: dict) -> list[dict]:
                     field = {"field": raw}
                 elif isinstance(raw, dict):
                     field = dict(raw)
+                elif isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                    field = {"field": str(raw)}
                 else:
                     continue
                 name = (
@@ -3632,7 +3726,18 @@ def _generate_i18n(
             "currency" in entry["roles"] or declared
         ):
             declared = False
-        status = "uncovered" if declared else "pending"
+        if _is_pending(requirement):
+            status = "pending"
+            question = _pending_question(entry["requirement_id"])
+        elif declared:
+            status = "uncovered"
+            question = None
+        else:
+            status = "pending"
+            question = (
+                f"本地化字段 {name} 未声明 {item_id} 处理策略，"
+                "无法生成国际化覆盖义务。"
+            )
         target = {
             "type": "locale_field",
             "id": name,
@@ -3641,9 +3746,6 @@ def _generate_i18n(
         }
         if not _item_selected(items_for_tier, target, item_id):
             continue
-        question = None if declared else (
-            f"本地化字段 {name} 未声明 {item_id} 处理策略，无法生成国际化覆盖义务。"
-        )
         obligations.append(_make_raw(
             family="i18n",
             dimension=dimension,
@@ -3711,17 +3813,15 @@ def extract_parameters(artifacts: dict) -> dict:
         for key in ("constraints", "constraint"):
             constraints.extend(_dicts(candidate.get(key)))
 
-    if model is None:
-        for interface in _eligible(_interfaces(artifacts)):
-            for parameter in _dicts(interface.get("parameters")):
-                add_factor(parameter.get("name"), _parameter_levels(parameter))
-        if factors:
-            source = "interface"
-            source_refs = [
-                ref
-                for interface in _eligible(_interfaces(artifacts))
-                for ref in (interface.get("source_refs") or [])
-            ]
+    # Interface IR 因子始终合并（即使存在 parameter_model），按名称去重。
+    interface_refs: list = []
+    for interface in _eligible(_interfaces(artifacts)):
+        for parameter in _dicts(interface.get("parameters")):
+            add_factor(parameter.get("name"), _parameter_levels(parameter))
+        interface_refs.extend(interface.get("source_refs") or [])
+    if model is None and factors:
+        source = "interface"
+        source_refs = interface_refs
 
     for requirement in _eligible(_requirements(artifacts)):
         for key in ("parameters", "inputs", "factors"):
@@ -3885,7 +3985,10 @@ def _generate_data_parameter(artifacts: dict, dimension: dict) -> list[dict]:
     factors = parameters.get("factors") or []
     model = parameters.get("model")
     model_id = parameters.get("model_id") or "parameters"
-    source_refs = parameters.get("source_refs") or []
+    source_refs = (
+        parameters.get("source_refs")
+        or _stable_source_refs("data:PARAM")
+    )
 
     if not factors:
         return [_make_raw(
@@ -3985,6 +4088,12 @@ def _finalize_obligation(
     target = raw["target"]
     expected_values = raw.get("expected_values") or {}
     status = raw.get("status", "uncovered")
+    source_refs = raw.get("source_refs") or []
+    if not source_refs:
+        # 义务必须可追溯；无来源实例时回退到稳定的目录引用。
+        source_refs = _stable_source_refs(
+            f"{family}:{dimension.get('id') or ''}:{raw['coverage_item']}"
+        )
     obligation = {
         "obligation_id": compute_obligation_id(
             family,
@@ -4003,7 +4112,7 @@ def _finalize_obligation(
             dimension,
             expected_values,
         ),
-        "source_refs": raw.get("source_refs") or [],
+        "source_refs": source_refs,
         "status": status,
         "covered_by": {"test_point_ids": [], "test_case_ids": []},
         "disposition": None,

@@ -9,10 +9,32 @@ from tools.atd.coverage import (
     load_catalog,
     typed_target_key,
 )
+from tools.atd.validate import validate_artifact
 
 ROOT = Path(__file__).resolve().parents[3]
 CATALOG = load_catalog(ROOT / "coverage" / "catalog.yaml")
+SCHEMAS = ROOT / "schemas"
 SOURCE = [{"document": "PRD-1", "version": "v1", "section": "1"}]
+HASH = "sha256:" + "a" * 64
+
+
+def envelope(artifact_id: str, artifact_type: str) -> dict:
+    return {
+        "artifact_id": artifact_id,
+        "artifact_type": artifact_type,
+        "schema_version": "1.0",
+        "project_id": "P1",
+        "task_id": "T1",
+        "source_refs": [{"document": "PRD-1@v1#1"}],
+        "created_by": "test",
+        "created_at": "2026-12-04T10:00:00Z",
+        "version": 1,
+        "content_hash": HASH,
+        "status": "draft",
+        "quality_status": "pending",
+        "lineage": [],
+        "supersedes": None,
+    }
 
 
 def boundary_artifacts(version="v1"):
@@ -674,10 +696,16 @@ class DataInterfaceTest(unittest.TestCase):
         artifacts["interface_ir"]["interfaces"][0]["responses"].remove("400")
         artifacts["interface_ir"]["interfaces"][0]["response_details"].pop("400")
         obligations = derive_obligations(artifacts, CATALOG)
-        self.assertTrue(any(
-            o["family"] == "interface" and o["status"] == "pending"
-            for o in obligations
-        ))
+        missing_4xx = [
+            o for o in obligations
+            if o["family"] == "interface" and o["dimension_id"] == "STATUS-4XX"
+        ]
+        self.assertTrue(missing_4xx)
+        self.assertEqual(
+            {o["coverage_item"] for o in missing_4xx}, {"status_4xx"}
+        )
+        self.assertTrue(all(o["status"] == "pending" for o in missing_4xx))
+        self.assertTrue(all(o.get("question") for o in missing_4xx))
 
     def test_data_crud_and_constraints(self):
         artifacts = {
@@ -825,4 +853,235 @@ class QualityTimeI18nTest(unittest.TestCase):
             if item["values"] == {"a": 2, "b": "y"}
         }
         self.assertEqual(covered, expected)
+
+
+class ReviewFixTest(unittest.TestCase):
+    def test_data_mutation_pending_confirmation_is_pending(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-DATA-PENDING", "type": "data_relation",
+                "description": "pending", "status": "pending_confirmation",
+                "entities": [{
+                    "name": "order", "fields": ["id"],
+                    "operations": [{"name": "createOrder", "method": "POST"}],
+                }],
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        idempotency = [
+            o for o in obligations
+            if o["family"] == "data" and o["dimension_id"] == "IDEMPOTENCY"
+        ]
+        self.assertTrue(idempotency)
+        for obligation in idempotency:
+            self.assertEqual(obligation["status"], "pending")
+            self.assertTrue(obligation.get("question"))
+
+    def test_data_lifecycle_signal_pending_confirmation_is_pending(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-RET-PENDING", "type": "data_relation",
+                "description": "pending", "status": "pending_confirmation",
+                "entities": [{
+                    "name": "order", "fields": ["id"], "retention_days": 30,
+                }],
+            }]},
+        }
+        retention = [
+            o for o in derive_obligations(artifacts, CATALOG)
+            if o["family"] == "data" and o["dimension_id"] == "RETENTION"
+        ]
+        self.assertTrue(retention)
+        for obligation in retention:
+            self.assertEqual(obligation["status"], "pending")
+            self.assertTrue(obligation.get("question"))
+
+    def test_quality_pending_confirmation_is_pending(self):
+        artifacts = {
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-Q-PENDING", "title": "perf", "description": "d",
+                "type": "nonfunctional", "priority": "P1",
+                "acceptance_criteria": ["fast"], "source_refs": SOURCE,
+                "trust_level": "explicit_requirement", "confidence": 1.0,
+                "status": "pending_confirmation",
+                "performance": {"response_time_ms": 100},
+            }]},
+        }
+        perf = [
+            o for o in derive_obligations(artifacts, CATALOG)
+            if o["family"] == "quality" and o["dimension_id"] == "PERF"
+        ]
+        self.assertTrue(perf)
+        for obligation in perf:
+            self.assertEqual(obligation["status"], "pending")
+            self.assertTrue(obligation.get("question"))
+
+    def test_security_pending_confirmation_is_pending(self):
+        artifacts = {
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-S-PENDING", "title": "secure", "description": "d",
+                "type": "functional", "priority": "P1",
+                "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+                "trust_level": "explicit_requirement", "confidence": 1.0,
+                "status": "pending_confirmation",
+                "security": {"authn": True},
+            }]},
+        }
+        security = [
+            o for o in derive_obligations(artifacts, CATALOG)
+            if o["family"] == "security"
+        ]
+        self.assertTrue(security)
+        for obligation in security:
+            self.assertEqual(obligation["status"], "pending")
+            self.assertTrue(obligation.get("question"))
+
+    def test_time_pending_confirmation_is_pending(self):
+        artifacts = {
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-T-PENDING", "title": "time", "description": "d",
+                "type": "functional", "priority": "P1",
+                "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+                "trust_level": "explicit_requirement", "confidence": 1.0,
+                "status": "pending_confirmation",
+                "temporal_fields": [{
+                    "field": "expire_at", "format": "ISO-8601", "timezone": "UTC",
+                }],
+            }]},
+        }
+        tz = [
+            o for o in derive_obligations(artifacts, CATALOG)
+            if o["family"] == "time" and o["dimension_id"] == "TZ"
+        ]
+        self.assertTrue(tz)
+        for obligation in tz:
+            self.assertEqual(obligation["status"], "pending")
+            self.assertTrue(obligation.get("question"))
+
+    def test_i18n_pending_confirmation_is_pending(self):
+        artifacts = {
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-I-PENDING", "title": "i18n", "description": "d",
+                "type": "functional", "priority": "P1",
+                "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+                "trust_level": "explicit_requirement", "confidence": 1.0,
+                "status": "pending_confirmation",
+                "locale_fields": [{"field": "name", "unicode": True}],
+            }]},
+        }
+        unicode_items = [
+            o for o in derive_obligations(artifacts, CATALOG)
+            if o["family"] == "i18n" and o["dimension_id"] == "UNICODE"
+        ]
+        self.assertTrue(unicode_items)
+        for obligation in unicode_items:
+            self.assertEqual(obligation["status"], "pending")
+            self.assertTrue(obligation.get("question"))
+
+    def test_interface_and_model_factors_are_merged(self):
+        parameters = extract_parameters({
+            "test_model_ir": {"models": [{
+                "id": "TM-MERGE", "type": "parameter_model",
+                "description": "d",
+                "parameters": [{"name": "model_factor", "levels": [1, 2]}],
+            }]},
+            "interface_ir": {"interfaces": [{
+                "id": "IF-MERGE",
+                "parameters": [{"name": "iface_factor", "enum": ["a", "b"]}],
+            }]},
+        })
+        self.assertEqual(
+            {factor["name"] for factor in parameters["factors"]},
+            {"model_factor", "iface_factor"},
+        )
+        self.assertEqual(parameters["source"], "parameter_model")
+
+    def test_deprecated_interface_generates_no_obligations(self):
+        artifacts = interface_artifacts()
+        artifacts["interface_ir"]["interfaces"][0]["deprecated"] = True
+        obligations = derive_obligations(artifacts, CATALOG)
+        self.assertFalse(any(o["family"] == "interface" for o in obligations))
+
+    def test_data_relation_without_entities_is_pending(self):
+        artifacts = {
+            "test_model_ir": {"models": [{
+                "id": "TM-NO-ENTITIES", "type": "data_relation",
+                "description": "no entities",
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        data = [o for o in obligations if o["family"] == "data"]
+        self.assertTrue(data)
+        self.assertTrue(all(o["status"] == "pending" for o in data))
+        self.assertTrue(all(o.get("question") for o in data))
+
+    def test_all_obligations_have_source_refs(self):
+        artifacts = {
+            "test_model_ir": {"models": [
+                {
+                    "id": "TM-NOREF", "type": "data_relation",
+                    "description": "d",
+                    "entities": [{"name": "order", "fields": ["id"]}],
+                },
+                {
+                    "id": "TM-PARAM-NOREF", "type": "parameter_model",
+                    "description": "d",
+                    "parameters": [
+                        {"name": "a", "levels": [1, 2]},
+                        {"name": "b", "levels": ["x", "y"]},
+                    ],
+                },
+            ]},
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-NOREF", "title": "no refs", "description": "d",
+                "type": "functional", "priority": "P1",
+                "temporal_fields": [{"field": "expire_at"}],
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        self.assertTrue(obligations)
+        for obligation in obligations:
+            self.assertTrue(obligation["source_refs"], obligation["obligation_id"])
+
+    def test_scalar_temporal_and_locale_fields_are_pending(self):
+        artifacts = {
+            "requirement_ir": {"requirements": [{
+                "id": "REQ-SCALAR", "title": "scalar", "description": "d",
+                "type": "functional", "priority": "P1",
+                "acceptance_criteria": ["ok"], "source_refs": SOURCE,
+                "trust_level": "explicit_requirement", "confidence": 1.0,
+                "status": "active",
+                "temporal_fields": "expire_at",
+                "locale_fields": "currency_code",
+            }]},
+        }
+        obligations = derive_obligations(artifacts, CATALOG)
+        self.assertTrue(any(
+            o["family"] == "time" and o["status"] == "pending"
+            for o in obligations
+        ))
+        self.assertTrue(any(
+            o["family"] == "i18n" and o["status"] == "pending"
+            for o in obligations
+        ))
+
+    def test_parameter_model_schema_accepts_l4_fields(self):
+        data = {
+            **envelope("TM-IR-L4", "test_model_ir"),
+            "models": [{
+                "id": "TM-L4", "type": "parameter_model",
+                "description": "checkout",
+                "parameters": [
+                    {"name": "channel", "levels": ["web", "app"]},
+                    {"name": "currency", "levels": ["CNY", "USD"]},
+                ],
+                "strength": 2,
+                "constraints": [],
+            }],
+        }
+        errors = validate_artifact(
+            data, SCHEMAS / "test-model-ir.schema.json", SCHEMAS
+        )
+        self.assertEqual(errors, [])
+
 
