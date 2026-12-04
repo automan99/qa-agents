@@ -23,6 +23,7 @@ from tools.atd.common import (
 from tools.atd.doc_diff import build_document_diff_ir
 from tools.atd.documents import build_document_ir, build_interface_ir, extract_text
 from tools.atd.evaluate import evaluate_run
+from tools.atd.events import emit_event
 from tools.atd.gate import check_gate
 from tools.atd.impact import build_impact_ir
 from tools.atd.incremental_merge import merge_incremental_cases
@@ -179,7 +180,15 @@ def _cmd_check_gate(args: argparse.Namespace) -> int:
 
 
 def _cmd_update_phase(args: argparse.Namespace) -> int:
-    run = update_phase(Path(args.run_dir), args.phase, args.status)
+    run_dir = Path(args.run_dir)
+    run = update_phase(run_dir, args.phase, args.status)
+    if args.status == "running":
+        emit_event(run_dir, "phase_started", phase=args.phase, agent=args.agent)
+    elif args.status in ("passed", "failed", "skipped"):
+        emit_event(
+            run_dir, "phase_finished",
+            phase=args.phase, agent=args.agent, status=args.status,
+        )
     print(json.dumps(run["phases"][args.phase], ensure_ascii=False, indent=2))
     return 0
 
@@ -991,6 +1000,7 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         choices=["pending", "running", "passed", "failed", "skipped"],
     )
+    update_phase_parser.add_argument("--agent")
     update_phase_parser.set_defaults(func=_cmd_update_phase)
 
     group_parser = subparsers.add_parser(
