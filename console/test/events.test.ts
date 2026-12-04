@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { appendFile, mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildServer } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import {
+  eventStream,
   formatSse,
   readEventsAfter,
   readLogs,
@@ -88,6 +90,25 @@ test('event and log endpoints return JSON', async () => {
   assert.equal(logs.statusCode, 200);
   assert.equal(logs.json().events.length, 1);
   await app.close();
+});
+
+test('event stream does not accumulate abort listeners', async () => {
+  const runDir = await fixture();
+  await writeFile(join(runDir, 'logs', 'audit.jsonl'), '');
+  const controller = new AbortController();
+  const iterator = eventStream(runDir, controller.signal, 5);
+  const pending = iterator.next();
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const listeners = getEventListeners(controller.signal, 'abort').length;
+    assert.ok(
+      listeners <= 1,
+      `expected at most one abort listener, got ${listeners}`,
+    );
+  } finally {
+    controller.abort();
+    await pending;
+  }
 });
 
 test('SSE streams events with a query token', { timeout: 30000 }, async () => {
