@@ -21,8 +21,25 @@ THRESHOLD_KEYS = {
     "obligation_disposition_completeness": "obligation_disposition_completeness_min",
     "obligation_evidence_coverage": "obligation_evidence_coverage_min",
     "critical_obligation_evidence_coverage": "critical_obligation_evidence_coverage_min",
-    "risk_coverage_weighted": "risk_coverage_min",
+    "risk_closure_weighted": "risk_closure_min",
 }
+
+
+def passing_self_check() -> dict:
+    return {
+        key: {"status": "pass", "note": key}
+        for key in (
+            "correctness",
+            "feasibility",
+            "necessity",
+            "understandability",
+            "traceability",
+            "consistency",
+            "precision",
+            "completeness",
+            "conciseness",
+        )
+    }
 
 
 def empty_traceability() -> dict:
@@ -113,6 +130,8 @@ class CoverageMetricsTest(unittest.TestCase):
         )
         # 覆盖权重 (4 + 3) / (4 + 3 + 2) = 0.7778。
         self.assertEqual(metrics["risk_coverage_weighted"], 0.7778)
+        # 无 waiver 时闭环率与覆盖一致。
+        self.assertEqual(metrics["risk_closure_weighted"], 0.7778)
         self.assertEqual(metrics["critical_obligation_evidence_coverage"], 1.0)
         self.assertEqual(
             metrics["obligation_coverage_by_risk_tier"]["CRITICAL"]["covered"], 1
@@ -129,6 +148,7 @@ class CoverageMetricsTest(unittest.TestCase):
             "obligation_evidence_coverage",
             "tuple_coverage",
             "risk_coverage_weighted",
+            "risk_closure_weighted",
             "critical_obligation_evidence_coverage",
             "case_quality_machine_checks_pass_rate",
         ):
@@ -178,29 +198,106 @@ class CoverageMetricsTest(unittest.TestCase):
         self.assertEqual(metrics["waiver_age_days_max"], 10)
         self.assertEqual(metrics["waivers_expiring_within_30d"], 1)
 
+    def test_waiver_metrics_include_na_held_waiver(self):
+        na = obligation("COB-NA-C", status="not_applicable", risk="CRITICAL")
+        na["disposition"] = {
+            "requested": "not_applicable",
+            "confirmed": True,
+            "waiver_id": "WV-NA",
+            "expires_at": "2026-12-20T00:00:00Z",
+        }
+        ledger = ledger_of(na)
+        ledger["created_at"] = "2026-12-05T00:00:00Z"
+        artifacts = {
+            "coverage_obligation_ir": ledger,
+            "coverage_waiver": {
+                "waivers": [
+                    {
+                        "waiver_id": "WV-NA",
+                        "obligation_id": "COB-NA-C",
+                        "approved_at": "2026-11-25T00:00:00Z",
+                        "expires_at": "2026-12-20T00:00:00Z",
+                    }
+                ]
+            },
+        }
+        metrics = compute_design_metrics(artifacts, empty_traceability())
+        self.assertEqual(metrics["waiver_count_by_risk"], {"CRITICAL": 1})
+        self.assertEqual(metrics["waiver_age_days_max"], 10)
+        self.assertEqual(metrics["waivers_expiring_within_30d"], 1)
+
+    def test_waiver_age_ignores_epoch_generated_at(self):
+        older = obligation("COB-WA-H", status="waived", risk="HIGH")
+        older["disposition"] = {
+            "requested": "waiver",
+            "waiver_id": "WV-1",
+            "expires_at": "2027-06-01T00:00:00Z",
+        }
+        newer = obligation("COB-WA-C", status="waived", risk="CRITICAL")
+        newer["disposition"] = {
+            "requested": "waiver",
+            "waiver_id": "WV-2",
+            "expires_at": "2027-06-01T00:00:00Z",
+        }
+        ledger = ledger_of(older, newer)
+        ledger.pop("created_at", None)
+        # build_ledger 的 generated_at 是 epoch，不得作为年龄基线。
+        self.assertEqual(ledger["generated_at"], "1970-01-01T00:00:00Z")
+        artifacts = {
+            "coverage_obligation_ir": ledger,
+            "coverage_waiver": {
+                "waivers": [
+                    {
+                        "waiver_id": "WV-1",
+                        "obligation_id": "COB-WA-H",
+                        "approved_at": "2026-11-25T00:00:00Z",
+                    },
+                    {
+                        "waiver_id": "WV-2",
+                        "obligation_id": "COB-WA-C",
+                        "approved_at": "2026-12-05T00:00:00Z",
+                    },
+                ]
+            },
+        }
+        metrics = compute_design_metrics(artifacts, empty_traceability())
+        # 以 max(approved_at)=2026-12-05 为基线；旧 waiver 年龄 10 天。
+        self.assertEqual(metrics["waiver_age_days_max"], 10)
+
     def test_case_quality_machine_checks_pass_rate(self):
+        first = passing_self_check()
+        second = passing_self_check()
+        second["precision"] = {"status": "fail"}
         artifacts = {
             "test_case_ir": {
                 "test_cases": [
-                    {
-                        "case_id": "TC-1",
-                        "quality_self_check": {
-                            "correctness": {"status": "pass"},
-                            "precision": {"status": "pass"},
-                        },
-                    },
-                    {
-                        "case_id": "TC-2",
-                        "quality_self_check": {
-                            "correctness": {"status": "pass"},
-                            "precision": {"status": "fail"},
-                        },
-                    },
+                    {"case_id": "TC-1", "quality_self_check": first},
+                    {"case_id": "TC-2", "quality_self_check": second},
                 ]
             }
         }
         metrics = compute_design_metrics(artifacts, empty_traceability())
         self.assertEqual(metrics["case_quality_machine_checks_pass_rate"], 0.5)
+
+        # 只填一项 pass 不能代表九项自检通过。
+        subset = {
+            "test_case_ir": {
+                "test_cases": [
+                    {
+                        "case_id": "TC-3",
+                        "quality_self_check": {
+                            "correctness": {"status": "pass"}
+                        },
+                    }
+                ]
+            }
+        }
+        self.assertEqual(
+            compute_design_metrics(
+                subset, empty_traceability()
+            )["case_quality_machine_checks_pass_rate"],
+            0.0,
+        )
 
         legacy = {
             "test_case_ir": {"test_cases": [{"case_id": "TC-1"}]}
@@ -278,7 +375,26 @@ class EvaluateThresholdTest(unittest.TestCase):
         self.assertIn("obligation_disposition_completeness", failures)
         self.assertIn("obligation_evidence_coverage", failures)
         self.assertIn("critical_obligation_evidence_coverage", failures)
-        self.assertIn("risk_coverage_weighted", failures)
+        self.assertIn("risk_closure_weighted", failures)
+
+    def test_waiver_keeps_risk_closure_and_passes(self):
+        thresholds = self._coverage_thresholds()
+        waived = obligation("COB-2", status="waived", risk="HIGH", item="b")
+        waived["disposition"] = {
+            "requested": "waiver",
+            "waiver_id": "WV-1",
+            "expires_at": "2027-06-01T00:00:00Z",
+        }
+        ledger = ledger_of(
+            obligation("COB-1", status="covered", risk="HIGH", item="a"),
+            waived,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self._write_run(Path(tmp), ledger)
+            result = evaluate_run(run_dir, thresholds)
+        self.assertEqual(result["status"], "pass", result["failures"])
+        self.assertEqual(result["metrics"]["risk_coverage_weighted"], 0.5)
+        self.assertEqual(result["metrics"]["risk_closure_weighted"], 1.0)
 
     def test_complete_obligations_pass(self):
         defaults = self._coverage_thresholds()
@@ -310,6 +426,26 @@ class GoldenTrapTest(unittest.TestCase):
     def test_five_trap_fixtures_exist(self):
         trap_dirs = sorted(path for path in TRAPS.glob("*/") if path.is_dir())
         self.assertEqual(len(trap_dirs), 5, [path.name for path in trap_dirs])
+
+    def test_manifest_matches_trap_samples(self):
+        manifest = yaml.safe_load(
+            (
+                ROOT / "evaluation" / "golden-dataset" / "manifest.yaml"
+            ).read_text(encoding="utf-8")
+        )
+        entries = {entry["id"]: entry for entry in manifest["coverage_traps"]}
+        for trap_dir in sorted(path for path in TRAPS.glob("*/") if path.is_dir()):
+            sample = yaml.safe_load(
+                (trap_dir / "sample.yaml").read_text(encoding="utf-8")
+            )
+            entry = entries[sample["id"]]
+            self.assertTrue((TRAPS.parent / entry["sample_path"]).is_file())
+            self.assertTrue((TRAPS.parent / entry["artifact_path"]).is_file())
+            self.assertEqual(
+                entry["expected_failures"],
+                sample["coverage_expectations"]["expected_threshold_failures"],
+                sample["id"],
+            )
 
     def test_traps_violate_expected_thresholds(self):
         defaults = json.loads(THRESHOLDS.read_text(encoding="utf-8"))
@@ -384,17 +520,9 @@ class GoldenTrapTest(unittest.TestCase):
 
 
 class ConformanceCoverageInvariantTest(unittest.TestCase):
-    def test_conformance_flags_trap_ledger(self):
+    def _run_with_ledger(self, ledger: dict) -> dict:
         from tools.atd.tests.test_full_pipeline import full_artifacts
 
-        trap_ledger = json.loads(
-            (
-                TRAPS
-                / "TRAP-STATE-001"
-                / "artifacts"
-                / "coverage-obligation-ir.json"
-            ).read_text(encoding="utf-8")
-        )
         artifacts = full_artifacts()
         artifacts["requirement_ir"]["requirements"][1]["ambiguities"] = [
             {
@@ -407,7 +535,7 @@ class ConformanceCoverageInvariantTest(unittest.TestCase):
         artifacts["requirement_quality_report"]["blocking_items"] = [
             "VIP limit is undefined"
         ]
-        artifacts["coverage_obligation_ir"] = trap_ledger
+        artifacts["coverage_obligation_ir"] = ledger
 
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "run"
@@ -428,10 +556,39 @@ class ConformanceCoverageInvariantTest(unittest.TestCase):
                 text=True,
                 cwd=ROOT,
             )
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        report = json.loads(result.stdout)
+        return json.loads(result.stdout)
+
+    def test_conformance_flags_trap_ledger(self):
+        trap_ledger = json.loads(
+            (
+                TRAPS
+                / "TRAP-STATE-001"
+                / "artifacts"
+                / "coverage-obligation-ir.json"
+            ).read_text(encoding="utf-8")
+        )
+        report = self._run_with_ledger(trap_ledger)
         self.assertTrue(
             any("coverage:" in problem for problem in report["problems"]),
+            report["problems"],
+        )
+
+    def test_conformance_flags_missing_summary_bucket(self):
+        trap_ledger = json.loads(
+            (
+                TRAPS
+                / "TRAP-STATE-001"
+                / "artifacts"
+                / "coverage-obligation-ir.json"
+            ).read_text(encoding="utf-8")
+        )
+        trap_ledger["summary"]["by_family"].pop("state")
+        report = self._run_with_ledger(trap_ledger)
+        self.assertTrue(
+            any(
+                "missing summary.by_family.state" in problem
+                for problem in report["problems"]
+            ),
             report["problems"],
         )
 

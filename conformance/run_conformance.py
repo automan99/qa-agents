@@ -58,35 +58,96 @@ def _obligation_id(obligation: dict) -> str:
     return str(obligation.get("obligation_id") or "<unknown>")
 
 
+def _status_counts(rows: list[dict]) -> dict[str, int]:
+    counts = {status: 0 for status in OBLIGATION_STATUSES}
+    counts["total"] = len(rows)
+    for row in rows:
+        status = row.get("status")
+        if status in counts:
+            counts[status] += 1
+    return counts
+
+
+def _expected_bucket(rows: list[dict]) -> dict[str, int]:
+    counts = _status_counts(rows)
+    counts["applicable"] = (
+        counts["total"] - counts["not_applicable"] - counts["waived"]
+    )
+    return counts
+
+
+def _compare_bucket(
+    label: str, declared, expected: dict[str, int], problems: list[str]
+) -> None:
+    if not isinstance(declared, dict):
+        problems.append(f"coverage: missing summary.{label}")
+        return
+    for field in ("total", *OBLIGATION_STATUSES, "applicable"):
+        if field not in declared:
+            problems.append(f"coverage: summary.{label}.{field} missing")
+        elif declared.get(field) != expected[field]:
+            problems.append(
+                f"coverage: summary.{label}.{field}={declared.get(field)} "
+                f"!= detail={expected[field]}"
+            )
+
+
 def _check_summary_counts(ledger: dict, obligations: list[dict]) -> list[str]:
+    """重算完整 summary 并与台账声明逐项比较；缺失桶同样视为不一致。"""
     summary = ledger.get("summary")
     if not isinstance(summary, dict):
-        return []
+        return ["coverage: missing summary"]
     problems: list[str] = []
-    counts = Counter(str(row.get("status") or "") for row in obligations)
-    counts["total"] = len(obligations)
+
+    expected = _status_counts(obligations)
     for key in ("total", *OBLIGATION_STATUSES):
         if key not in summary:
-            continue
-        if summary.get(key) != counts.get(key, 0):
+            problems.append(f"coverage: summary.{key} missing")
+        elif summary.get(key) != expected[key]:
             problems.append(
                 f"coverage: summary.{key}={summary.get(key)} "
-                f"!= detail={counts.get(key, 0)}"
+                f"!= detail={expected[key]}"
             )
+
+    by_disposition = summary.get("by_disposition")
+    if not isinstance(by_disposition, dict):
+        problems.append("coverage: missing summary.by_disposition")
+    else:
+        for status in OBLIGATION_STATUSES:
+            if status not in by_disposition:
+                problems.append(
+                    f"coverage: summary.by_disposition.{status} missing"
+                )
+            elif by_disposition.get(status) != expected[status]:
+                problems.append(
+                    f"coverage: summary.by_disposition.{status}="
+                    f"{by_disposition.get(status)} != detail={expected[status]}"
+                )
+        for key in by_disposition:
+            if key not in OBLIGATION_STATUSES and by_disposition.get(key) != 0:
+                problems.append(
+                    f"coverage: unexpected summary.by_disposition.{key}"
+                )
 
     def check_breakdown(name: str, field: str) -> None:
         breakdown = summary.get(name)
         if not isinstance(breakdown, dict):
+            problems.append(f"coverage: missing summary.{name}")
             return
-        actual = Counter(str(row.get(field) or "") for row in obligations)
-        for key, bucket in breakdown.items():
-            if not isinstance(bucket, dict):
+        grouped: dict[str, list[dict]] = {}
+        for row in obligations:
+            grouped.setdefault(str(row.get(field) or ""), []).append(row)
+        for key, rows in grouped.items():
+            if key not in breakdown:
+                problems.append(f"coverage: missing summary.{name}.{key}")
                 continue
-            if bucket.get("total") != actual.get(key, 0):
-                problems.append(
-                    f"coverage: summary.{name}.{key}.total="
-                    f"{bucket.get('total')} != detail={actual.get(key, 0)}"
-                )
+            _compare_bucket(
+                f"{name}.{key}", breakdown.get(key), _expected_bucket(rows),
+                problems,
+            )
+        for key in breakdown:
+            if key not in grouped:
+                problems.append(f"coverage: unexpected summary.{name}.{key}")
 
     check_breakdown("by_family", "family")
     check_breakdown("by_risk_tier", "risk_level")

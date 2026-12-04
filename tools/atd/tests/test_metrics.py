@@ -87,6 +87,7 @@ class DesignMetricsTest(unittest.TestCase):
         )
         self.assertEqual(metrics["obligation_evidence_coverage"], 1.0)
         self.assertEqual(metrics["risk_coverage_weighted"], 1.0)
+        self.assertEqual(metrics["risk_closure_weighted"], 1.0)
         self.assertEqual(
             metrics["case_quality_machine_checks_pass_rate"], 1.0
         )

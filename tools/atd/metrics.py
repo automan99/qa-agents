@@ -6,6 +6,25 @@ from datetime import datetime, timezone
 
 from .coverage import coverage_metrics as _coverage_metrics
 
+_RISK_WEIGHTS = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
+# 九项质量自检的机器可校验键；缺任一键即视为未通过。
+_QUALITY_SELF_CHECK_KEYS = (
+    "correctness",
+    "feasibility",
+    "necessity",
+    "understandability",
+    "traceability",
+    "consistency",
+    "precision",
+    "completeness",
+    "conciseness",
+)
+_WAIVER_HOLDING_STATUSES = {
+    "waived",
+    "not_applicable",
+    "not_applicable_proposed",
+}
+
 
 def _rows(artifacts: dict, artifact_type: str, field: str) -> list[dict]:
     artifact = artifacts.get(artifact_type)
@@ -58,22 +77,29 @@ def _waiver_rows(artifacts: dict) -> list[dict]:
 def _waiver_metrics(ledger: dict, artifacts: dict) -> dict:
     """汇总已生效 waiver 的风险分布、最大年龄与 30 天内到期数量。
 
-    年龄与到期均相对台账的 ``created_at``（其次 ``generated_at``），
-    不使用墙上时钟，保证重跑结果一致。
+    waiver 既包括 ``status == "waived"``，也包括高风险 N/A 由
+    ``disposition.waiver_id`` 持有的人工豁免（§6.4）。
+    年龄与到期均相对台账 ``created_at``；缺失或为 epoch 时改用
+    ``max(approved_at)``，不使用墙上时钟，保证重跑结果一致。
     """
     obligations = ledger.get("obligations")
-    waived = (
-        [
-            row
-            for row in obligations
-            if isinstance(row, dict) and row.get("status") == "waived"
-        ]
-        if isinstance(obligations, list)
-        else []
-    )
+    if not isinstance(obligations, list):
+        obligations = []
+    held: list[dict] = []
+    for row in obligations:
+        if not isinstance(row, dict):
+            continue
+        disposition = row.get("disposition")
+        if not isinstance(disposition, dict):
+            continue
+        if not disposition.get("waiver_id"):
+            continue
+        if row.get("status") not in _WAIVER_HOLDING_STATUSES:
+            continue
+        held.append(row)
 
     by_risk = Counter(
-        str(row.get("risk_level") or "UNKNOWN") for row in waived
+        str(row.get("risk_level") or "UNKNOWN") for row in held
     )
 
     waiver_index: dict[str, dict] = {}
@@ -83,7 +109,7 @@ def _waiver_metrics(ledger: dict, artifacts: dict) -> dict:
                 waiver_index.setdefault(key, row)
 
     details: list[dict] = []
-    for obligation in waived:
+    for obligation in held:
         disposition = obligation.get("disposition")
         disposition = disposition if isinstance(disposition, dict) else {}
         waiver = waiver_index.get(str(disposition.get("waiver_id") or ""))
@@ -99,9 +125,10 @@ def _waiver_metrics(ledger: dict, artifacts: dict) -> dict:
             }
         )
 
-    reference = _parse_timestamp(ledger.get("created_at")) or _parse_timestamp(
-        ledger.get("generated_at")
-    )
+    reference = _parse_timestamp(ledger.get("created_at"))
+    if reference is not None and reference.year <= 1970:
+        # epoch 是占位生成时间，不能作为 waiver 年龄基线。
+        reference = None
     if reference is None:
         approved = [
             parsed
@@ -137,7 +164,8 @@ def _waiver_metrics(ledger: dict, artifacts: dict) -> dict:
 def _case_quality_pass_rate(cases: list[dict]) -> float:
     """九项自检全部为 pass 的用例占已自检用例的比例。
 
-    未携带 ``quality_self_check`` 的 legacy 用例不计入分母；零分母返回 1.0。
+    仅当九项自检键齐全且每项 ``status == "pass"`` 时该用例才算通过；
+    legacy 用例未携带 ``quality_self_check`` 时不计入分母，零分母返回 1.0。
     """
     checked = [
         case.get("quality_self_check")
@@ -148,17 +176,40 @@ def _case_quality_pass_rate(cases: list[dict]) -> float:
         return 1.0
     passing = 0
     for checks in checked:
-        if not checks:
+        if not all(key in checks for key in _QUALITY_SELF_CHECK_KEYS):
             continue
-        statuses = []
-        for value in checks.values():
-            if isinstance(value, dict):
-                statuses.append(str(value.get("status") or "").lower())
-            else:
-                statuses.append(str(value or "").lower())
-        if statuses and all(status == "pass" for status in statuses):
+        if all(
+            _self_check_status(checks.get(key)) == "pass"
+            for key in _QUALITY_SELF_CHECK_KEYS
+        ):
             passing += 1
     return _ratio(passing, len(checked))
+
+
+def _self_check_status(value) -> str:
+    if isinstance(value, dict):
+        return str(value.get("status") or "").lower()
+    return str(value or "").lower()
+
+
+def _risk_closure_weighted(obligations: list[dict]) -> float:
+    """waiver 纳入分子的风险闭环率，避免合规豁免被加权覆盖误杀。
+
+    ``risk_closure_weighted = Σ(weight × (covered 或 waived)) /
+    Σ(weight × total)``；零分母返回 1.0。
+    """
+    weight_total = 0
+    weight_closed = 0
+    for obligation in obligations:
+        weight = _RISK_WEIGHTS.get(
+            str(obligation.get("risk_level") or "").upper(), 0
+        )
+        weight_total += weight
+        if obligation.get("status") in {"covered", "waived"}:
+            weight_closed += weight
+    if weight_total <= 0:
+        return 1.0
+    return round(weight_closed / weight_total, 4)
 
 
 def _obligation_metrics(artifacts: dict, cases: list[dict]) -> dict:
@@ -173,6 +224,7 @@ def _obligation_metrics(artifacts: dict, cases: list[dict]) -> dict:
         "obligation_coverage_by_family": {},
         "obligation_coverage_by_risk_tier": {},
         "risk_coverage_weighted": 1.0,
+        "risk_closure_weighted": 1.0,
         "critical_obligation_evidence_coverage": 1.0,
         "stale_obligations": 0,
         "reviewer_obligations_added": 0,
@@ -217,6 +269,7 @@ def _obligation_metrics(artifacts: dict, cases: list[dict]) -> dict:
             "risk_coverage_weighted": coverage.get(
                 "risk_coverage_weighted", 1.0
             ),
+            "risk_closure_weighted": _risk_closure_weighted(obligations),
             "critical_obligation_evidence_coverage": critical.get(
                 "obligation_evidence_coverage", 1.0
             ),

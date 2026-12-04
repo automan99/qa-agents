@@ -12,4 +12,4 @@ coverage_expectations:
     - obligation_disposition_completeness
     - obligation_evidence_coverage
     - critical_obligation_evidence_coverage
-    - risk_coverage_weighted
+    - risk_closure_weighted

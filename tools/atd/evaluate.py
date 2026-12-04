@@ -26,7 +26,7 @@ _CHECKS = (
         "critical_obligation_evidence_coverage_min",
         "min",
     ),
-    ("risk_coverage_weighted", "risk_coverage_min", "min"),
+    ("risk_closure_weighted", "risk_closure_min", "min"),
     (
         "case_quality_machine_checks_pass_rate",
         "case_quality_machine_checks_min",

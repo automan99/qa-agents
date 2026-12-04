@@ -11,5 +11,5 @@ coverage_expectations:
   expected_threshold_failures:
     - obligation_disposition_completeness
     - obligation_evidence_coverage
-    - risk_coverage_weighted
+    - risk_closure_weighted
   reviewer_obligations_unaddressed_min: 2
