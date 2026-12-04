@@ -4,6 +4,7 @@ import { authHook } from './auth.js';
 import { healthRoutes } from './routes/health.js';
 import { runRoutes } from './routes/runs.js';
 import { artifactRoutes } from './routes/artifacts.js';
+import { viewRoutes } from './routes/views.js';
 import { HttpError } from './errors.js';
 
 export function buildServer(config: ConsoleConfig): FastifyInstance {
@@ -15,6 +16,9 @@ export function buildServer(config: ConsoleConfig): FastifyInstance {
   });
   app.register(async (instance) => {
     await artifactRoutes(instance, config);
+  });
+  app.register(async (instance) => {
+    await viewRoutes(instance, config);
   });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof HttpError) {

@@ -6,7 +6,7 @@ import type { ConsoleConfig } from '../config.js';
 import { HttpError } from '../errors.js';
 import { assertId, safeJoin } from '../paths.js';
 
-async function runDirFor(
+export async function runDirFor(
   config: ConsoleConfig,
   projectId: string,
   runId: string,
