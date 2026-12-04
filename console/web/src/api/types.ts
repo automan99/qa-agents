@@ -1,0 +1,207 @@
+export interface RunStatus {
+  run_id: string;
+  project_id: string;
+  dag: string;
+  state: string;
+  current_phase: string | null;
+  active_phases: string[];
+  phases: Record<
+    string,
+    { status: string; started_at?: string; finished_at?: string }
+  >;
+  gates: Record<string, string>;
+  progress: {
+    total_modules: number;
+    finished_modules: number;
+    running_modules: string[];
+  };
+  pending_decisions: { source: string; message: string; id?: string }[];
+  last_event_at: string | null;
+}
+
+export interface RunListItem {
+  projectId: string;
+  runId: string;
+  dag: string;
+  state: string;
+  currentPhase: string | null;
+  updatedAt: string;
+}
+
+export interface ArtifactEntry {
+  key: string;
+  file: string;
+  artifactType: string;
+  size: number;
+  modifiedAt: string;
+  artifactId?: string;
+}
+
+export interface RequirementView {
+  id: string;
+  title: string;
+  description: string;
+  type: string;
+  priority: string;
+  status: string;
+  trustLevel: string;
+  confidence: number;
+  sourceRefs: unknown[];
+  ambiguities: unknown[];
+  coveredTestPointIds: string[];
+  uncovered: boolean;
+}
+
+export interface StrategyView {
+  strategyId: string;
+  riskLevel: string;
+  objectives: string[];
+  scope: unknown;
+  testDimensions: string[];
+  methods: { name: string; rationale: string; risksCovered: unknown[] }[];
+  coverageTargets: Record<string, unknown>;
+  keyScenarios: string[];
+  inapplicableMethods: unknown[];
+  pendingItems: unknown[];
+}
+
+export interface TestPointView {
+  id: string;
+  title: string;
+  module: string;
+  category: string;
+  priority?: string;
+  riskLevel?: string;
+  status: string;
+  requirementIds: string[];
+  ruleIds: string[];
+  designMethods: string[];
+  coverageDimensions: string[];
+  interfaceRefs: unknown[];
+  expectedSummary?: string;
+  sourceRefs: unknown[];
+}
+
+export interface TestCaseView {
+  caseId: string;
+  title: string;
+  module: string;
+  priority: string;
+  testType: string;
+  designMethod: string;
+  preconditions: string[];
+  testData: unknown[];
+  steps: string[];
+  expectedResults: string[];
+  coverageDimensions: string[];
+  interfaceRefs: unknown[];
+  requirementIds: string[];
+  testPointIds: string[];
+  riskLevel?: string;
+  version: number;
+  changeStatus: string;
+  status: string;
+}
+
+export interface TreeNode {
+  id: string;
+  kind: 'feature' | 'layer' | 'sub_feature' | 'requirement' | 'unassigned';
+  label: string;
+  count: number;
+  riskLevel?: string;
+  children: TreeNode[];
+  leaves: { id: string; title: string; priority?: string; riskLevel?: string }[];
+}
+
+export interface AgentView {
+  phase: string;
+  agentId: string;
+  name: string;
+  role: string;
+  status: string;
+  startedAt?: string;
+  finishedAt?: string;
+  currentTask?: string;
+  module?: string;
+  modulesTotal?: number;
+  modulesFinished?: number;
+  skills: string[];
+  ruleScopes: string[];
+  outputs: string[];
+}
+
+export interface CapabilitiesView {
+  pipelines: {
+    id: string;
+    description: string;
+    phases: {
+      id: string;
+      name: string;
+      agent: string;
+      dependsOn: string[];
+      gates: string[];
+    }[];
+  }[];
+  skills: unknown[];
+  methods: unknown[];
+  agents: unknown[];
+  rulesSummary: {
+    total: number;
+    byScope: Record<string, number>;
+    byType: Record<string, number>;
+  };
+}
+
+export interface RuleView {
+  id: string;
+  name: string;
+  scope: string;
+  type: string;
+  priority: number;
+  category: string;
+  enabled: boolean;
+  version: string;
+  condition: string[];
+  instruction: string[];
+  validation: string[];
+  overrides?: string[];
+  terms?: string[];
+  artifactTypes?: string[];
+  file: string;
+}
+
+export interface RuleSaveRequest {
+  rule: Record<string, unknown>;
+  confirmDowngrade?: boolean;
+}
+
+export type RuleSaveResult =
+  | { ok: true; rule: RuleView }
+  | { ok: false; conflicts: string[] };
+
+export interface SettingsView {
+  root: string;
+  allowedRoots: string[];
+  pythonBin: string;
+  host: string;
+  port: number;
+  tokenSet: boolean;
+}
+
+export interface RunEvent {
+  timestamp: string;
+  event: string;
+  phase: string;
+  agent?: string;
+  module?: string;
+  status?: string;
+  message?: string;
+  artifact?: string;
+  [key: string]: unknown;
+}
+
+export interface TreeResponse {
+  kind: 'tree';
+  type: 'test_points' | 'test_cases';
+  roots: TreeNode[];
+}

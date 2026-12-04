@@ -1,0 +1,167 @@
+import { apiGet, apiPost } from './client';
+import type {
+  AgentView,
+  ArtifactEntry,
+  CapabilitiesView,
+  RequirementView,
+  RuleSaveRequest,
+  RuleSaveResult,
+  RuleView,
+  RunEvent,
+  RunListItem,
+  RunStatus,
+  SettingsView,
+  StrategyView,
+  TestCaseView,
+  TestPointView,
+  TreeResponse,
+} from './types';
+
+function runPath(projectId: string, runId: string): string {
+  return `/api/runs/${encodeURIComponent(projectId)}/${encodeURIComponent(runId)}`;
+}
+
+export function getProjects(): Promise<{ items: string[] }> {
+  return apiGet('/api/projects');
+}
+
+export function getRuns(): Promise<{ items: RunListItem[] }> {
+  return apiGet('/api/runs');
+}
+
+export function getRun(
+  projectId: string,
+  runId: string,
+): Promise<RunStatus & { runDir: string }> {
+  return apiGet(runPath(projectId, runId));
+}
+
+export function getAgents(
+  projectId: string,
+  runId: string,
+): Promise<{ items: AgentView[] }> {
+  return apiGet(`${runPath(projectId, runId)}/agents`);
+}
+
+export function getArtifacts(
+  projectId: string,
+  runId: string,
+): Promise<{ items: ArtifactEntry[] }> {
+  return apiGet(`${runPath(projectId, runId)}/artifacts`);
+}
+
+export function getArtifact<T>(
+  projectId: string,
+  runId: string,
+  key: string,
+): Promise<{ key: string; artifactType: string; data: T }> {
+  const keyPath = key
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+  return apiGet(`${runPath(projectId, runId)}/artifacts/${keyPath}`);
+}
+
+export function getRequirements(
+  projectId: string,
+  runId: string,
+): Promise<{ kind: 'requirements'; items: RequirementView[] }> {
+  return apiGet(`${runPath(projectId, runId)}/views/requirements`);
+}
+
+export function getStrategy(
+  projectId: string,
+  runId: string,
+): Promise<{ kind: 'strategy'; strategy: StrategyView }> {
+  return apiGet(`${runPath(projectId, runId)}/views/strategy`);
+}
+
+export function getTestPoints(
+  projectId: string,
+  runId: string,
+): Promise<{ kind: 'test_points'; items: TestPointView[] }> {
+  return apiGet(`${runPath(projectId, runId)}/views/test-points`);
+}
+
+export function getTestCases(
+  projectId: string,
+  runId: string,
+): Promise<{ kind: 'test_cases'; items: TestCaseView[] }> {
+  return apiGet(`${runPath(projectId, runId)}/views/test-cases`);
+}
+
+export function getTree(
+  projectId: string,
+  runId: string,
+  type: 'test_points' | 'test_cases',
+): Promise<TreeResponse> {
+  return apiGet(
+    `${runPath(projectId, runId)}/tree?type=${encodeURIComponent(type)}`,
+  );
+}
+
+export function getEvents(
+  projectId: string,
+  runId: string,
+  after = 0,
+): Promise<{ events: RunEvent[]; nextOffset: number }> {
+  return apiGet(
+    `${runPath(projectId, runId)}/events?after=${encodeURIComponent(String(after))}`,
+  );
+}
+
+export function getLogs(
+  projectId: string,
+  runId: string,
+  options: { phase?: string; limit?: number } = {},
+): Promise<{ events: RunEvent[] }> {
+  const params = new URLSearchParams();
+  if (options.phase) {
+    params.set('phase', options.phase);
+  }
+  if (options.limit !== undefined) {
+    params.set('limit', String(options.limit));
+  }
+  const query = params.toString();
+  return apiGet(
+    `${runPath(projectId, runId)}/logs${query ? `?${query}` : ''}`,
+  );
+}
+
+export function getCapabilities(): Promise<CapabilitiesView> {
+  return apiGet('/api/capabilities');
+}
+
+export function getRules(): Promise<{ items: RuleView[] }> {
+  return apiGet('/api/rules');
+}
+
+export function getRule(id: string): Promise<RuleView> {
+  return apiGet(`/api/rules/${encodeURIComponent(id)}`);
+}
+
+export function getEffectiveRules(): Promise<{
+  selected: RuleView[];
+  conflicts: string[];
+}> {
+  return apiGet('/api/rules/effective');
+}
+
+export function getRuleConflicts(): Promise<{ conflicts: string[] }> {
+  return apiGet('/api/rules/conflicts');
+}
+
+export function saveRule(request: RuleSaveRequest): Promise<RuleSaveResult> {
+  return apiPost('/api/rules', request);
+}
+
+export function setRuleEnabled(
+  id: string,
+  enabled: boolean,
+): Promise<RuleSaveResult> {
+  return apiPost(`/api/rules/${encodeURIComponent(id)}/enabled`, { enabled });
+}
+
+export function getSettings(): Promise<SettingsView> {
+  return apiGet('/api/settings');
+}
