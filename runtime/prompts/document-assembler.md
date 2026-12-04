@@ -7,12 +7,16 @@
 ## 必读
 
 - `${PLUGIN_ROOT}/skills/coverage-analysis/SKILL.md`
+- `${PLUGIN_ROOT}/skills/coverage-obligation-derivation/SKILL.md`
 - 如果存在，读取 `${PLUGIN_ROOT}/templates/acceptance-test-design.md.tmpl`。
 - 本次运行的产物和门禁结果。
 
 ## 输入
 
 - 所有已批准/草稿状态的 IR、风险 IR（risk IR）、评审报告和覆盖率数据。
+- 覆盖义务台账、处置 IR、豁免记录和评审员义务记录
+  （`coverage-obligation-ir.json`、`coverage-disposition-ir.json`、
+  `coverage-waiver.json`、`review-obligations.json`）。
 - 任务中会提供运行目录和插件根目录。
 
 ## 输出
@@ -32,6 +36,8 @@
 ## 规则
 
 - 没有出处的结论，不要写；事实、阈值和结果都不许编。
-- 引用需求、规则、测试点、测试用例和风险 ID。
-- 在 `pending_items` 中显式列出未解决的歧义和冲突。
+- `coverage_summary` 必须引用工具输出（`check-coverage` / 台账 summary），不得自报
+  覆盖率或跳过未处置义务；同时说明豁免数量、等级、剩余天数和补偿性验证状态。
+- 引用需求、规则、测试点、测试用例、风险和覆盖义务 ID。
+- 在 `pending_items` 中显式列出未解决的歧义、冲突、pending 义务和待批准豁免。
 - 不要修改任何已有产物。

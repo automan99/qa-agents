@@ -7,6 +7,8 @@
 ## 必读
 
 - `${PLUGIN_ROOT}/skills/test-modeling/SKILL.md`
+- `${PLUGIN_ROOT}/skills/coverage-obligation-derivation/SKILL.md`
+- `${PLUGIN_ROOT}/skills/test-design-checklist/SKILL.md`
 - `${PLUGIN_ROOT}/schemas/test-model-ir.schema.json`
 - 适用的全局/项目规则。
 
@@ -24,5 +26,9 @@
 
 - 不要创建没有覆盖价值的模型；在摘要中解释省略的模型。
 - 每个模型都必须引用其来源需求。
+- 状态、迁移、决策、角色/资源、实体约束、接口 operation、事件和时间字段必须落成
+  结构化事实，供工具推导覆盖义务；不要只写自由文本描述。
+- 不得自报覆盖率，也不得跳过适用维度。谓词适用但来源缺形状时标记待确认，由工具
+  生成 `pending_info`，不要猜测。
 - 不要臆造来源中不存在的状态、迁移、角色或规则。
 - 输出 `status: draft`、`quality_status: pending`。

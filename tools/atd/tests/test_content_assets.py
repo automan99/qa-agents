@@ -46,6 +46,52 @@ class ContentAssetsTest(unittest.TestCase):
         self.assertEqual(rule["id"], "QA-TRACE-001")
         self.assertEqual(rule["type"], "mandatory")
 
+    def test_test_point_profile_requires_obligation_skill(self):
+        data = yaml.safe_load(
+            (ROOT / "runtime/profiles/test-point-designer.agent.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        agent = data["agent"]
+        self.assertIn("coverage-obligation-derivation", agent["skills"]["required"])
+        self.assertIn("test-design-checklist", agent["skills"]["required"])
+        self.assertIn("coverage_obligation_ir", agent["context"]["include"])
+
+    def test_module_case_profile_requires_quality_review(self):
+        data = yaml.safe_load(
+            (ROOT / "runtime/profiles/module-case-designer.agent.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        agent = data["agent"]
+        self.assertIn("test-case-quality-review", agent["skills"]["required"])
+        self.assertIn("test-design-checklist", agent["skills"]["required"])
+        self.assertIn("coverage_obligation_ir", agent["context"]["include"])
+        self.assertIn("coverage_disposition_ir", agent["context"]["include"])
+
+    def test_reviewer_profile_uses_sanitized_review_input(self):
+        data = yaml.safe_load(
+            (ROOT / "runtime/profiles/independent-reviewer.agent.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        agent = data["agent"]
+        self.assertIn("omission-hunt", agent["skills"]["required"])
+        self.assertIn("test-case-quality-review", agent["skills"]["required"])
+        include = agent["context"]["include"]
+        self.assertTrue(
+            any(str(item).startswith("review-input") for item in include),
+            include,
+        )
+        forbidden = {
+            "test_point_ir",
+            "test_case_ir",
+            "coverage_obligation_ir",
+            "coverage_disposition_ir",
+            "coverage_waiver",
+        }
+        self.assertFalse(forbidden & set(include), include)
+
 
 if __name__ == "__main__":
     unittest.main()

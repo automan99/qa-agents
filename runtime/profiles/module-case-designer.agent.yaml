@@ -9,6 +9,8 @@ agent:
   skills:
     required:
       - test-case-standard
+      - test-case-quality-review
+      - test-design-checklist
     optional:
       - coverage-analysis
   methods:
@@ -33,6 +35,8 @@ agent:
       - strategy_ir
       - test_model_ir
       - test_point_slice
+      - coverage_obligation_ir
+      - coverage_disposition_ir
       - experience_context
       - applicable_rules
     exclude:

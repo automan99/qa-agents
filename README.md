@@ -14,6 +14,7 @@
 - M4：支持 Markdown 与 OpenAPI 的 Document IR / Interface IR 解析；A1 读取结构化 IR；规则引擎负责加载/校验/作用域选择/机器检查；完整方法目录（功能、组合、数据、异常、DFX、探索性）以及为 A3 提供输入的确定性方法选择器。
 - M5：分层 Domain/Project/User 规则加载，带作用域目录校验和结构化的强制冲突报告；用标准库解析 PDF/DOCX/XLSX 并生成 Document IR；`ATD_ALLOWED_ROOTS` 路径允许列表、解析阶段对 secrets/PII 脱敏，以及 Claude Code/DSH 的 pre-tool-use 防护；强制产物按 `draft → validating → review_pending → approved → published` 流转，包含哈希封存和已发布产物不可变；28 篇文档的黄金语料及 CLI 端到端测试；以及录制的模型 prompt/JSON 契约测试。
 - M6：深度 OpenAPI Interface IR（components、本地 `$ref`、循环、请求体、响应 schema、operation 元数据）；黄金语料期望，外加 ORD-001 参考运行和 `run_golden_eval.py`；带文件锁、日志恢复和 `migrate-run` 的生命周期事务；对评审/回归报告做批准证据检查；自定义脱敏模式与 `--block-on-redactions`；显式拒绝旧式 `.doc/.xls`；DSH 能力检查则采用默认拒绝（fail closed）策略。
+- v2 覆盖义务与质量：受治理的覆盖项目录、确定性义务台账、处置/豁免、双推导独立评审、ISO/IEC/IEEE 29119-3 字段与 ISTQB 九项质量标准、风险分层出闸，以及供旧运行继续校验的 legacy profile。
 - Claude Code 同时打包 `/atd-test-design:design` 和 `/atd-test-design:change`。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
   `dsh-tools 0.0.1-rc.1` 验证（30 个工具、59 个技能、2 个 hook、2 个工作流工具）；由模型驱动的 DSH 工作流运行和 pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
@@ -28,6 +29,7 @@ orchestration/dag/        业务 DAG 定义（first-design、change）
 tools/atd/                确定性工具平面及测试
 schemas/                  JSON Schema
 skills/                   过程性技能及注册表
+coverage/                 覆盖项目录（coverage/catalog.yaml）
 rules/                    global/domain/project/user 规则
 methods/                  方法知识资产
 experience/               经验资产
@@ -147,6 +149,50 @@ python3 tools/atd/cli.py migrate-run --run-dir <run> [--apply]
 `draft → validating` 会封存 `content_hash`；批准需要 `quality_status: passed`、评审门禁（首次设计为 `G4`，变更为 `C-G4`），以及通过的 `review_report`/`regression_report`。当评审报告的 `target_artifacts` 包含该产物时，以该定向报告为准。发布需要运行门禁（`G5` 或 `C-G4`）。每次状态迁移都会持有排他运行锁，并写入恢复日志，所以中断的迁移可以由 `recover-lifecycle` 接着完成。设置 `ATD_LEDGER_KEY` 可对生命周期台账做 HMAC 签名；此后 `verify-lifecycle` 能发现台账篡改，也会拒绝在缺少密钥时校验已签名的运行。已发布载荷不可变，并会与 `run.json` 台账核对。`publish-baseline` 会封存每个复制的产物；`verify-lifecycle --baseline-dir` 会重新校验基线 `manifest.json` 中的文件哈希，并拒绝未列出或被修改的文件。
 
 `migrate-run` 先做 dry-run，检查哪些非草稿产物使用了非标准哈希或缺少台账条目；确认后再用 `--apply` 封存并补记。若产物哈希与现有台账条目对不上，就视为被篡改，直接拒绝。
+
+## v2 覆盖义务与质量标准
+
+v2 把“测试设计完整性”从“每条需求至少被一个测试点碰过”升级为可枚举、可判定、
+可审计的覆盖义务台账。对外口径是：**“零遗漏” = 每条由治理目录生成的覆盖义务都有
+合法处置，不是“绝对零缺陷”。**
+
+### 覆盖义务
+
+- `coverage/catalog.yaml` 定义覆盖 family、dimension、coverage item、适用谓词和
+  风险分层；目录随 Claude Code 与 DSH 包一起发布。
+- `derive-obligations` 从结构化来源 IR 确定性生成 `coverage-obligation-ir.json`。
+  义务 ID 稳定（`COB-<FAMILY>-<hash12>`），同一输入的义务与顺序可复现；谓词适用
+  但来源缺形状时生成 `pending_info`，绝不静默跳过。
+- 测试点与用例必须引用 `coverage_obligation_ids` 并附 `coverage_evidence`。
+  `check-coverage` 是覆盖率、处置计数和 stale 状态的唯一来源；代理不得自报数字。
+- 处置只有 `covered`、`point_covered`、`not_applicable`、`pending`、`waived`；
+  未解释的 `uncovered`、HIGH/CRITICAL 的 pending 或缺少证据都会阻塞 G3/G4。
+
+### 质量标准
+
+- 测试用例按 ISO/IEC/IEEE 29119-3 字段（目标、前置/后置条件、环境、测试数据、
+  步骤、预期结果、通过/失败判据等）与 ISTQB CTAL-TA 九项标准评审：正确性、可行性、
+  必要性、可理解性、可追溯性、一致性、精确性、完整性、简洁性。
+- 机器可检查项进入 `QA-CASE-*` 规则；判断性项由 `test-case-quality-review` 清单
+  评审。每条预期结果都必须可观察、可判定并关联义务或来源。
+
+### 独立评审与豁免
+
+- G4 采用双推导：评审员第一遍只读净化后的 `review-input/`，从来源独立推导义务并
+  输出 `review-obligations.json`（`review-obligations` 命令并入台账）；第二遍才做
+  证据与九项标准评审。
+- 评审员不得读取设计侧台账、处置提议、测试点、用例或草稿评审报告；发现泄漏立即
+  报告 `independence_violation`。
+- N/A 不是“想不出测试”的出口。HIGH/CRITICAL 的 N/A 必须由人工通过
+  `approve-waiver` 在独立进程批准，要求残余风险责任人、补偿性验证和职责分离；
+  CRITICAL 需要双人审批且默认 14 天有效。`ledger_digest` 变化、义务 stale 或过期
+  会使豁免自动失效。代理运行环境不得持有 `ATD_LEDGER_KEY`。
+
+### legacy profile
+
+旧运行在 `run.json` 中标记 `coverage_profile: legacy`；G3/G4 跳过 v2 义务规则，
+保留原有覆盖率与可追溯性检查。新运行默认 `coverage_profile: obligation-v1`。
+legacy 默认永久可读，但新运行不再产生 legacy。
 
 ## 进度
 

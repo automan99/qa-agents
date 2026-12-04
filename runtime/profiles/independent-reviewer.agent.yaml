@@ -9,6 +9,9 @@ agent:
   skills:
     required:
       - review-rubric
+      - omission-hunt
+      - test-case-quality-review
+      - test-design-checklist
       - coverage-analysis
     optional: []
   rules:
@@ -20,18 +23,17 @@ agent:
     mode: artifact_only
     include:
       - task
-      - requirement_ir
-      - business_rule_ir
-      - strategy_ir
-      - test_model_ir
-      - test_point_ir
-      - test_case_ir
-      - risk_ir
-      - applicable_rules
+      - review-input
       - review_rubric
     exclude:
       - designer_rationale
       - full_conversation
+      - other_reviewer_opinions
+      - coverage_obligation_ir
+      - coverage_disposition_ir
+      - test_point_ir
+      - test_case_ir
+      - coverage_waiver
   output:
     schema: review-report.schema.json
     format: json

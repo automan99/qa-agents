@@ -12,12 +12,29 @@ version: 1.0.0
 
 - 运行生命周期：`atd_init_run`、`atd_parse_docs`、`atd_update_phase`
 - 产物：`atd_validate`、`atd_build_traceability`、`atd_check_rules`
+- 覆盖义务：`atd_derive_obligations`、`atd_check_coverage`、
+  `atd_review_obligations`、`atd_approve_waiver`
 - 门禁：`atd_check_gate`（G1–G5、C-G1、C-G4）
 - 规划：`atd_select_rules`、`atd_plan`、`atd_group_modules`、`atd_merge_cases`
 - 变更：`atd_doc_diff`、`atd_impact`、`atd_merge_incremental`、
   `atd_change_set_from_run`、`atd_verify_regression`
 - 交付：`atd_render_doc`、`atd_eval`、`atd_publish_baseline`、
   `atd_compare_baseline`
+
+对应 CLI 命令：`derive-obligations`、`check-coverage`、`review-obligations`、
+`approve-waiver`（通过 `tools/atd/cli.py` 暴露，语义与 `atd_*` 工具一致）。
+
+## 覆盖口径（v2）
+
+- `atd_derive_obligations` 从来源 IR 与 `coverage/catalog.yaml` 确定性生成
+  `coverage-obligation-ir.json`；代理只读，不得编辑或反推台账。
+- 每条义务只能有 `covered`、`point_covered`、`not_applicable`、`pending`、`waived`
+  之一；沉默、跳过或未解释的 `uncovered` 都会阻塞 G3/G4。
+- `atd_check_coverage` 是覆盖率与处置计数的唯一来源；代理不得自报数字。
+- N/A/pending 提议写入 `coverage-disposition-ir.json`；HIGH/CRITICAL 的 N/A 必须
+  走人工豁免。
+- 豁免只能通过 `atd_approve_waiver` 在**独立进程**中由授权人批准；代理运行环境
+  不得持有 `ATD_LEDGER_KEY`，也不得自行调用批准命令。
 
 ## 首次设计（A1–A9）
 
@@ -31,13 +48,24 @@ version: 1.0.0
      `requirement-analyzer`。它写出 Requirement IR、Business Rule IR、质量报告和冲突 IR。
    - 调用 `atd_check_rules`、`atd_validate`、`atd_check_gate` G1。
    - 经验检索 → `atd_select_methods` → 策略（G2）→ 建模 →
-     测试点（G3）。
+     `atd_derive_obligations` 生成覆盖义务台账。
+   - 测试点设计器逐条义务设计测试点 → `atd_check_coverage` / G3。G3 不通过时先补齐
+     测试点或 disposition，不能跳过未覆盖义务。
    - 调用 `atd_group_modules`，再用 `max_parallel` 调用 `atd_plan`。按不超过
      `max_parallel` 的批次处理模块；传入每个模块的
      `case_id_prefix`。
    - 调用 `atd_merge_cases`、`atd_validate`、`atd_build_traceability`。
-   - 独立评审员 → G4；最多修复两轮。
+   - 风险探索器把风险关联到义务；补记风险覆盖后再次 `atd_check_coverage`。
+   - 独立评审：
+     1. 工具先净化 `review-input/`；评审员第一遍只读该目录，输出
+        `review-obligations.json`，再用 `atd_review_obligations` 并入台账。评审员
+        义务未处置即阻塞。
+     2. 评审员第二遍按九项标准与证据输出 `review-report.json` → G4。
+     3. G4 失败最多修复两轮；HIGH/CRITICAL 的 N/A 只能转人工豁免。
    - 文档装配器 → `atd_render_doc` → G5。
+5. 若仍有需要人工豁免的 HIGH/CRITICAL N/A，在独立的人类/授权进程中使用
+   `atd_approve_waiver`，再重跑 `atd_check_coverage` 与 G4/G5。流水线代理不得
+   批准自己的豁免。
 
 ## 变更（C1–C7）
 
@@ -47,15 +75,24 @@ version: 1.0.0
 3. 否则按工具/技能顺序执行：
    - `atd_doc_diff`，然后语义变更分析（C-G1）。
    - `atd_impact`，然后 `atd_change_plan`。
+   - 对受影响范围重新 `atd_derive_obligations`，并运行 `atd_check_coverage`；
+     未受影响的义务保持原处置。
    - 对每个受影响模块运行增量设计器。
    - `atd_merge_incremental`，然后 `atd_change_set_from_run`。
-   - `atd_verify_regression`、回归评审员、C-G4。
+   - 评审员遗漏狩猎 → `atd_review_obligations`；再跑
+     `atd_verify_regression`、回归评审员、C-G4。
    - `atd_render_doc`，然后 `atd_publish_baseline`。
 
 ## 硬性规则
 
 - 每条需求和规则都需要来源引用。
 - 绝不臆造阈值、角色、数据或预期结果。
+- 覆盖率与义务处置只由 `atd_check_coverage` / 台账产生；代理不得自报覆盖率。
+- 每条义务都必须有合法处置；不得跳过、静默 N/A 或删除来源对象来降低分母。
+- 独立评审员第一遍只能读净化后的 `review-input/`；不得读取测试点、用例、台账、
+  处置提议或草稿评审报告。发现泄漏立即停止并报告 `independence_violation`。
+- 豁免只在独立进程由授权人通过 `atd_approve_waiver` 批准；代理不得批准豁免，
+  运行环境不得持有 `ATD_LEDGER_KEY`。
 - 代理只写草稿产物；只有工具可以推进状态。
 - 硬性门禁失败即停止运行；不得发布。
 - 保持未受影响的用例逐字节一致。

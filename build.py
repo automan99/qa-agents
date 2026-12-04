@@ -23,6 +23,7 @@ COPY_DIRS = (
     "rules",
     "methods",
     "experience",
+    "coverage",
     "orchestration",
     "tools",
     "runtime/contracts",
