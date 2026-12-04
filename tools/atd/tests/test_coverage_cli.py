@@ -179,6 +179,24 @@ class CoverageCliTest(unittest.TestCase):
             after = json.loads(result.stdout)
             self.assertGreater(after["summary"]["stale"], 0)
 
+            # 第二次运行：台账已重定基，但 stale 必须粘滞，不能靠旧证据恢复。
+            result = run_cli(
+                "check-coverage", "--run-dir", str(run), "--json"
+            )
+            self.assertEqual(result.returncode, 1)
+            again = json.loads(result.stdout)
+            self.assertGreater(again["summary"]["stale"], 0)
+            self.assertEqual(again["summary"]["point_covered"], 0)
+            ledger = json.loads(
+                (run / "artifacts" / "coverage-obligation-ir.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            self.assertEqual(
+                ledger["source_artifact_hashes"]["requirement_ir"],
+                requirement["content_hash"],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

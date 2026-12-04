@@ -4540,8 +4540,13 @@ def reconcile(
     """按测试点/用例证据、处置提议与已验证 waiver 重新计算义务状态。
 
     `waivers` 必须是调用方已通过 waiver.verify_waiver 的条目；本函数不做
-    密码学验证，也不处理有效期与签核。来源 hash 变化只把已有的
-    `covered`/`point_covered` 义务标记为 `stale`。
+    密码学验证，也不处理有效期与签核。来源 hash 变化把已有的
+    `covered`/`point_covered` 义务标记为 `stale`，并把台账
+    `source_artifact_hashes` 重定基到本次来源 hash，避免同一变化重复触发。
+
+    `stale` 是粘滞状态：旧证据不能用来自动恢复为 `point_covered`/`covered`。
+    恢复路径是重新运行 A4.5（`derive-obligations`）生成新台账，或由调用方
+    显式提供已重新验证的证据；默认持续阻塞。
     """
     result = _json_copy(ledger) if isinstance(ledger, dict) else {}
     obligations = [
@@ -4573,7 +4578,10 @@ def reconcile(
         waiver = waiver_index.get(obligation_id)
         risk_level = obligation.get("risk_level")
 
-        if sources_changed and prior_status in {"covered", "point_covered"}:
+        if prior_status == "stale":
+            # 粘滞：旧证据在重新派生/显式重新验证前不能自动恢复。
+            status = "stale"
+        elif sources_changed and prior_status in {"covered", "point_covered"}:
             status = "stale"
         elif passing_cases:
             status = "covered"
@@ -4659,8 +4667,13 @@ def reconcile(
     result["gaps"] = _ledger_gaps(obligations)
     if not isinstance(result.get("exclusions"), list):
         result["exclusions"] = []
-    if not isinstance(result.get("source_artifact_hashes"), dict):
-        result["source_artifact_hashes"] = {}
+    recorded_hashes = result.get("source_artifact_hashes")
+    if not isinstance(recorded_hashes, dict):
+        recorded_hashes = {}
+    if sources_changed and isinstance(source_hashes, dict):
+        # 重定基：同一来源变化只在首次调和时触发 stale。
+        recorded_hashes = {**recorded_hashes, **source_hashes}
+    result["source_artifact_hashes"] = recorded_hashes
     return result
 
 
