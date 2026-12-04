@@ -15,7 +15,8 @@ version: 2.0.0
 
 ## 核心规则
 
-1. **义务驱动**：每个 `CRITICAL`/`HIGH` 义务必须有测试点级处置；不得先写测试点再补义务。
+1. **义务驱动**：每个义务都必须有测试点级处置（`point_covered` 或合法的
+   `pending`/N/A 提议）；不得先写测试点再补义务。
 2. **逐条证据**：测试点引用 `coverage_obligation_ids`，并在 `coverage_evidence`
    中按 `obligation_id` 逐条列出满足 `required_evidence` 的字段。
 3. **不造义务**：不得新增、删除或改写 `COB-*`；发现台账缺项时走评审/工具流程。
@@ -40,12 +41,14 @@ version: 2.0.0
    - 自由文本 family：`present`/`non_empty`，可由评审对照来源判断。
 6. **自检**：
    - 引用的义务 ID 全部存在于台账；
-   - 每个 `CRITICAL`/`HIGH` 义务有 `point_covered` 或合法提议；
+   - 所有义务都有 `point_covered` 或合法 `pending`/N/A 提议；
+   - `CRITICAL`/`HIGH` 不得停留在未处置状态；
    - `coverage_evidence` 中没有“一个对象代表多条义务”；
    - 没有臆造阈值、角色、状态、错误码。
-7. **退出条件**：该模块不存在 `uncovered` 的 `CRITICAL`/`HIGH` 义务；
-   `MEDIUM`/`LOW` 的未覆盖项已进入 gaps/残余风险；N/A/pending 提议齐全。
-   用工具重新计算 summary 核对，不以自报数字为准。
+7. **退出条件**：该模块中任何 tier 的义务都不得停留在 `uncovered`；每个义务必须
+   是 `point_covered`，或带有 `pending`/N/A 提议。`MEDIUM`/`LOW` 的 `pending`
+   可记入残余风险；`uncovered` 不可接受。用工具重新计算 summary 核对，
+   不以自报数字为准。
 
 ## 证据语义
 

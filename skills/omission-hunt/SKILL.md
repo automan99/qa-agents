@@ -1,7 +1,7 @@
 ---
 name: omission-hunt
 description: 遗漏狩猎：独立评审第一遍，从来源 IR 与目录独立推导覆盖义务，禁止读取设计侧台账、测试点和用例，输出 review-obligations.json（omission hunt, independent review, omission）。
-version: 1.0.0
+version: 2.0.0
 ---
 
 # 遗漏狩猎（Omission Hunt）
@@ -16,13 +16,17 @@ version: 1.0.0
 
 ## 独立性边界（硬性）
 
-允许读取（只读）：
+允许读取（只读，且**只能**来自净化后的 `review-input/`）：
 
 - `review-input/` 中的来源 IR：Requirement IR、Business Rule IR、Interface IR、
   Test Model IR、Risk IR；
-- 覆盖项目录 `coverage/catalog.yaml`；
-- 项目/领域规则与经验映射中与来源相关的事实；
-- 本技能与 `test-design-checklist`。
+- `review-input/` 中的覆盖项目录（sanitized 副本）；
+- `review-input/` 中显式净化的项目/领域规则事实；
+- `review-input/` 中的经验事实（**仅当** sanitizer 将它放入该目录）；
+- 本技能与 `test-design-checklist` 的方法说明（不读取仓库其他路径）。
+
+不得直接读取 `review-input/` 之外的仓库文件；目录、规则或经验事实若未进入
+`review-input/`，视为不可用，不得绕过 sanitizer 自行读取。
 
 禁止读取：
 
@@ -38,7 +42,8 @@ version: 1.0.0
 
 ## 流程
 
-1. **确认输入清单**：记录实际读取的文件与 SHA-256；确认不含禁止文件。
+1. **确认输入清单**：记录实际读取的文件与 SHA-256；所有输入必须位于
+   `review-input/`，确认不含禁止文件，也不直接读取仓库其他路径。
 2. **枚举来源对象**：需求、验收标准、业务规则、接口 operation、状态模型、
    角色/权限、数据实体、事件契约、时间字段、文件字段、非功能声明、风险。
 3. **逐族套用清单**：用 `test-design-checklist` 的 SFDIPOT、CRUD、角色矩阵、

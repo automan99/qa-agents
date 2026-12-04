@@ -1,7 +1,7 @@
 ---
 name: test-design-checklist
 description: 测试设计清单：用 SFDIPOT、CRUD、角色矩阵、状态×事件、输入校验、时间/时区、i18n、接口、事件、文件、NFR 与 OWASP 子集逐项勾验测试设计完整性（test design checklist, SFDIPOT, CRUD, state matrix, OWASP）。
-version: 1.0.0
+version: 2.0.0
 ---
 
 # 测试设计清单（Test Design Checklist）

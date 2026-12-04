@@ -1,7 +1,7 @@
 ---
 name: test-case-quality-review
 description: 测试用例质量评审：按 ISTQB 九项标准与 ISO 29119-3 字段逐项检查用例质量，附反例库和证据要求（test case quality review, nine criteria, ISO 29119-3）。
-version: 1.0.0
+version: 2.0.0
 ---
 
 # 测试用例质量评审（Test Case Quality Review）

@@ -11,7 +11,9 @@ version: 2.0.0
 G4 评审分两遍，顺序不可交换：
 
 1. **第一遍：遗漏狩猎**（`omission-hunt` 技能）
-   - 只用净化输入 `review-input/`（来源 IR、目录、风险、规则）；
+   - 只用 `review-input/` 中经过允许列表净化的来源 IR、目录、风险与显式净化的
+     规则事实（经验事实仅当 sanitizer 放入 `review-input/`）；不得直接读取
+     `review-input/` 之外的仓库文件；
    - **禁止读取**设计侧台账、测试点、用例、处置提议与豁免；
    - 独立产出 `review-obligations.json`；评审员义务必须全部进入台账并获得处置，
      未处置 → blocker。

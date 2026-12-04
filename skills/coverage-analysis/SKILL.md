@@ -77,14 +77,21 @@ obligation_evidence_coverage =
 
 ## 覆盖目标对照
 
-按 `strategy-ir.coverage_targets` 与风险矩阵对照：
+按 `strategy-ir.coverage_targets` 与风险矩阵（design §10）逐行对照：
 
-- CRITICAL / HIGH：L1 100%，目录全部必需项，L3 100% covered 或人工 waiver；
-  不允许 `pending`；N/A 必须人工 waiver。
-- MEDIUM：有效分区 + 边界 + 代表性无效；L3 ≥90% covered，其余有文档；
-  N/A 评审确认；`pending` 记残余风险。
-- LOW：代表性覆盖；N/A 评审确认；`pending` 记残余风险。
+| Tier | L1 | L2 | L3 | L4 | 处置要求 | 评审 |
+|---|---|---|---|---|---|---|
+| `CRITICAL` | 100% | 目录全部必需项，含非法迁移、不可达组合、3-value BVA、全权限矩阵 | 100% 风险义务 covered 或人工 waiver | pairwise + 高风险参数高阶组合 | 不允许 pending；N/A 必须人工 waiver | 独立评审 + 人工签署 |
+| `HIGH` | 100% | 目录全部必需项，含非法迁移、全决策规则 | 100% covered 或人工 waiver | pairwise | 不允许 pending；N/A 必须人工 waiver | 独立评审 |
+| `MEDIUM` | 100% | 有效分区 + 边界 + 代表性无效 | ≥90% covered，其余有文档 | 代表性 | N/A 评审确认；pending 记残余风险 | 独立评审 |
+| `LOW` | 100% | 代表性 | 文档化 | 代表性 | N/A 评审确认；pending 记残余风险 | 评审或自动 |
+
+执行口径：
+
+- 矩阵中的 L2 默认指 G4 的 `obligation_evidence_coverage`；G3 另看
+  `point_obligation_coverage`。
 - L4 只在存在结构化因子时强制；有因子但缺 `parameter_model` 时按 `pending_info` 处置。
+- Tier 在 A4.5 冻结；Risk IR 只能抬升 Tier，不能降低。
 
 ## 规则
 

@@ -1,7 +1,7 @@
 ---
 name: coverage-obligation-derivation
 description: 覆盖义务推导：解释覆盖项目录、适用谓词、确定性生成规则、稳定 obligation ID 与 pending_info 语义，供工具文档与代理共用（coverage obligation, ledger, catalog, pending_info）。
-version: 1.0.0
+version: 2.0.0
 ---
 
 # 覆盖义务推导（Coverage Obligation Derivation）
