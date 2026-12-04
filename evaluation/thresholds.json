@@ -8,7 +8,7 @@
   ],
   "_notes": {
     "obligation_evidence_coverage_min": "默认 0.9 对齐 MEDIUM 目标：允许少量 MEDIUM/LOW pending 作为残余风险；CRITICAL/HIGH 仍由 critical_obligation_evidence_coverage_min 与 risk_closure_min 严格门禁。",
-    "risk_closure_min": "waiver 计入分子的风险闭环率；risk_coverage_weighted 仅用于报告。",
+    "risk_closure_min": "仅统计 CRITICAL/HIGH 的风险闭环率，分子含 covered/waived 及持有已批准 waiver 的 N/A；MEDIUM/LOW 状态不参与。risk_coverage_weighted 仅用于报告。",
     "high_risk_coverage_min": "保留 spec §10 默认值；高风险门禁由 critical/closure 指标承担。"
   },
   "requirement_coverage_min": 1.0,

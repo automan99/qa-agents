@@ -130,8 +130,8 @@ class CoverageMetricsTest(unittest.TestCase):
         )
         # 覆盖权重 (4 + 3) / (4 + 3 + 2) = 0.7778。
         self.assertEqual(metrics["risk_coverage_weighted"], 0.7778)
-        # 无 waiver 时闭环率与覆盖一致。
-        self.assertEqual(metrics["risk_closure_weighted"], 0.7778)
+        # 闭环只看 CRITICAL/HIGH：(4 + 3) / (4 + 3) = 1.0，MEDIUM 不参与。
+        self.assertEqual(metrics["risk_closure_weighted"], 1.0)
         self.assertEqual(metrics["critical_obligation_evidence_coverage"], 1.0)
         self.assertEqual(
             metrics["obligation_coverage_by_risk_tier"]["CRITICAL"]["covered"], 1
@@ -203,7 +203,6 @@ class CoverageMetricsTest(unittest.TestCase):
         na["disposition"] = {
             "requested": "not_applicable",
             "confirmed": True,
-            "waiver_id": "WV-NA",
             "expires_at": "2026-12-20T00:00:00Z",
         }
         ledger = ledger_of(na)
@@ -215,6 +214,7 @@ class CoverageMetricsTest(unittest.TestCase):
                     {
                         "waiver_id": "WV-NA",
                         "obligation_id": "COB-NA-C",
+                        "approved_by": ["qa-lead"],
                         "approved_at": "2026-11-25T00:00:00Z",
                         "expires_at": "2026-12-20T00:00:00Z",
                     }
@@ -333,7 +333,13 @@ class CoverageMetricsTest(unittest.TestCase):
 
 
 class EvaluateThresholdTest(unittest.TestCase):
-    def _write_run(self, root: Path, ledger: dict, cases: list[dict] | None = None) -> Path:
+    def _write_run(
+        self,
+        root: Path,
+        ledger: dict,
+        cases: list[dict] | None = None,
+        waivers: list[dict] | None = None,
+    ) -> Path:
         run_dir = root / "run"
         (run_dir / "artifacts").mkdir(parents=True)
         (run_dir / "artifacts" / "coverage-obligation-ir.json").write_text(
@@ -347,6 +353,17 @@ class EvaluateThresholdTest(unittest.TestCase):
             (run_dir / "artifacts" / "test-case-ir.json").write_text(
                 json.dumps(
                     {"artifact_type": "test_case_ir", "test_cases": cases},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+        if waivers is not None:
+            (run_dir / "artifacts" / "coverage-waiver.json").write_text(
+                json.dumps(
+                    {
+                        "artifact_type": "coverage_waiver",
+                        "waivers": waivers,
+                    },
                     ensure_ascii=False,
                 ),
                 encoding="utf-8",
@@ -394,6 +411,64 @@ class EvaluateThresholdTest(unittest.TestCase):
             result = evaluate_run(run_dir, thresholds)
         self.assertEqual(result["status"], "pass", result["failures"])
         self.assertEqual(result["metrics"]["risk_coverage_weighted"], 0.5)
+        self.assertEqual(result["metrics"]["risk_closure_weighted"], 1.0)
+
+    def test_na_with_waiver_keeps_high_risk_closure(self):
+        thresholds = self._coverage_thresholds()
+        na = obligation("COB-NA", status="not_applicable", risk="HIGH", item="b")
+        # reconcile 可能剥离 waiver_id；闭环与 waiver 统计应回退到产物 obligation_id。
+        na["disposition"] = {"requested": "not_applicable", "confirmed": True}
+        ledger = ledger_of(
+            obligation("COB-1", status="covered", risk="HIGH", item="a"),
+            na,
+        )
+        waivers = [
+            {
+                "waiver_id": "WV-1",
+                "obligation_id": "COB-NA",
+                "risk_level": "HIGH",
+                "approved_by": ["qa-lead"],
+                "approved_at": "2026-12-01T00:00:00Z",
+                "expires_at": "2027-06-01T00:00:00Z",
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self._write_run(Path(tmp), ledger, waivers=waivers)
+            result = evaluate_run(run_dir, thresholds)
+        self.assertEqual(result["status"], "pass", result["failures"])
+        self.assertEqual(result["metrics"]["risk_closure_weighted"], 1.0)
+        self.assertEqual(result["metrics"]["waiver_count_by_risk"], {"HIGH": 1})
+
+    def test_pending_high_risk_fails_closure(self):
+        thresholds = self._coverage_thresholds()
+        ledger = ledger_of(
+            obligation("COB-1", status="covered", risk="HIGH", item="a"),
+            obligation("COB-2", status="pending", risk="HIGH", item="b"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self._write_run(Path(tmp), ledger)
+            result = evaluate_run(run_dir, thresholds)
+        self.assertEqual(result["status"], "fail")
+        self.assertLess(result["metrics"]["risk_closure_weighted"], 1.0)
+        self.assertTrue(
+            any("risk_closure_weighted" in item for item in result["failures"])
+        )
+
+    def test_medium_pending_allowed_by_evidence_and_closure(self):
+        thresholds = self._coverage_thresholds()
+        obligations = [
+            obligation(f"COB-M{i}", status="covered", risk="MEDIUM", item=f"m{i}")
+            for i in range(9)
+        ]
+        obligations.append(
+            obligation("COB-M9", status="pending", risk="MEDIUM", item="m9")
+        )
+        ledger = ledger_of(*obligations)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self._write_run(Path(tmp), ledger)
+            result = evaluate_run(run_dir, thresholds)
+        self.assertEqual(result["status"], "pass", result["failures"])
+        self.assertEqual(result["metrics"]["obligation_evidence_coverage"], 0.9)
         self.assertEqual(result["metrics"]["risk_closure_weighted"], 1.0)
 
     def test_complete_obligations_pass(self):
@@ -520,7 +595,7 @@ class GoldenTrapTest(unittest.TestCase):
 
 
 class ConformanceCoverageInvariantTest(unittest.TestCase):
-    def _run_with_ledger(self, ledger: dict) -> dict:
+    def _run_with_ledger(self, ledger: dict) -> tuple[int, dict]:
         from tools.atd.tests.test_full_pipeline import full_artifacts
 
         artifacts = full_artifacts()
@@ -556,7 +631,7 @@ class ConformanceCoverageInvariantTest(unittest.TestCase):
                 text=True,
                 cwd=ROOT,
             )
-        return json.loads(result.stdout)
+        return result.returncode, json.loads(result.stdout)
 
     def test_conformance_flags_trap_ledger(self):
         trap_ledger = json.loads(
@@ -567,7 +642,8 @@ class ConformanceCoverageInvariantTest(unittest.TestCase):
                 / "coverage-obligation-ir.json"
             ).read_text(encoding="utf-8")
         )
-        report = self._run_with_ledger(trap_ledger)
+        returncode, report = self._run_with_ledger(trap_ledger)
+        self.assertNotEqual(returncode, 0, report["problems"])
         self.assertTrue(
             any("coverage:" in problem for problem in report["problems"]),
             report["problems"],
@@ -583,7 +659,8 @@ class ConformanceCoverageInvariantTest(unittest.TestCase):
             ).read_text(encoding="utf-8")
         )
         trap_ledger["summary"]["by_family"].pop("state")
-        report = self._run_with_ledger(trap_ledger)
+        returncode, report = self._run_with_ledger(trap_ledger)
+        self.assertNotEqual(returncode, 0, report["problems"])
         self.assertTrue(
             any(
                 "missing summary.by_family.state" in problem

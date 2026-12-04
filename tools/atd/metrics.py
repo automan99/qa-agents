@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from .coverage import coverage_metrics as _coverage_metrics
 
 _RISK_WEIGHTS = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
+_HIGH_RISK = {"CRITICAL", "HIGH"}
 # 九项质量自检的机器可校验键；缺任一键即视为未通过。
 _QUALITY_SELF_CHECK_KEYS = (
     "correctness",
@@ -19,11 +20,8 @@ _QUALITY_SELF_CHECK_KEYS = (
     "completeness",
     "conciseness",
 )
-_WAIVER_HOLDING_STATUSES = {
-    "waived",
-    "not_applicable",
-    "not_applicable_proposed",
-}
+_NA_STATUSES = {"not_applicable", "not_applicable_proposed"}
+_WAIVER_HOLDING_STATUSES = {"waived", *_NA_STATUSES}
 
 
 def _rows(artifacts: dict, artifact_type: str, field: str) -> list[dict]:
@@ -74,48 +72,69 @@ def _waiver_rows(artifacts: dict) -> list[dict]:
     return rows
 
 
+def _approved_waivers(
+    artifacts: dict,
+) -> tuple[dict[str, dict], set[str]]:
+    """返回 waiver 产物中的已批准记录，按 obligation_id 与 waiver_id 索引。
+
+    仅接受带 ``approved_by`` 或 ``approved_at`` 的记录；生效验签仍由
+    coverage/gate 负责，这里只做确定性报告与闭环判定。
+    """
+    by_obligation: dict[str, dict] = {}
+    waiver_ids: set[str] = set()
+    for row in _waiver_rows(artifacts):
+        if not (row.get("approved_by") or row.get("approved_at")):
+            continue
+        obligation_id = row.get("obligation_id")
+        if isinstance(obligation_id, str) and obligation_id:
+            by_obligation.setdefault(obligation_id, row)
+        waiver_id = row.get("waiver_id")
+        if isinstance(waiver_id, str) and waiver_id:
+            waiver_ids.add(waiver_id)
+    return by_obligation, waiver_ids
+
+
 def _waiver_metrics(ledger: dict, artifacts: dict) -> dict:
     """汇总已生效 waiver 的风险分布、最大年龄与 30 天内到期数量。
 
-    waiver 既包括 ``status == "waived"``，也包括高风险 N/A 由
-    ``disposition.waiver_id`` 持有的人工豁免（§6.4）。
+    waiver 包括 ``status == "waived"``，以及高风险 N/A 由
+    ``disposition.waiver_id`` 或 waiver 产物 ``obligation_id`` 持有的
+    人工豁免（§6.4）；后者兼容 reconcile 剥离 ``waiver_id`` 的形态。
     年龄与到期均相对台账 ``created_at``；缺失或为 epoch 时改用
     ``max(approved_at)``，不使用墙上时钟，保证重跑结果一致。
     """
     obligations = ledger.get("obligations")
     if not isinstance(obligations, list):
         obligations = []
+    approved_by_obligation, _ = _approved_waivers(artifacts)
+
     held: list[dict] = []
     for row in obligations:
         if not isinstance(row, dict):
             continue
-        disposition = row.get("disposition")
-        if not isinstance(disposition, dict):
-            continue
-        if not disposition.get("waiver_id"):
-            continue
         if row.get("status") not in _WAIVER_HOLDING_STATUSES:
             continue
-        held.append(row)
+        disposition = row.get("disposition")
+        disposition = disposition if isinstance(disposition, dict) else {}
+        obligation_id = row.get("obligation_id")
+        waiver = approved_by_obligation.get(
+            str(obligation_id or "")
+        ) if obligation_id else None
+        if not disposition.get("waiver_id") and waiver is None:
+            continue
+        held.append({"obligation": row, "waiver": waiver or {}})
 
     by_risk = Counter(
-        str(row.get("risk_level") or "UNKNOWN") for row in held
+        str(item["obligation"].get("risk_level") or "UNKNOWN")
+        for item in held
     )
 
-    waiver_index: dict[str, dict] = {}
-    for row in _waiver_rows(artifacts):
-        for key in (row.get("waiver_id"), row.get("obligation_id")):
-            if isinstance(key, str) and key:
-                waiver_index.setdefault(key, row)
-
     details: list[dict] = []
-    for obligation in held:
+    for item in held:
+        obligation = item["obligation"]
         disposition = obligation.get("disposition")
         disposition = disposition if isinstance(disposition, dict) else {}
-        waiver = waiver_index.get(str(disposition.get("waiver_id") or ""))
-        if waiver is None:
-            waiver = waiver_index.get(str(obligation.get("obligation_id") or ""))
-        waiver = waiver if isinstance(waiver, dict) else {}
+        waiver = item["waiver"]
         details.append(
             {
                 "approved_at": waiver.get("approved_at")
@@ -192,20 +211,35 @@ def _self_check_status(value) -> str:
     return str(value or "").lower()
 
 
-def _risk_closure_weighted(obligations: list[dict]) -> float:
-    """waiver 纳入分子的风险闭环率，避免合规豁免被加权覆盖误杀。
+def _risk_closure_weighted(
+    obligations: list[dict],
+    approved_by_obligation: dict[str, dict],
+) -> float:
+    """CRITICAL/HIGH 风险闭环率，纳入已批准 waiver 与 N/A 豁免。
 
-    ``risk_closure_weighted = Σ(weight × (covered 或 waived)) /
-    Σ(weight × total)``；零分母返回 1.0。
+    ``Σ(weight × closed) / Σ(weight × total)``，仅统计 CRITICAL/HIGH；
+    closed 包括 covered、waived，以及持有匹配已批准 waiver
+    （waiver 产物 ``obligation_id`` 或 ``disposition.waiver_id``）的 N/A。
+    无 CRITICAL/HIGH 义务时返回 1.0。
     """
     weight_total = 0
     weight_closed = 0
     for obligation in obligations:
-        weight = _RISK_WEIGHTS.get(
-            str(obligation.get("risk_level") or "").upper(), 0
-        )
+        risk = str(obligation.get("risk_level") or "").upper()
+        if risk not in _HIGH_RISK:
+            continue
+        weight = _RISK_WEIGHTS[risk]
         weight_total += weight
-        if obligation.get("status") in {"covered", "waived"}:
+        status = obligation.get("status")
+        closed = status in {"covered", "waived"}
+        if not closed and status in _NA_STATUSES:
+            disposition = obligation.get("disposition")
+            disposition = disposition if isinstance(disposition, dict) else {}
+            obligation_id = str(obligation.get("obligation_id") or "")
+            closed = bool(disposition.get("waiver_id")) or (
+                obligation_id in approved_by_obligation
+            )
+        if closed:
             weight_closed += weight
     if weight_total <= 0:
         return 1.0
@@ -251,6 +285,7 @@ def _obligation_metrics(artifacts: dict, cases: list[dict]) -> dict:
         for row in obligations
         if str(row.get("origin") or "").lower() in {"reviewer", "review"}
     ]
+    approved_by_obligation, _ = _approved_waivers(artifacts)
     metrics.update(
         {
             "obligation_total": coverage.get("obligation_total", 0),
@@ -269,7 +304,9 @@ def _obligation_metrics(artifacts: dict, cases: list[dict]) -> dict:
             "risk_coverage_weighted": coverage.get(
                 "risk_coverage_weighted", 1.0
             ),
-            "risk_closure_weighted": _risk_closure_weighted(obligations),
+            "risk_closure_weighted": _risk_closure_weighted(
+                obligations, approved_by_obligation
+            ),
             "critical_obligation_evidence_coverage": critical.get(
                 "obligation_evidence_coverage", 1.0
             ),
