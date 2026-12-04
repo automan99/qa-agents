@@ -1,0 +1,18 @@
+id: QA-CASE-103
+name: 精确性：无无依据模糊词
+scope: global
+category: case_quality
+priority: 98
+type: mandatory
+condition:
+  - artifact_contains_test_case
+instruction:
+  - 禁用模糊词包括适当、合适、正常、若干、合理、有效数据、一些、等等、视情况、按需及对应英文词
+  - 同一步骤、测试数据或预期结果必须给出数字、引号值或具体引用，否则视为无依据
+validation:
+  - precision_no_vague_terms
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

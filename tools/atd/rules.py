@@ -1,8 +1,10 @@
 """规则加载、选择、校验与可机器检查的合规验证。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -1041,6 +1043,913 @@ def _validate_coverage_targets_declared(
     return errors
 
 
+# ---------------------------------------------------------------------------
+# 用例质量、可追溯性与治理校验器（QA-CASE / QA-TRACE / QA-GOV）
+# ---------------------------------------------------------------------------
+
+# spec §9.4 的禁用模糊词。
+_VAGUE_TERMS = (
+    "适当", "合适", "正常", "若干", "合理", "有效数据", "一些", "等等",
+    "视情况", "按需", "appropriate", "suitable", "valid data", "some",
+    "etc.", "as needed",
+)
+_PRECONDITION_VAGUE_TERMS = _VAGUE_TERMS + ("已准备好", "准备好", "就绪")
+_VAGUE_EXPECTED_RESULTS = {
+    "正常", "正常工作", "系统正常工作", "工作正常", "成功", "执行成功",
+    "ok", "works", "success",
+}
+_CONCRETE_TOKEN = re.compile(
+    r"\d"
+    r"|[\"'“”「」『』`][^\"'“”「」『』`]+[\"'“”「」『』`]"
+    r"|\b[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)+\b"
+    r"|[<>=!]=?"
+)
+_NINE_CRITERIA = (
+    "correctness", "feasibility", "necessity", "understandability",
+    "traceability", "consistency", "precision", "completeness",
+    "conciseness",
+)
+_WAIVER_REQUIRED_FIELDS = (
+    "waiver_id", "obligation_id", "risk_level", "reason_code", "rationale",
+    "residual_risk", "residual_risk_owner", "compensating_verification",
+    "remediation_plan", "approved_by", "approved_at", "expires_at",
+    "ledger_digest", "signature",
+)
+_COMPENSATING_VERIFICATION_TYPES = {
+    "contract_test", "monitoring_alert", "manual_verification",
+    "staged_rollout", "rollback_plan",
+}
+_DESIGNER_FIELDS = ("designed_by", "designer", "author", "created_by")
+
+
+def _case_rows(artifacts: dict) -> list[dict]:
+    return _rows(artifacts, "test_case_ir", "test_cases")
+
+
+def _case_label(case: dict) -> str:
+    return str(case.get("case_id") or "<unknown>")
+
+
+def _coverage_profile(artifacts: dict) -> str | None:
+    """读取 coverage_profile，兼容直接字段与 run 产物包裹。"""
+    value = artifacts.get("coverage_profile")
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        profile = value.get("coverage_profile") or value.get("profile")
+        if isinstance(profile, str):
+            return profile
+    for key in ("run", "run_manifest", "run_json", "run_metadata"):
+        row = artifacts.get(key)
+        if isinstance(row, dict):
+            profile = row.get("coverage_profile")
+            if isinstance(profile, str):
+                return profile
+    return None
+
+
+def _quality_legacy(artifacts: dict) -> bool:
+    """依赖 v2 字段的质量/追溯规则在显式 legacy 时跳过。
+
+    显式 ``schema_version`` 非 2.0 或 ``coverage_profile: legacy`` 视为 legacy；
+    缺少版本字段的夹具不跳过，便于对新产物与历史夹具统一执行 v1 兼容检查。
+    """
+    if _coverage_profile(artifacts) == "legacy":
+        return True
+    test_case_ir = artifacts.get("test_case_ir")
+    if isinstance(test_case_ir, dict):
+        version = test_case_ir.get("schema_version")
+        if version is not None and str(version) != "2.0":
+            return True
+    return False
+
+
+def _banned_hits(text: object, terms: tuple[str, ...] = _VAGUE_TERMS) -> list[str]:
+    lowered = str(text).lower()
+    hits: list[str] = []
+    for term in terms:
+        needle = term.lower()
+        if not needle:
+            continue
+        if needle.isascii():
+            pattern = r"(?<![a-z])" + re.escape(needle) + r"(?![a-z])"
+            if re.search(pattern, lowered):
+                hits.append(term)
+        elif needle in lowered:
+            hits.append(term)
+    return hits
+
+
+def _has_concrete_token(text: object) -> bool:
+    return _CONCRETE_TOKEN.search(str(text)) is not None
+
+
+def _is_vague_text(
+    text: object, terms: tuple[str, ...] = _VAGUE_TERMS
+) -> bool:
+    """命中模糊词且同一字符串没有具体值/引用时视为无依据。"""
+    return bool(_banned_hits(text, terms)) and not _has_concrete_token(text)
+
+
+def _is_unverifiable_result(text: object) -> bool:
+    stripped = re.sub(r"[\s。.!！;；]+$", "", str(text)).strip().lower()
+    if stripped in _VAGUE_EXPECTED_RESULTS:
+        return True
+    return _is_vague_text(text)
+
+
+def _value_is_specific(value: object) -> bool:
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, (int, float)):
+        return True
+    if isinstance(value, str):
+        return bool(value.strip()) and not _is_vague_text(value)
+    if isinstance(value, (list, dict, tuple)):
+        if not value:
+            return False
+        return not _is_vague_text(
+            json.dumps(value, ensure_ascii=False, default=str)
+        )
+    return False
+
+
+def _row_is_specific(row: dict) -> bool:
+    return any(_value_is_specific(value) for value in row.values())
+
+
+def _expected_list(value: object) -> list:
+    return value if isinstance(value, list) else []
+
+
+# -- QA-CASE-101..112 --------------------------------------------------------
+
+
+def _validate_iso29119_fields_present(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    if _quality_legacy(artifacts):
+        return []
+    rule_id = rule.get("id", "<unknown>")
+    fields = (
+        "case_id", "objective", "preconditions", "test_data", "steps",
+        "expected_results", "postconditions", "environment",
+        "pass_fail_criteria", "priority", "requirement_ids", "source_refs",
+    )
+    errors: list[str] = []
+    for case in _case_rows(artifacts):
+        for field in fields:
+            if not _non_empty(case.get(field)):
+                errors.append(
+                    f"{_case_label(case)}：ISO 29119-3 字段缺少 {field}"
+                    f"（规则 {rule_id}）"
+                )
+    return errors
+
+
+def _validate_objective_traceable(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    if _quality_legacy(artifacts):
+        return []
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for case in _case_rows(artifacts):
+        objective = str(case.get("objective") or "")
+        traceable = any(
+            _expected_list(case.get(field))
+            for field in (
+                "requirement_ids", "rule_ids", "test_point_ids",
+                "coverage_obligation_ids", "source_refs",
+            )
+        )
+        if not objective:
+            errors.append(
+                f"{_case_label(case)}：缺少 objective（规则 {rule_id}）"
+            )
+        elif not traceable:
+            errors.append(
+                f"{_case_label(case)}：objective 未关联需求/规则/义务/来源"
+                f"（规则 {rule_id}）"
+            )
+    return errors
+
+
+def _validate_precision_no_vague_terms(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for case in _case_rows(artifacts):
+        case_id = _case_label(case)
+        for index, step in enumerate(_expected_list(case.get("steps"))):
+            hits = _banned_hits(step)
+            if hits and not _has_concrete_token(step):
+                errors.append(
+                    f"{case_id}：步骤 {index + 1} 含无依据模糊词 "
+                    f"{hits[0]!r}（规则 {rule_id}）"
+                )
+        for index, result in enumerate(
+            _expected_list(case.get("expected_results"))
+        ):
+            hits = _banned_hits(result)
+            if hits and not _has_concrete_token(result):
+                errors.append(
+                    f"{case_id}：预期结果 {index + 1} 含无依据模糊词 "
+                    f"{hits[0]!r}（规则 {rule_id}）"
+                )
+        for index, row in enumerate(_expected_list(case.get("test_data"))):
+            if not isinstance(row, dict):
+                continue
+            text = json.dumps(row, ensure_ascii=False, default=str)
+            hits = _banned_hits(text)
+            if hits and not _has_concrete_token(text):
+                errors.append(
+                    f"{case_id}：test_data {index + 1} 含无依据模糊词 "
+                    f"{hits[0]!r}（规则 {rule_id}）"
+                )
+    return errors
+
+
+def _validate_expected_results_verifiable(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for case in _case_rows(artifacts):
+        results = _expected_list(case.get("expected_results"))
+        if not results:
+            errors.append(
+                f"{_case_label(case)}：缺少 expected_results"
+                f"（规则 {rule_id}）"
+            )
+            continue
+        for index, result in enumerate(results):
+            if not str(result).strip() or _is_unverifiable_result(result):
+                errors.append(
+                    f"{_case_label(case)}：预期结果 {index + 1} 不可判定"
+                    f"（规则 {rule_id}）"
+                )
+    return errors
+
+
+def _validate_test_data_specific(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for case in _case_rows(artifacts):
+        rows = _expected_list(case.get("test_data"))
+        if not rows:
+            errors.append(
+                f"{_case_label(case)}：缺少 test_data（规则 {rule_id}）"
+            )
+            continue
+        if not any(
+            isinstance(row, dict) and row and _row_is_specific(row)
+            for row in rows
+        ):
+            errors.append(
+                f"{_case_label(case)}：test_data 缺少具体值"
+                f"（规则 {rule_id}）"
+            )
+    return errors
+
+
+def _validate_preconditions_sufficient(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for case in _case_rows(artifacts):
+        preconditions = _expected_list(case.get("preconditions"))
+        if not preconditions:
+            errors.append(
+                f"{_case_label(case)}：缺少 preconditions"
+                f"（规则 {rule_id}）"
+            )
+            continue
+        for index, text in enumerate(preconditions):
+            if not str(text).strip() or _is_vague_text(
+                text, _PRECONDITION_VAGUE_TERMS
+            ):
+                errors.append(
+                    f"{_case_label(case)}：前置条件 {index + 1} 不充分"
+                    f"（规则 {rule_id}）"
+                )
+    return errors
+
+
+def _validate_environment_present(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    if _quality_legacy(artifacts):
+        return []
+    rule_id = rule.get("id", "<unknown>")
+    return [
+        f"{_case_label(case)}：缺少 environment（规则 {rule_id}）"
+        for case in _case_rows(artifacts)
+        if not _expected_list(case.get("environment"))
+    ]
+
+
+def _validate_postconditions_present(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    if _quality_legacy(artifacts):
+        return []
+    rule_id = rule.get("id", "<unknown>")
+    return [
+        f"{_case_label(case)}：缺少 postconditions（规则 {rule_id}）"
+        for case in _case_rows(artifacts)
+        if not _expected_list(case.get("postconditions"))
+    ]
+
+
+def _validate_pass_fail_criteria_present(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    if _quality_legacy(artifacts):
+        return []
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for case in _case_rows(artifacts):
+        criteria = _expected_list(case.get("pass_fail_criteria"))
+        if not criteria:
+            errors.append(
+                f"{_case_label(case)}：缺少 pass_fail_criteria"
+                f"（规则 {rule_id}）"
+            )
+            continue
+        if any(not str(item).strip() for item in criteria):
+            errors.append(
+                f"{_case_label(case)}：pass_fail_criteria 含空项"
+                f"（规则 {rule_id}）"
+            )
+    return errors
+
+
+def _canonical_intent_payload(case: dict) -> dict:
+    def normalise(value: object) -> object:
+        if isinstance(value, dict):
+            return {
+                str(key): normalise(value[key])
+                for key in sorted(value, key=str)
+            }
+        if isinstance(value, (list, tuple)):
+            return [normalise(item) for item in value]
+        return value
+
+    return {
+        "requirement_ids": normalise(case.get("requirement_ids") or []),
+        "rule_ids": normalise(case.get("rule_ids") or []),
+        "coverage_obligation_ids": normalise(
+            case.get("coverage_obligation_ids") or []
+        ),
+        "test_data": normalise(case.get("test_data") or []),
+        "expected_results": normalise(case.get("expected_results") or []),
+    }
+
+
+def compute_case_intent_hash(case: dict) -> str:
+    """计算用例意图哈希。
+
+    优先委托 ``coverage.compute_intent_hash``；该函数尚不存在时按 spec §9.3.2
+    的规范字段在本地确定性计算，避免代理自报。
+    """
+    try:
+        from tools.atd import coverage as coverage_module
+    except Exception:  # pragma: no cover - 导入失败时回退到本地实现
+        coverage_module = None
+    if coverage_module is not None:
+        func = getattr(coverage_module, "compute_intent_hash", None)
+        if callable(func):
+            try:
+                return str(func(case))
+            except Exception:  # pragma: no cover - 回退到本地实现
+                pass
+    payload = _canonical_intent_payload(case)
+    serialised = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        default=str,
+    )
+    return hashlib.sha256(serialised.encode("utf-8")).hexdigest()
+
+
+def _validate_case_intent_unique(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    seen: dict[str, str] = {}
+    for case in _case_rows(artifacts):
+        case_id = _case_label(case)
+        intent_hash = compute_case_intent_hash(case)
+        declared = case.get("intent_hash")
+        if isinstance(declared, str) and declared and declared != intent_hash:
+            errors.append(
+                f"{case_id}：intent_hash 与工具计算不一致"
+                f"（规则 {rule_id}）"
+            )
+        previous = seen.get(intent_hash)
+        if previous is not None:
+            errors.append(
+                f"{case_id}：intent_hash 与 {previous} 重复"
+                f"（规则 {rule_id}）"
+            )
+        else:
+            seen[intent_hash] = case_id
+    return errors
+
+
+def _validate_case_conciseness(rule: dict, artifacts: dict) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    threshold = rule.get("max_steps", 15)
+    if not isinstance(threshold, int) or isinstance(threshold, bool):
+        threshold = 15
+    errors: list[str] = []
+    for case in _case_rows(artifacts):
+        steps = _expected_list(case.get("steps"))
+        if len(steps) > threshold:
+            errors.append(
+                f"{_case_label(case)}：步骤数 {len(steps)} 超过阈值 "
+                f"{threshold}（规则 {rule_id}）"
+            )
+    return errors
+
+
+def _validate_nine_criteria_self_check(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    if _quality_legacy(artifacts):
+        return []
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for case in _case_rows(artifacts):
+        self_check = case.get("quality_self_check")
+        self_check = self_check if isinstance(self_check, dict) else {}
+        for criterion in _NINE_CRITERIA:
+            value = self_check.get(criterion)
+            status = value.get("status") if isinstance(value, dict) else value
+            if status != "pass":
+                errors.append(
+                    f"{_case_label(case)}：九项自检缺少或未通过 "
+                    f"{criterion}（规则 {rule_id}）"
+                )
+    return errors
+
+
+# -- QA-TRACE-101..103 -------------------------------------------------------
+
+
+def _ledger_obligations(artifacts: dict) -> dict[str, dict]:
+    return {
+        _obligation_id(obligation): obligation
+        for obligation in _obligations(artifacts)
+    }
+
+
+def _validate_obligation_traceability(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    if _quality_legacy(artifacts):
+        return []
+    rule_id = rule.get("id", "<unknown>")
+    ledger = artifacts.get("coverage_obligation_ir")
+    ledger_present = isinstance(ledger, dict)
+    known = _ledger_obligations(artifacts) if ledger_present else {}
+    errors: list[str] = []
+    referenced: set[str] = set()
+    for case in _case_rows(artifacts):
+        case_id = _case_label(case)
+        ids = _expected_list(case.get("coverage_obligation_ids"))
+        ids = [str(item) for item in ids]
+        if not ids:
+            errors.append(
+                f"{case_id}：缺少 coverage_obligation_ids"
+                f"（规则 {rule_id}）"
+            )
+        for obligation_id in ids:
+            referenced.add(obligation_id)
+            if ledger_present and obligation_id not in known:
+                errors.append(
+                    f"{case_id}：引用未知义务 {obligation_id}"
+                    f"（规则 {rule_id}）"
+                )
+        for entry in _expected_list(case.get("coverage_evidence")):
+            if not isinstance(entry, dict):
+                continue
+            evidence_id = str(entry.get("obligation_id") or "")
+            if not evidence_id:
+                errors.append(
+                    f"{case_id}：coverage_evidence 缺少 obligation_id"
+                    f"（规则 {rule_id}）"
+                )
+            elif evidence_id not in ids:
+                errors.append(
+                    f"{case_id}：coverage_evidence 义务 {evidence_id} 未在 "
+                    f"coverage_obligation_ids 中声明（规则 {rule_id}）"
+                )
+    if ledger_present:
+        for obligation_id, obligation in known.items():
+            if (
+                obligation.get("status") == "covered"
+                and obligation_id not in referenced
+            ):
+                errors.append(
+                    f"{obligation_id}：covered 义务没有用例追溯"
+                    f"（规则 {rule_id}）"
+                )
+    return errors
+
+
+def _validate_risk_traceability(rule: dict, artifacts: dict) -> list[str]:
+    if _quality_legacy(artifacts):
+        return []
+    rule_id = rule.get("id", "<unknown>")
+    risks = _rows(artifacts, "risk_ir", "risks")
+    if not risks:
+        return []
+    ledger_present = isinstance(
+        artifacts.get("coverage_obligation_ir"), dict
+    )
+    known = _ledger_obligations(artifacts) if ledger_present else {}
+    errors: list[str] = []
+    for risk in risks:
+        risk_id = str(risk.get("id") or "<unknown>")
+        ids = _expected_list(risk.get("obligation_ids"))
+        ids = [str(item) for item in ids]
+        if not ids:
+            errors.append(
+                f"{risk_id}：风险未关联覆盖义务（规则 {rule_id}）"
+            )
+            continue
+        risk_level = str(risk.get("level") or "").upper()
+        for obligation_id in ids:
+            if not ledger_present:
+                continue
+            obligation = known.get(obligation_id)
+            if obligation is None:
+                errors.append(
+                    f"{risk_id}：引用未知义务 {obligation_id}"
+                    f"（规则 {rule_id}）"
+                )
+            elif (
+                risk_level in _HIGH_RISK
+                and obligation.get("status") not in _TERMINAL_STATUSES
+            ):
+                errors.append(
+                    f"{risk_id}：{risk_level} 风险义务 {obligation_id} 未闭环"
+                    f"（规则 {rule_id}）"
+                )
+    return errors
+
+
+def _validate_coverage_evidence_source_refs(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    if _quality_legacy(artifacts):
+        return []
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for case in _case_rows(artifacts):
+        case_id = _case_label(case)
+        for entry in _expected_list(case.get("coverage_evidence")):
+            if not isinstance(entry, dict):
+                continue
+            obligation_id = str(entry.get("obligation_id") or "")
+            refs = entry.get("source_refs")
+            has_refs = (
+                isinstance(refs, list)
+                and any(str(item).strip() for item in refs if item)
+            ) or any(
+                isinstance(entry.get(key), str) and entry.get(key).strip()
+                for key in ("source_ref", "evidence_ref")
+            )
+            if not has_refs:
+                errors.append(
+                    f"{case_id}：coverage_evidence {obligation_id or '<unknown>'} "
+                    f"缺少 source_refs（规则 {rule_id}）"
+                )
+    return errors
+
+
+# -- QA-GOV-001..009 ---------------------------------------------------------
+
+
+def _resolve_rules_root(rule: dict) -> Path:
+    root = Path(str(rule.get("rules_root") or "rules"))
+    if not root.is_absolute() and not root.exists():
+        candidate = Path(__file__).resolve().parents[2] / root
+        if candidate.exists():
+            return candidate
+    return root
+
+
+def _validate_mandatory_rule_not_disabled(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    root = _resolve_rules_root(rule)
+    if not root.exists():
+        return []
+    if root.is_file():
+        paths = [root]
+    else:
+        paths = sorted(root.rglob("*.yaml")) + sorted(root.rglob("*.yml"))
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for path in paths:
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except (OSError, yaml.YAMLError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if data.get("type") == "mandatory" and data.get("enabled") is False:
+            errors.append(
+                f"{data.get('id') or path}：强制规则被禁用（文件 {path}，"
+                f"规则 {rule_id}）"
+            )
+    return errors
+
+
+def _waiver_label(item: dict, index: int = 0) -> str:
+    return str(
+        item.get("waiver_id")
+        or item.get("obligation_id")
+        or f"<waiver-{index}>"
+    )
+
+
+def _validate_waiver_signature_valid(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for index, waiver in enumerate(_waivers(artifacts)):
+        label = _waiver_label(waiver, index)
+        for field in _WAIVER_REQUIRED_FIELDS:
+            if not _non_empty(waiver.get(field)):
+                errors.append(
+                    f"{label}：豁免缺少 {field}（规则 {rule_id}）"
+                )
+        signature = waiver.get("signature")
+        if isinstance(signature, str) and ":" in signature:
+            prefix, _, payload = signature.partition(":")
+            if prefix != "hmac-sha256" or not re.fullmatch(
+                r"[0-9a-fA-F]+", payload
+            ):
+                errors.append(
+                    f"{label}：豁免签名格式无效（规则 {rule_id}）"
+                )
+        approved_by = waiver.get("approved_by")
+        if isinstance(approved_by, list) and any(
+            not isinstance(item, str) or not item.strip()
+            for item in approved_by
+        ):
+            errors.append(
+                f"{label}：approved_by 含空值（规则 {rule_id}）"
+            )
+    return errors
+
+
+def _validate_schema_version_profile(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    test_case_ir = artifacts.get("test_case_ir")
+    if not isinstance(test_case_ir, dict):
+        return []
+    profile = _coverage_profile(artifacts)
+    if profile is None:
+        return []
+    version = test_case_ir.get("schema_version")
+    if version is None:
+        return []
+    version = str(version)
+    if profile == "legacy" and version == "2.0":
+        return [
+            f"coverage_profile=legacy 与 test_case_ir.schema_version=2.0 "
+            f"不一致（规则 {rule_id}）"
+        ]
+    if profile == "obligation-v1" and version != "2.0":
+        return [
+            f"coverage_profile=obligation-v1 与 "
+            f"test_case_ir.schema_version={version} 不一致"
+            f"（规则 {rule_id}）"
+        ]
+    return []
+
+
+def _validate_waiver_requires_residual_owner(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for index, waiver in enumerate(_waivers(artifacts)):
+        label = _waiver_label(waiver, index)
+        if not _non_empty(waiver.get("residual_risk_owner")):
+            errors.append(
+                f"{label}：豁免缺少 residual_risk_owner（规则 {rule_id}）"
+            )
+        if not _non_empty(waiver.get("residual_risk")):
+            errors.append(
+                f"{label}：豁免缺少 residual_risk（规则 {rule_id}）"
+            )
+    return errors
+
+
+def _validate_waiver_requires_compensating_verification(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for index, waiver in enumerate(_waivers(artifacts)):
+        label = _waiver_label(waiver, index)
+        entries = waiver.get("compensating_verification")
+        if not isinstance(entries, list) or not entries:
+            errors.append(
+                f"{label}：豁免缺少 compensating_verification"
+                f"（规则 {rule_id}）"
+            )
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                errors.append(
+                    f"{label}：compensating_verification 项不是对象"
+                    f"（规则 {rule_id}）"
+                )
+                continue
+            if entry.get("type") not in _COMPENSATING_VERIFICATION_TYPES:
+                errors.append(
+                    f"{label}：补偿性验证类型非法 {entry.get('type')!r}"
+                    f"（规则 {rule_id}）"
+                )
+            if not str(entry.get("description") or "").strip():
+                errors.append(
+                    f"{label}：补偿性验证缺少 description"
+                    f"（规则 {rule_id}）"
+                )
+            if not (
+                str(entry.get("evidence_ref") or "").strip()
+                or str(entry.get("schedule") or "").strip()
+            ):
+                errors.append(
+                    f"{label}：补偿性验证缺少 evidence_ref 或 schedule"
+                    f"（规则 {rule_id}）"
+                )
+    return errors
+
+
+def _validate_critical_waiver_two_approvers(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for index, waiver in enumerate(_waivers(artifacts)):
+        if str(waiver.get("risk_level") or "").upper() != "CRITICAL":
+            continue
+        label = _waiver_label(waiver, index)
+        approved_by = waiver.get("approved_by")
+        approvers = [
+            item for item in approved_by
+            if isinstance(item, str) and item.strip()
+        ] if isinstance(approved_by, list) else []
+        if len(approvers) < 2:
+            errors.append(
+                f"{label}：CRITICAL 豁免需要至少两名批准人"
+                f"（规则 {rule_id}）"
+            )
+        elif len(set(approvers)) != len(approvers):
+            errors.append(
+                f"{label}：CRITICAL 豁免批准人必须互不相同"
+                f"（规则 {rule_id}）"
+            )
+    return errors
+
+
+def _parse_timestamp(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _reference_now(rule: dict, artifacts: dict) -> datetime:
+    for candidate in (rule.get("now"), artifacts.get("now")):
+        parsed = _parse_timestamp(candidate)
+        if parsed is not None:
+            return parsed
+    return datetime.now(timezone.utc)
+
+
+def _validate_waiver_not_expired(rule: dict, artifacts: dict) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    now = _reference_now(rule, artifacts)
+    errors: list[str] = []
+    for index, waiver in enumerate(_waivers(artifacts)):
+        label = _waiver_label(waiver, index)
+        expires_at = _parse_timestamp(waiver.get("expires_at"))
+        if expires_at is None:
+            errors.append(
+                f"{label}：豁免缺少可解析的 expires_at（规则 {rule_id}）"
+            )
+        elif expires_at <= now:
+            errors.append(
+                f"{label}：豁免已过期（规则 {rule_id}）"
+            )
+    return errors
+
+
+def _validate_waiver_digest_matches(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    ledger = artifacts.get("coverage_obligation_ir")
+    ledger = ledger if isinstance(ledger, dict) else {}
+    current = ledger.get("ledger_digest") or ledger.get("digest")
+    errors: list[str] = []
+    for index, waiver in enumerate(_waivers(artifacts)):
+        label = _waiver_label(waiver, index)
+        digest = waiver.get("ledger_digest")
+        if not isinstance(digest, str) or not digest.strip():
+            errors.append(
+                f"{label}：豁免缺少 ledger_digest（规则 {rule_id}）"
+            )
+        elif (
+            isinstance(current, str) and current.strip()
+            and current != digest
+        ):
+            errors.append(
+                f"{label}：豁免 ledger_digest 与当前台账不一致"
+                f"（规则 {rule_id}）"
+            )
+    return errors
+
+
+def _designers_for_waiver(artifacts: dict, waiver: dict) -> set[str]:
+    designers: set[str] = set()
+    for field in _DESIGNER_FIELDS:
+        value = waiver.get(field)
+        if isinstance(value, str) and value.strip():
+            designers.add(value)
+        elif isinstance(value, list):
+            designers.update(
+                item for item in value
+                if isinstance(item, str) and item.strip()
+            )
+    obligation_id = str(waiver.get("obligation_id") or "")
+    if not obligation_id:
+        return designers
+    for case in _case_rows(artifacts):
+        ids = {
+            str(item)
+            for item in _expected_list(case.get("coverage_obligation_ids"))
+        }
+        if obligation_id not in ids:
+            continue
+        for field in _DESIGNER_FIELDS:
+            value = case.get(field)
+            if isinstance(value, str) and value.strip():
+                designers.add(value)
+    return designers
+
+
+def _validate_waiver_separation_of_duties(
+    rule: dict, artifacts: dict
+) -> list[str]:
+    rule_id = rule.get("id", "<unknown>")
+    errors: list[str] = []
+    for index, waiver in enumerate(_waivers(artifacts)):
+        label = _waiver_label(waiver, index)
+        approved_by = waiver.get("approved_by")
+        approvers = {
+            item for item in approved_by
+            if isinstance(item, str) and item.strip()
+        } if isinstance(approved_by, list) else set()
+        owner = waiver.get("residual_risk_owner")
+        if isinstance(owner, str) and owner.strip() and owner in approvers:
+            errors.append(
+                f"{label}：批准人不能同时是 residual_risk_owner"
+                f"（规则 {rule_id}）"
+            )
+        conflict = approvers & _designers_for_waiver(artifacts, waiver)
+        if conflict:
+            errors.append(
+                f"{label}：批准人不能同时是用例/义务设计者 "
+                f"{sorted(conflict)}（规则 {rule_id}）"
+            )
+    return errors
+
+
 VALIDATORS = {
     "requirement_source_refs_non_empty": _validate_requirement_source_refs,
     "business_rule_source_refs_non_empty": _validate_business_rule_source_refs,
@@ -1081,6 +1990,37 @@ VALIDATORS = {
     "waiver_approved_for_na": _validate_waiver_approved_for_na,
     "reviewer_obligations_addressed": _validate_reviewer_obligations_addressed,
     "coverage_targets_declared": _validate_coverage_targets_declared,
+    # QA-CASE-101..112
+    "iso29119_fields_present": _validate_iso29119_fields_present,
+    "objective_traceable": _validate_objective_traceable,
+    "precision_no_vague_terms": _validate_precision_no_vague_terms,
+    "expected_results_verifiable": _validate_expected_results_verifiable,
+    "test_data_specific": _validate_test_data_specific,
+    "preconditions_sufficient": _validate_preconditions_sufficient,
+    "environment_present": _validate_environment_present,
+    "postconditions_present": _validate_postconditions_present,
+    "pass_fail_criteria_present": _validate_pass_fail_criteria_present,
+    "case_intent_unique": _validate_case_intent_unique,
+    "case_conciseness": _validate_case_conciseness,
+    "nine_criteria_self_check": _validate_nine_criteria_self_check,
+    # QA-TRACE-101..103
+    "obligation_traceability": _validate_obligation_traceability,
+    "risk_traceability": _validate_risk_traceability,
+    "coverage_evidence_source_refs": _validate_coverage_evidence_source_refs,
+    # QA-GOV-001..009
+    "mandatory_rule_not_disabled": _validate_mandatory_rule_not_disabled,
+    "waiver_signature_valid": _validate_waiver_signature_valid,
+    "schema_version_profile": _validate_schema_version_profile,
+    "waiver_requires_residual_owner": (
+        _validate_waiver_requires_residual_owner
+    ),
+    "waiver_requires_compensating_verification": (
+        _validate_waiver_requires_compensating_verification
+    ),
+    "critical_waiver_two_approvers": _validate_critical_waiver_two_approvers,
+    "waiver_not_expired": _validate_waiver_not_expired,
+    "waiver_digest_matches": _validate_waiver_digest_matches,
+    "waiver_separation_of_duties": _validate_waiver_separation_of_duties,
 }
 
 

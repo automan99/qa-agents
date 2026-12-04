@@ -1,0 +1,21 @@
+id: QA-TRACE-101
+name: 义务可追溯
+scope: global
+category: traceability
+priority: 100
+type: mandatory
+condition:
+  - artifact_contains_test_case
+  - artifact_contains_coverage_ledger
+instruction:
+  - 用例必须声明 coverage_obligation_ids
+  - 引用的义务必须存在于覆盖义务台账
+  - coverage_evidence 只能对应已声明的义务
+  - covered 义务必须至少被一条用例追溯
+validation:
+  - obligation_traceability
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

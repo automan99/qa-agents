@@ -1,0 +1,18 @@
+id: QA-CASE-104
+name: 预期结果可判定
+scope: global
+category: case_quality
+priority: 97
+type: mandatory
+condition:
+  - artifact_contains_test_case
+instruction:
+  - 每条预期结果必须可观察、可判定
+  - 禁止“系统正常工作”这类无法判定的表述
+validation:
+  - expected_results_verifiable
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

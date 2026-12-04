@@ -1,0 +1,19 @@
+id: QA-CASE-110
+name: 用例意图唯一
+scope: global
+category: case_quality
+priority: 91
+type: mandatory
+condition:
+  - artifact_contains_test_case
+instruction:
+  - intent_hash 由工具计算，代理不得自报
+  - 相同 intent_hash 视为精确重复并阻塞
+  - 近似重复由评审员按相似度确认
+validation:
+  - case_intent_unique
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

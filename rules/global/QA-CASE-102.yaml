@@ -1,0 +1,18 @@
+id: QA-CASE-102
+name: 用例目标可追溯
+scope: global
+category: case_quality
+priority: 99
+type: mandatory
+condition:
+  - artifact_contains_test_case
+instruction:
+  - 每条用例必须有非空的 objective
+  - objective 必须关联需求、规则、测试点、覆盖义务或来源引用
+validation:
+  - objective_traceable
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

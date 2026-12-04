@@ -1,0 +1,19 @@
+id: QA-CASE-111
+name: 用例简洁
+scope: global
+category: case_quality
+priority: 90
+type: default
+condition:
+  - artifact_contains_test_case
+instruction:
+  - 步骤数超过阈值时给出告警
+  - 删除与测试目标无关的冗余步骤
+validation:
+  - case_conciseness
+max_steps: 15
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: warning
+version: 1.0.0
+enabled: true

@@ -1,0 +1,17 @@
+id: QA-GOV-003
+name: schema profile 一致
+scope: global
+category: governance
+priority: 98
+type: mandatory
+condition:
+  - artifact_contains_test_case
+instruction:
+  - coverage_profile 与 test_case_ir.schema_version 必须一致
+  - legacy 运行不得声称 2.0 用例 schema
+  - obligation-v1 运行必须使用 2.0 用例 schema
+validation:
+  - schema_version_profile
+severity: blocker
+version: 1.0.0
+enabled: true
