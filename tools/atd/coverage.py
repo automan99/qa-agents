@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -48,7 +49,10 @@ def _predicate_always(artifacts: dict, target: dict) -> bool:
 
 
 def _predicate_has_ordered_boundary(artifacts: dict, target: dict) -> bool:
-    boundary_keys = ("min", "max", "length", "min_length", "max_length", "range", "pattern")
+    boundary_keys = (
+        "min", "max", "length", "min_length", "max_length",
+        "minLength", "maxLength", "range", "pattern",
+    )
     for requirement in _requirements(artifacts, target):
         if any(_has_any_key(boundary, boundary_keys) for boundary in _dicts(requirement.get("boundaries"))):
             return True
@@ -64,15 +68,26 @@ def _predicate_has_ordered_boundary(artifacts: dict, target: dict) -> bool:
     return False
 
 
+def _boundary_has_length(boundary: dict) -> bool:
+    if _has_any_key(boundary, ("min_length", "max_length", "minLength", "maxLength")):
+        return True
+    value_type = str(boundary.get("value_type") or "").lower()
+    return value_type in {"string", "text"} and _has_any_key(
+        boundary, ("length", "min_length", "max_length", "minLength", "maxLength")
+    )
+
+
+def _boundary_has_decimal(boundary: dict) -> bool:
+    if _has_any_key(boundary, ("precision",)):
+        return True
+    value_type = str(boundary.get("value_type") or "").lower()
+    return value_type in {"decimal", "money", "currency"}
+
+
 def _predicate_has_length_boundary(artifacts: dict, target: dict) -> bool:
     for requirement in _requirements(artifacts, target):
         for boundary in _dicts(requirement.get("boundaries")):
-            if _has_any_key(boundary, ("min_length", "max_length")):
-                return True
-            value_type = str(boundary.get("value_type") or "").lower()
-            if value_type in {"string", "text"} and _has_any_key(
-                boundary, ("length", "min_length", "max_length")
-            ):
+            if _boundary_has_length(boundary):
                 return True
     return False
 
@@ -80,10 +95,7 @@ def _predicate_has_length_boundary(artifacts: dict, target: dict) -> bool:
 def _predicate_has_decimal_boundary(artifacts: dict, target: dict) -> bool:
     for requirement in _requirements(artifacts, target):
         for boundary in _dicts(requirement.get("boundaries")):
-            if _has_any_key(boundary, ("precision",)):
-                return True
-            value_type = str(boundary.get("value_type") or "").lower()
-            if value_type in {"decimal", "money", "currency"}:
+            if _boundary_has_decimal(boundary):
                 return True
     return False
 
@@ -666,28 +678,103 @@ def _first_present(value: dict, keys: Iterable[str]) -> tuple[bool, Any]:
     return False, None
 
 
-def _shift(value: Any, delta: int) -> Any:
+def _shift(value: Any, delta: int | float) -> Any:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError("non-numeric boundary")
     return value + delta
 
 
-def _boundary_value(item_id: str, lower: Any, upper: Any, boundary: dict) -> Any:
-    step = 1
+def _numeric(value: Any) -> int | float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    return value
+
+
+def _bva_step(
+    boundary: dict,
+    lower: Any,
+    upper: Any,
+    has_lower: bool,
+    has_upper: bool,
+) -> int | float | None:
+    """推导安全步长；不安全时返回 None，由调用方生成 pending。"""
+    multiple_of = _numeric(boundary.get("multiple_of"))
+    if multiple_of is not None and multiple_of > 0:
+        return multiple_of
+
+    precision = boundary.get("precision")
+    if (
+        isinstance(precision, int)
+        and not isinstance(precision, bool)
+        and precision >= 0
+    ):
+        return 10.0 ** -precision
+
+    if has_lower and has_upper:
+        low = _numeric(lower)
+        high = _numeric(upper)
+        if low is None or high is None or high <= low:
+            # 退化或非数值区间没有安全的“内侧”样本。
+            return None
+        if isinstance(low, int) and isinstance(high, int):
+            return 1
+        return (high - low) / 2
+
+    value = lower if has_lower else upper
+    numeric = _numeric(value)
+    if numeric is None:
+        return None
+    if isinstance(numeric, int):
+        return 1
+    try:
+        step = math.ulp(float(numeric))
+    except (OverflowError, ValueError):
+        return None
+    return step if step > 0 else None
+
+
+def _boundary_value(
+    item_id: str,
+    lower: Any,
+    upper: Any,
+    boundary: dict,
+    has_lower: bool,
+    has_upper: bool,
+) -> Any:
     inclusive_min = boundary.get("inclusive_min", True)
     inclusive_max = boundary.get("inclusive_max", True)
     if item_id == "min":
         return lower
-    if item_id == "min_inside":
-        return _shift(lower, step)
-    if item_id == "min_outside":
-        return _shift(lower, -step) if inclusive_min else lower
     if item_id == "max":
         return upper
+    # 排他边界本身即可作为外侧样本，无需步长。
+    if item_id == "min_outside" and not inclusive_min:
+        return lower
+    if item_id == "max_outside" and not inclusive_max:
+        return upper
+
+    step = _bva_step(boundary, lower, upper, has_lower, has_upper)
+    if step is None or step <= 0:
+        raise ValueError("no safe boundary step")
+
+    if item_id == "min_inside":
+        value = _shift(lower, step)
+        if has_upper:
+            if value > upper or (value == upper and not inclusive_max):
+                raise ValueError("min_inside outside range")
+        return value
+    if item_id == "min_outside":
+        return _shift(lower, -step)
     if item_id == "max_inside":
-        return _shift(upper, -step)
+        value = _shift(upper, -step)
+        if has_lower:
+            if value < lower or (value == lower and not inclusive_min):
+                raise ValueError("max_inside outside range")
+        return value
     if item_id == "max_outside":
-        return _shift(upper, step) if inclusive_max else upper
+        return _shift(upper, step)
     raise KeyError(item_id)
 
 
@@ -711,6 +798,11 @@ def _generate_boundary(
         source_refs = requirement.get("source_refs") or []
         pending_source = _is_pending(requirement)
         for boundary in _dicts(requirement.get("boundaries")):
+            # 维度谓词是全局的；这里再按边界实例裁剪，避免跨维度误报 pending。
+            if dimension_id == "LENGTH" and not _boundary_has_length(boundary):
+                continue
+            if dimension_id == "DECIMAL" and not _boundary_has_decimal(boundary):
+                continue
             field = boundary.get("field") or boundary.get("name")
             target = {"type": "requirement", "id": req_id}
             if field:
@@ -759,7 +851,10 @@ def _generate_boundary(
                 else:
                     try:
                         if dimension_id == "BVA":
-                            value = _boundary_value(item_id, lower, upper, boundary)
+                            value = _boundary_value(
+                                item_id, lower, upper, boundary,
+                                has_lower, has_upper,
+                            )
                         elif item_id == "max_length_plus_one":
                             value = _shift(upper, 1)
                         elif item_id == "max_length":
@@ -768,7 +863,7 @@ def _generate_boundary(
                             value = lower
                         else:  # DECIMAL precision
                             value = lower
-                    except (KeyError, TypeError):
+                    except (KeyError, TypeError, ValueError):
                         status = "pending"
                         expected = {"boundary_field": field}
                         question = f"边界 {field} 的值无法推导 {item_id} 的期望值。"
@@ -896,7 +991,7 @@ def _classify_exception(text: str) -> str | None:
 
 
 def _exception_text(exception: Any) -> str | None:
-    if isinstance(exception, str) and exception:
+    if isinstance(exception, str):
         return exception
     if isinstance(exception, dict):
         for key in ("description", "text", "message"):
