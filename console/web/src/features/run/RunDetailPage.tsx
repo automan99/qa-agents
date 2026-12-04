@@ -8,6 +8,8 @@ import { ErrorState } from '../../ui/ErrorState';
 import { PageHeader } from '../../ui/PageHeader';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
+import { RunAgentsView } from './RunAgentsView';
+import { RunLogsView } from './RunLogsView';
 import { RunStageView } from './RunStageView';
 import { formatTime, statusLabel, statusTone } from './status';
 
@@ -103,14 +105,22 @@ export function RunDetailPage() {
         <Routes>
           <Route index element={<RunStageView status={status} />} />
           <Route path="stage" element={<RunStageView status={status} />} />
-          <Route path="agents" element={<EmptyState title="代理视图尚未实现" />} />
+          <Route
+            path="agents"
+            element={
+              <RunAgentsView projectId={projectId} runId={runId} />
+            }
+          />
           <Route
             path="artifacts"
             element={
               <ArtifactsPanel projectId={projectId} runId={runId} />
             }
           />
-          <Route path="logs" element={<EmptyState title="日志视图尚未实现" />} />
+          <Route
+            path="logs"
+            element={<RunLogsView projectId={projectId} runId={runId} />}
+          />
           <Route
             path="*"
             element={
