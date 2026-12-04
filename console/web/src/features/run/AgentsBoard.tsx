@@ -31,31 +31,33 @@ export function AgentsBoard({ agents, onSelect }: AgentsBoardProps) {
               type="button"
               aria-label={`${agent.phase} ${agent.name}`}
               onClick={() => onSelect(agent)}
-              className="h-full w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+              className="flex h-full w-full flex-col rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:bg-[var(--surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
             >
-              <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center justify-between gap-2">
                 <span className="font-mono text-xs font-medium">
                   {agent.phase}
                 </span>
                 <Badge tone={statusTone(agent.status)}>
                   {statusLabel(agent.status)}
                 </Badge>
-              </div>
-              <h3 className="mt-1 text-sm font-semibold">{agent.name}</h3>
-              <p className="text-xs text-[var(--text-muted)]">
+              </span>
+              <span className="mt-1 block text-sm font-semibold">
+                {agent.name}
+              </span>
+              <span className="block text-xs text-[var(--text-muted)]">
                 {agent.role || '—'}
-              </p>
-              <p className="mt-2 text-xs">
+              </span>
+              <span className="mt-2 block text-xs">
                 当前任务：
                 <span>{agent.currentTask || '状态未知'}</span>
-              </p>
+              </span>
               {hasModules ? (
-                <p className="text-xs">
+                <span className="block text-xs">
                   模块进度：
                   <span>{`${finished}/${agent.modulesTotal}`}</span>
-                </p>
+                </span>
               ) : null}
-              <div className="mt-2 flex flex-wrap gap-1">
+              <span className="mt-2 flex flex-wrap gap-1">
                 {skills.map((skill) => (
                   <Badge key={`skill-${skill}`} tone="accent">
                     {skill}
@@ -64,10 +66,10 @@ export function AgentsBoard({ agents, onSelect }: AgentsBoardProps) {
                 {ruleScopes.map((scope) => (
                   <Badge key={`scope-${scope}`}>{scope}</Badge>
                 ))}
-              </div>
-              <p className="mt-2 text-xs text-[var(--text-muted)]">
+              </span>
+              <span className="mt-2 block text-xs text-[var(--text-muted)]">
                 产出 {outputs.length} 项
-              </p>
+              </span>
             </button>
           </li>
         );

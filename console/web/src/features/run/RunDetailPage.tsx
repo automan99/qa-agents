@@ -81,11 +81,11 @@ export function RunDetailPage() {
   return (
     <div className="min-w-0">
       <PageHeader
-        title={status.run_id}
+        title={status.run_id || runId}
         description={
           <span className="break-words">
-            项目：{status.project_id} · DAG：{status.dag} · 最近更新：
-            {formatTime(status.last_event_at)}
+            项目：{status.project_id || projectId} · DAG：{status.dag || '—'} ·
+            最近更新：{formatTime(status.last_event_at)}
           </span>
         }
         actions={
