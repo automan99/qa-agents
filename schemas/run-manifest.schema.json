@@ -53,7 +53,8 @@
       }
     },
     "artifacts": { "type": "array" },
-    "gates": { "type": "object" }
+    "gates": { "type": "object" },
+    "host": { "enum": ["claude-code", "dsh"] }
   },
   "additionalProperties": true
 }

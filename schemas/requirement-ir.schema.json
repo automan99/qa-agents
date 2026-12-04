@@ -80,7 +80,10 @@
               "requirement_ids": {
                 "type": "array",
                 "items": { "type": "string" }
-              }
+              },
+              "feature_ref": { "type": "string" },
+              "layer": { "type": "string" },
+              "sub_feature_ref": { "type": "string" }
             },
             "additionalProperties": true
           }

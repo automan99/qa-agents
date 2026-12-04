@@ -89,6 +89,23 @@
               },
               "status": {
                 "enum": ["draft", "active", "approved", "deprecated"]
+              },
+              "coverage_dimensions": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "interface_refs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "operation_id": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "source_doc": { "type": "string" }
+                  },
+                  "additionalProperties": true
+                }
               }
             },
             "additionalProperties": true
