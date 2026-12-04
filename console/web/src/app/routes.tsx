@@ -1,0 +1,36 @@
+import { Route, Routes } from 'react-router-dom';
+import { GuidePage } from '../features/guide';
+import { RunDetailPage, RunListPage } from '../features/run';
+import { RulesPage } from '../features/rules';
+import {
+  AgentsCatalogPage,
+  ArtifactLibraryPage,
+  SkillsCatalogPage,
+} from '../features/assets';
+import { SettingsPage } from '../features/settings';
+import { EmptyState } from '../ui/EmptyState';
+
+function NotFoundPage() {
+  return (
+    <EmptyState
+      title="页面不存在"
+      description="请检查地址，或使用命令面板（⌘K）跳转到其他页面。"
+    />
+  );
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/" element={<GuidePage />} />
+      <Route path="/runs" element={<RunListPage />} />
+      <Route path="/runs/:projectId/:runId/*" element={<RunDetailPage />} />
+      <Route path="/artifacts" element={<ArtifactLibraryPage />} />
+      <Route path="/agents" element={<AgentsCatalogPage />} />
+      <Route path="/skills" element={<SkillsCatalogPage />} />
+      <Route path="/rules" element={<RulesPage />} />
+      <Route path="/settings" element={<SettingsPage />} />
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  );
+}
