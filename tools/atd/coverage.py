@@ -37,7 +37,9 @@ def _interfaces(artifacts: dict) -> list[dict]:
 
 
 def _has_any_key(value: dict, keys: tuple[str, ...]) -> bool:
-    return any(value.get(key) for key in keys)
+    # Presence matters, not truthiness: legitimate zero-valued boundaries
+    # (min: 0, minimum: 0, minLength: 0) must count as present.
+    return any(value.get(key) not in (None, "", [], {}) for key in keys)
 
 
 def _predicate_always(artifacts: dict, target: dict) -> bool:
