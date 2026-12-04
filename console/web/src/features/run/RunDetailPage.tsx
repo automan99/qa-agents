@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getRun } from '../../api/endpoints';
-import type { RunStatus } from '../../api/types';
 import { ArtifactsPanel } from '../artifacts';
 import { Badge } from '../../ui/Badge';
 import { EmptyState } from '../../ui/EmptyState';
@@ -9,6 +8,7 @@ import { ErrorState } from '../../ui/ErrorState';
 import { PageHeader } from '../../ui/PageHeader';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
+import { RunStageView } from './RunStageView';
 import { formatTime, statusLabel, statusTone } from './status';
 
 const TAB_IDS = ['stage', 'agents', 'artifacts', 'logs'];
@@ -19,14 +19,6 @@ const TABS = [
   { id: 'artifacts', label: '产物' },
   { id: 'logs', label: '日志' },
 ];
-
-function StagePlaceholder({ status }: { status: RunStatus }) {
-  return (
-    <p className="text-sm text-[var(--text-muted)]">
-      当前阶段：{status.current_phase ?? '无活动阶段'}
-    </p>
-  );
-}
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) {
@@ -101,10 +93,6 @@ export function RunDetailPage() {
         }
       />
 
-      <p className="mb-4 text-sm text-[var(--text-muted)]">
-        当前阶段：{status.current_phase ?? '无活动阶段'}
-      </p>
-
       <Tabs
         tabs={TABS}
         value={activeTab}
@@ -113,8 +101,8 @@ export function RunDetailPage() {
 
       <div className="mt-4 min-w-0">
         <Routes>
-          <Route index element={<StagePlaceholder status={status} />} />
-          <Route path="stage" element={<StagePlaceholder status={status} />} />
+          <Route index element={<RunStageView status={status} />} />
+          <Route path="stage" element={<RunStageView status={status} />} />
           <Route path="agents" element={<EmptyState title="代理视图尚未实现" />} />
           <Route
             path="artifacts"
