@@ -15,6 +15,23 @@ _CHECKS = (
     ("duplicate_rate", "duplicate_rate_max", "max"),
     ("unsupported_assumption_rate", "unsupported_assumption_rate_max", "max"),
     ("traceability_completeness", "traceability_completeness_min", "min"),
+    (
+        "obligation_disposition_completeness",
+        "obligation_disposition_completeness_min",
+        "min",
+    ),
+    ("obligation_evidence_coverage", "obligation_evidence_coverage_min", "min"),
+    (
+        "critical_obligation_evidence_coverage",
+        "critical_obligation_evidence_coverage_min",
+        "min",
+    ),
+    ("risk_coverage_weighted", "risk_coverage_min", "min"),
+    (
+        "case_quality_machine_checks_pass_rate",
+        "case_quality_machine_checks_min",
+        "min",
+    ),
 )
 
 

@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from collections import Counter
+from datetime import datetime, timezone
+
+from .coverage import coverage_metrics as _coverage_metrics
 
 
 def _rows(artifacts: dict, artifact_type: str, field: str) -> list[dict]:
@@ -18,6 +21,216 @@ def _ratio(numerator: int, denominator: int) -> float:
     if denominator <= 0:
         return 0.0
     return round(numerator / denominator, 4)
+
+
+def _parse_timestamp(value) -> datetime | None:
+    """解析 ISO 时间戳；无法解析时返回 None，保持指标确定。"""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _waiver_rows(artifacts: dict) -> list[dict]:
+    """读取 waiver 产物的只读副本，用于报告年龄与到期，不参与生效判定。"""
+    rows: list[dict] = []
+    for key in ("coverage_waiver", "coverage_waiver_ir", "waiver", "waivers"):
+        value = artifacts.get(key)
+        if isinstance(value, dict):
+            nested = value.get("waivers")
+            if isinstance(nested, list):
+                rows.extend(item for item in nested if isinstance(item, dict))
+            elif value.get("waiver_id"):
+                rows.append(value)
+        elif isinstance(value, list):
+            rows.extend(item for item in value if isinstance(item, dict))
+    return rows
+
+
+def _waiver_metrics(ledger: dict, artifacts: dict) -> dict:
+    """汇总已生效 waiver 的风险分布、最大年龄与 30 天内到期数量。
+
+    年龄与到期均相对台账的 ``created_at``（其次 ``generated_at``），
+    不使用墙上时钟，保证重跑结果一致。
+    """
+    obligations = ledger.get("obligations")
+    waived = (
+        [
+            row
+            for row in obligations
+            if isinstance(row, dict) and row.get("status") == "waived"
+        ]
+        if isinstance(obligations, list)
+        else []
+    )
+
+    by_risk = Counter(
+        str(row.get("risk_level") or "UNKNOWN") for row in waived
+    )
+
+    waiver_index: dict[str, dict] = {}
+    for row in _waiver_rows(artifacts):
+        for key in (row.get("waiver_id"), row.get("obligation_id")):
+            if isinstance(key, str) and key:
+                waiver_index.setdefault(key, row)
+
+    details: list[dict] = []
+    for obligation in waived:
+        disposition = obligation.get("disposition")
+        disposition = disposition if isinstance(disposition, dict) else {}
+        waiver = waiver_index.get(str(disposition.get("waiver_id") or ""))
+        if waiver is None:
+            waiver = waiver_index.get(str(obligation.get("obligation_id") or ""))
+        waiver = waiver if isinstance(waiver, dict) else {}
+        details.append(
+            {
+                "approved_at": waiver.get("approved_at")
+                or disposition.get("approved_at"),
+                "expires_at": disposition.get("expires_at")
+                or waiver.get("expires_at"),
+            }
+        )
+
+    reference = _parse_timestamp(ledger.get("created_at")) or _parse_timestamp(
+        ledger.get("generated_at")
+    )
+    if reference is None:
+        approved = [
+            parsed
+            for parsed in (
+                _parse_timestamp(item["approved_at"]) for item in details
+            )
+            if parsed is not None
+        ]
+        reference = max(approved) if approved else None
+
+    max_age_days = 0
+    expiring = 0
+    if reference is not None:
+        for item in details:
+            approved = _parse_timestamp(item["approved_at"])
+            if approved is not None:
+                age = int((reference - approved).total_seconds() // 86400)
+                max_age_days = max(max_age_days, age)
+            expires = _parse_timestamp(item["expires_at"])
+            if expires is not None:
+                remaining = (expires - reference).total_seconds() / 86400
+                if 0 <= remaining <= 30:
+                    expiring += 1
+
+    return {
+        "waiver_count_by_risk": dict(sorted(by_risk.items())),
+        # 负年龄（时钟漂移/未来时间）按 0 处理。
+        "waiver_age_days_max": max(max_age_days, 0),
+        "waivers_expiring_within_30d": expiring,
+    }
+
+
+def _case_quality_pass_rate(cases: list[dict]) -> float:
+    """九项自检全部为 pass 的用例占已自检用例的比例。
+
+    未携带 ``quality_self_check`` 的 legacy 用例不计入分母；零分母返回 1.0。
+    """
+    checked = [
+        case.get("quality_self_check")
+        for case in cases
+        if isinstance(case.get("quality_self_check"), dict)
+    ]
+    if not checked:
+        return 1.0
+    passing = 0
+    for checks in checked:
+        if not checks:
+            continue
+        statuses = []
+        for value in checks.values():
+            if isinstance(value, dict):
+                statuses.append(str(value.get("status") or "").lower())
+            else:
+                statuses.append(str(value or "").lower())
+        if statuses and all(status == "pass" for status in statuses):
+            passing += 1
+    return _ratio(passing, len(checked))
+
+
+def _obligation_metrics(artifacts: dict, cases: list[dict]) -> dict:
+    """合并 coverage.coverage_metrics 并补充 waiver/评审员/用例质量指标。"""
+    ledger = artifacts.get("coverage_obligation_ir")
+    metrics: dict = {
+        "obligation_total": 0,
+        "obligation_disposition_completeness": 1.0,
+        "point_obligation_coverage": 1.0,
+        "obligation_evidence_coverage": 1.0,
+        "tuple_coverage": 1.0,
+        "obligation_coverage_by_family": {},
+        "obligation_coverage_by_risk_tier": {},
+        "risk_coverage_weighted": 1.0,
+        "critical_obligation_evidence_coverage": 1.0,
+        "stale_obligations": 0,
+        "reviewer_obligations_added": 0,
+        "reviewer_obligations_unaddressed": 0,
+        "waiver_count_by_risk": {},
+        "waiver_age_days_max": 0,
+        "waivers_expiring_within_30d": 0,
+        "case_quality_machine_checks_pass_rate": _case_quality_pass_rate(cases),
+    }
+    if not isinstance(ledger, dict):
+        return metrics
+
+    coverage = _coverage_metrics(ledger)
+    by_risk = coverage.get("by_risk_tier") or {}
+    critical = by_risk.get("CRITICAL") if isinstance(by_risk, dict) else None
+    critical = critical if isinstance(critical, dict) else {}
+    obligations = [
+        row
+        for row in (ledger.get("obligations") or [])
+        if isinstance(row, dict)
+    ]
+    reviewer = [
+        row
+        for row in obligations
+        if str(row.get("origin") or "").lower() in {"reviewer", "review"}
+    ]
+    metrics.update(
+        {
+            "obligation_total": coverage.get("obligation_total", 0),
+            "obligation_disposition_completeness": coverage.get(
+                "obligation_disposition_completeness", 1.0
+            ),
+            "point_obligation_coverage": coverage.get(
+                "point_obligation_coverage", 1.0
+            ),
+            "obligation_evidence_coverage": coverage.get(
+                "obligation_evidence_coverage", 1.0
+            ),
+            "tuple_coverage": coverage.get("tuple_coverage", 1.0),
+            "obligation_coverage_by_family": coverage.get("by_family") or {},
+            "obligation_coverage_by_risk_tier": by_risk,
+            "risk_coverage_weighted": coverage.get(
+                "risk_coverage_weighted", 1.0
+            ),
+            "critical_obligation_evidence_coverage": critical.get(
+                "obligation_evidence_coverage", 1.0
+            ),
+            "stale_obligations": coverage.get("stale", 0),
+            "reviewer_obligations_added": len(reviewer),
+            "reviewer_obligations_unaddressed": sum(
+                1
+                for row in reviewer
+                if row.get("status") not in {"covered", "not_applicable", "waived"}
+            ),
+        }
+    )
+    metrics.update(_waiver_metrics(ledger, artifacts))
+    return metrics
 
 
 def compute_design_metrics(artifacts: dict, traceability: dict) -> dict:
@@ -76,7 +289,7 @@ def compute_design_metrics(artifacts: dict, traceability: dict) -> dict:
         round(1 - orphan_count / total_nodes, 4) if total_nodes else 1.0
     )
 
-    return {
+    result = {
         "requirement_coverage": _ratio(requirement_covered, requirement_total),
         "test_point_coverage": _ratio(point_covered, point_total),
         "business_rule_coverage": _ratio(len(covered_rule_ids), len(rule_ids)),
@@ -95,6 +308,8 @@ def compute_design_metrics(artifacts: dict, traceability: dict) -> dict:
             "test_cases": len(cases),
         },
     }
+    result.update(_obligation_metrics(artifacts, cases))
+    return result
 
 
 def compute_change_metrics(change_set: dict, impact: dict) -> dict:

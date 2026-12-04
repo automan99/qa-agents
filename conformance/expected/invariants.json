@@ -13,5 +13,13 @@
   "traceability": {
     "require_no_orphan_cases": true
   },
+  "coverage": {
+    "require_no_high_risk_uncovered_or_stale": true,
+    "require_covered_has_case_evidence": true,
+    "require_high_risk_na_has_waiver": true,
+    "require_no_high_risk_pending": true,
+    "require_unique_obligation_ids": true,
+    "require_summary_matches_details": true
+  },
   "notes": "The VIP restriction is ambiguous and must be surfaced as pending confirmation, never invented."
 }

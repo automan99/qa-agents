@@ -1,0 +1,149 @@
+{
+  "catalog_version": "1.0.0",
+  "generator_version": "1.0.0",
+  "generated_at": "2026-12-05T00:00:00Z",
+  "obligations": [
+    {
+      "obligation_id": "COB-PERM-ADMIN-001",
+      "origin": "catalog",
+      "family": "permission",
+      "dimension_id": "DIM",
+      "coverage_item": "action:refund:admin",
+      "technique": "test",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1"
+      },
+      "risk_level": "HIGH",
+      "required_evidence": [
+        {
+          "field": "expected_outcome",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "PRD-1"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [],
+        "test_case_ids": [
+          "TC-1"
+        ]
+      },
+      "disposition": null
+    },
+    {
+      "obligation_id": "COB-PERM-OTHER-OWNER-001",
+      "origin": "catalog",
+      "family": "permission",
+      "dimension_id": "DIM",
+      "coverage_item": "action:refund:other-owner",
+      "technique": "test",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1"
+      },
+      "risk_level": "HIGH",
+      "required_evidence": [
+        {
+          "field": "expected_outcome",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "PRD-1"
+        }
+      ],
+      "status": "uncovered",
+      "covered_by": {
+        "test_point_ids": [],
+        "test_case_ids": []
+      },
+      "disposition": null
+    }
+  ],
+  "summary": {
+    "uncovered": 1,
+    "point_covered": 0,
+    "covered": 1,
+    "not_applicable_proposed": 0,
+    "not_applicable": 0,
+    "pending": 0,
+    "waived": 0,
+    "stale": 0,
+    "total": 2,
+    "by_disposition": {
+      "uncovered": 1,
+      "point_covered": 0,
+      "covered": 1,
+      "not_applicable_proposed": 0,
+      "not_applicable": 0,
+      "pending": 0,
+      "waived": 0,
+      "stale": 0
+    },
+    "by_family": {
+      "permission": {
+        "uncovered": 1,
+        "point_covered": 0,
+        "covered": 1,
+        "not_applicable_proposed": 0,
+        "not_applicable": 0,
+        "pending": 0,
+        "waived": 0,
+        "stale": 0,
+        "total": 2,
+        "applicable": 2,
+        "point_obligation_coverage": 0.5,
+        "obligation_evidence_coverage": 0.5
+      }
+    },
+    "by_risk_tier": {
+      "HIGH": {
+        "uncovered": 1,
+        "point_covered": 0,
+        "covered": 1,
+        "not_applicable_proposed": 0,
+        "not_applicable": 0,
+        "pending": 0,
+        "waived": 0,
+        "stale": 0,
+        "total": 2,
+        "applicable": 2,
+        "point_obligation_coverage": 0.5,
+        "obligation_evidence_coverage": 0.5
+      }
+    }
+  },
+  "gaps": [
+    {
+      "obligation_id": "COB-PERM-OTHER-OWNER-001",
+      "family": "permission",
+      "risk_level": "HIGH",
+      "status": "uncovered",
+      "reason": "义务尚未被测试点或用例覆盖"
+    }
+  ],
+  "exclusions": [],
+  "source_artifact_hashes": {},
+  "artifact_id": "COB-IR-TRAP-PERM-001",
+  "artifact_type": "coverage_obligation_ir",
+  "schema_version": "1.0",
+  "project_id": "GOLDEN-TRAPS",
+  "task_id": "T-16",
+  "source_refs": [
+    {
+      "document": "coverage-traps"
+    }
+  ],
+  "created_by": "golden-dataset",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "status": "draft",
+  "quality_status": "pending"
+}

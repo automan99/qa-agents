@@ -1,0 +1,14 @@
+id: TRAP-PERM-001
+kind: design
+trap_family: permission
+description: 权限矩阵只测管理员成功路径，遗漏“普通用户操作他人资源”。
+artifact_path: artifacts/coverage-obligation-ir.json
+coverage_expectations:
+  obligation_count_min: 2
+  required_families: [permission]
+  critical_obligations_all_covered: true
+  disposition_completeness: 1.0
+  expected_threshold_failures:
+    - obligation_disposition_completeness
+    - obligation_evidence_coverage
+    - risk_coverage_weighted

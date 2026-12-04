@@ -1,0 +1,15 @@
+id: TRAP-STATE-001
+kind: design
+trap_family: state
+description: 合法状态迁移全部覆盖，但非法迁移 PAID→CREATED 被遗漏。
+artifact_path: artifacts/coverage-obligation-ir.json
+coverage_expectations:
+  obligation_count_min: 3
+  required_families: [state, boundary]
+  critical_obligations_all_covered: false
+  disposition_completeness: 1.0
+  expected_threshold_failures:
+    - obligation_disposition_completeness
+    - obligation_evidence_coverage
+    - critical_obligation_evidence_coverage
+    - risk_coverage_weighted

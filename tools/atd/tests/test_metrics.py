@@ -76,6 +76,21 @@ class DesignMetricsTest(unittest.TestCase):
         self.assertEqual(metrics["requirement_coverage"], 0.0)
         self.assertEqual(metrics["duplicate_rate"], 0.0)
 
+    def test_obligation_metrics_default_without_ledger(self):
+        artifacts = design_artifacts()
+        metrics = compute_design_metrics(
+            artifacts, build_traceability(artifacts)
+        )
+        self.assertEqual(metrics["obligation_total"], 0)
+        self.assertEqual(
+            metrics["obligation_disposition_completeness"], 1.0
+        )
+        self.assertEqual(metrics["obligation_evidence_coverage"], 1.0)
+        self.assertEqual(metrics["risk_coverage_weighted"], 1.0)
+        self.assertEqual(
+            metrics["case_quality_machine_checks_pass_rate"], 1.0
+        )
+
 
 class ChangeMetricsTest(unittest.TestCase):
     def test_action_and_impact_counts(self):

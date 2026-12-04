@@ -26,3 +26,39 @@ fixtures:
     expected_gates:
       G1: pass
       G4: pass
+coverage_traps:
+  - id: TRAP-STATE-001
+    description: 合法状态迁移已覆盖，非法迁移 PAID→CREATED 遗漏。
+    sample_path: coverage-traps/TRAP-STATE-001/sample.yaml
+    artifact_path: coverage-traps/TRAP-STATE-001/artifacts/coverage-obligation-ir.json
+    expected_failures:
+      - obligation_disposition_completeness
+      - critical_obligation_evidence_coverage
+  - id: TRAP-PERM-001
+    description: 权限矩阵遗漏“普通用户操作他人资源”。
+    sample_path: coverage-traps/TRAP-PERM-001/sample.yaml
+    artifact_path: coverage-traps/TRAP-PERM-001/artifacts/coverage-obligation-ir.json
+    expected_failures:
+      - obligation_disposition_completeness
+      - risk_coverage_weighted
+  - id: TRAP-TIME-001
+    description: 跨时区/月末已覆盖，DST 春季拨快时刻遗漏。
+    sample_path: coverage-traps/TRAP-TIME-001/sample.yaml
+    artifact_path: coverage-traps/TRAP-TIME-001/artifacts/coverage-obligation-ir.json
+    expected_failures:
+      - obligation_disposition_completeness
+      - critical_obligation_evidence_coverage
+  - id: TRAP-INTERFACE-001
+    description: 接口只测 200，遗漏 400 校验错误与 500 服务错误。
+    sample_path: coverage-traps/TRAP-INTERFACE-001/sample.yaml
+    artifact_path: coverage-traps/TRAP-INTERFACE-001/artifacts/coverage-obligation-ir.json
+    expected_failures:
+      - obligation_disposition_completeness
+      - critical_obligation_evidence_coverage
+  - id: TRAP-REVIEW-001
+    description: 设计侧台账完整，评审员跨模块义务未处置。
+    sample_path: coverage-traps/TRAP-REVIEW-001/sample.yaml
+    artifact_path: coverage-traps/TRAP-REVIEW-001/artifacts/coverage-obligation-ir.json
+    expected_failures:
+      - obligation_disposition_completeness
+      - reviewer_obligations_unaddressed

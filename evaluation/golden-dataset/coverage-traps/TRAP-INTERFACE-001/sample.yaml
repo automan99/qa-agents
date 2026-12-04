@@ -1,0 +1,15 @@
+id: TRAP-INTERFACE-001
+kind: design
+trap_family: interface
+description: 接口只测 200 成功路径，遗漏 400 校验错误与 500 服务错误。
+artifact_path: artifacts/coverage-obligation-ir.json
+coverage_expectations:
+  obligation_count_min: 3
+  required_families: [interface]
+  critical_obligations_all_covered: false
+  disposition_completeness: 1.0
+  expected_threshold_failures:
+    - obligation_disposition_completeness
+    - obligation_evidence_coverage
+    - critical_obligation_evidence_coverage
+    - risk_coverage_weighted

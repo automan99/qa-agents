@@ -9,5 +9,12 @@
   "requirement_coverage_min": 1.0,
   "test_point_coverage_min": 1.0,
   "duplicate_rate_max": 0.0,
-  "traceability_completeness_min": 1.0
+  "traceability_completeness_min": 1.0,
+  "obligation_disposition_completeness_min": 1.0,
+  "obligation_evidence_coverage_min": 1.0,
+  "critical_obligation_evidence_coverage_min": 1.0,
+  "risk_coverage_min": 1.0,
+  "high_risk_coverage_min": 1.0,
+  "case_quality_machine_checks_min": 1.0,
+  "review_score_min": 90
 }
