@@ -99,3 +99,4 @@ class ProgressCliTest(unittest.TestCase):
                 for line in (run_dir / "logs" / "audit.jsonl").read_text(encoding="utf-8").splitlines()
             ]
             self.assertTrue(any(e["event"] == "gate_evaluated" and e["phase"] == "A1" for e in events))
+            self.assertTrue(any(e["event"] == "phase_finished" and e["phase"] == "A1" for e in events))

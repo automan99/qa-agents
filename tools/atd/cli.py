@@ -180,8 +180,13 @@ def _cmd_check_gate(args: argparse.Namespace) -> int:
     )
     phase = GATE_PHASES.get(result["gate"])
     if phase:
-        update_phase(
-            run_dir, phase, "passed" if result["status"] == "pass" else "failed"
+        phase_status = "passed" if result["status"] == "pass" else "failed"
+        update_phase(run_dir, phase, phase_status)
+        emit_event(
+            run_dir, "phase_finished",
+            phase=phase,
+            status=phase_status,
+            message=f"{result['gate']} {result['status']}",
         )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result["status"] == "pass" else 1

@@ -35,6 +35,15 @@ class StatusTest(unittest.TestCase):
             self.assertEqual(status["progress"]["finished_modules"], 1)
             self.assertEqual(status["progress"]["running_modules"], ["payment"])
 
+    def test_finished_phase_is_not_active(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self.make_run(tmp)
+            append_event(run_dir, {"event": "phase_started", "phase": "A1"})
+            append_event(run_dir, {"event": "phase_finished", "phase": "A1"})
+            status = build_run_status(run_dir)
+            self.assertEqual(status["active_phases"], [])
+            self.assertIsNone(status["current_phase"])
+
     def test_parallel_phases_are_listed(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = self.make_run(tmp)
