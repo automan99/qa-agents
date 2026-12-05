@@ -8,6 +8,9 @@ const provider = args.provider || 'mock-pytest'
 const prompts = args.prompts || {}
 const codeRoot = args.code_root
 const reviewEnabled = args.review !== false
+const publishEnabled = args.publish === true
+const targetRoot = args.target_root
+const publishBaseline = args.baseline_out || baseline
 const maxParallel = Math.max(1, Number(args.max_parallel) || 4)
 const gates = {}
 const notes = []
@@ -169,10 +172,37 @@ if (reviewEnabled) {
   notes.push('review=false，跳过 E-C5 回归评审与 E-C-G4 门禁。')
 }
 
-notes.push(
-  '变更路径使用 E-C-G1..E-C-G4 门禁；发布（publish-automation-code + E-G5）' +
-    '仍是 E-G4 之后的显式步骤，不在本工作流内自动执行。',
-)
+if (publishEnabled) {
+  if (!targetRoot || !publishBaseline) {
+    throw new Error(
+      'publish=true 需要 target_root 和 baseline_dir（或 baseline_out）。',
+    )
+  }
+  phase('E12 发布与 E-G5')
+  const eg5 = requirePass(
+    parseJson(
+      await ask(
+        'E12',
+        `${rolePrompt('execution-analyst')}\n依次执行：\n` +
+          `1. atd_publish_automation_code --run-dir ${runDir} --target-root ${targetRoot} --apply\n` +
+          `2. atd_seal_automation_baseline --run-dir ${runDir} --baseline-dir ${publishBaseline}\n` +
+          `3. atd_check_automation_gate --gate E-G5 --run-dir ${runDir}\n` +
+          `只有发布与封存都成功后才能运行 E-G5。` +
+          `返回 {"gate":"E-G5","status":"pass|fail","blockers":[]}。`,
+      ),
+    ),
+    'E-G5',
+  )
+  gates.E_G5 = eg5.gate || 'E-G5'
+  notes.push(
+    `publish=true：已发布到 ${targetRoot}，封存基线 ${publishBaseline}，并运行 E-G5。`,
+  )
+} else {
+  gates.E_G5 = 'pending'
+  notes.push(
+    'publish=false：E-G4 之后不自动发布；发布、封存与 E-G5 仍是显式步骤。',
+  )
+}
 
 return {
   status: 'completed',

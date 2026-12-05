@@ -3366,6 +3366,7 @@ function _cmd_verify_keyword(args: Args): number {
           ? undefined
           : String(args.keywords_root),
       apply: !args.dry_run,
+      withExecution: args.with_execution === true,
     });
     const failed = result.results.some(
       (item) => item.status === 'failed' || item.status === 'missing',
@@ -4948,12 +4949,13 @@ const COMMANDS: CliCommand[] = [
   },
   {
     name: 'verify-keyword',
-    help: '静态校验 keyword-ir 中的关键字实现并回写状态',
+    help: '校验 keyword-ir 中的关键字实现并回写状态；可选按执行证据提升为 verified',
     run: _cmd_verify_keyword,
     options: [
       opt('run-dir', { required: true }),
       opt('keyword-id'),
       opt('keywords-root'),
+      opt('with-execution', { kind: 'flag' }),
       opt('dry-run', { kind: 'flag' }),
       opt('json', { kind: 'flag' }),
     ],

@@ -15,10 +15,11 @@
 - M5：分层 Domain/Project/User 规则加载，带作用域目录校验和结构化的强制冲突报告；用标准库解析 PDF/DOCX/XLSX 并生成 Document IR；`ATD_ALLOWED_ROOTS` 路径允许列表、解析阶段对 secrets/PII 脱敏，以及 Claude Code/DSH 的 pre-tool-use 防护；强制产物按 `draft → validating → review_pending → approved → published` 流转，包含哈希封存和已发布产物不可变；28 篇文档的黄金语料及 CLI 端到端测试；以及录制的模型 prompt/JSON 契约测试。
 - M6：深度 OpenAPI Interface IR（components、本地 `$ref`、循环、请求体、响应 schema、operation 元数据）；黄金语料期望，外加 ORD-001 参考运行和 `run_golden_eval.ts`；带文件锁、日志恢复和 `migrate-run` 的生命周期事务；对评审/回归报告做批准证据检查；自定义脱敏模式与 `--block-on-redactions`；显式拒绝旧式 `.doc/.xls`；DSH 能力检查则采用默认拒绝（fail closed）策略。
 - v2 覆盖义务与质量：受治理的覆盖项目录、确定性义务台账、处置/豁免、双推导独立评审、ISO/IEC/IEEE 29119-3 字段与 ISTQB 九项质量标准、风险分层出闸，以及供旧运行继续校验的 legacy profile。
-- Claude Code 打包统一入口 `/atd-test-design:run` 和用例命令 `/atd-test-design:cases`，
+- Claude Code 打包统一入口 `/atd-test-design:run`、只读进度命令 `/atd-test-design:status`
+  和用例命令 `/atd-test-design:cases`，
   并保留 `/atd-test-design:design` 与 `/atd-test-design:change` 作为显式别名。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
-  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 85 个工具、67 个技能、2 个 hook、7 个工作流工具（`atd_console`
+  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 85 个工具、67 个技能、2 个 hook、8 个工作流工具（`atd_console`
   加入后宿主级 `apply()` 需重跑，见 `evaluation/dsh-live-verification.md`）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
 - 人在环评审（HITL）：项目级配置 `requirement` / `strategy` / `test_points` / `cases` 四个阶段，
@@ -197,6 +198,7 @@ npm --prefix console/web test
 
 ```
 /atd-test-design:run <doc1.md> [doc2.md ...] [--project NAME] [--automation off|auto|full] [--intent auto|design|change|automation]
+/atd-test-design:status [--run-dir <run>] [doc1.md ...] [--project NAME]
 /atd-test-design:automate --run-dir <run> [--project NAME] [--code-root DIR]
 /atd-test-design:cases import <source> --run-dir <run> --project <id>
 /atd-test-design:cases export <test-case-ir.json> --out <dir>

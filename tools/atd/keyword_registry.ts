@@ -1,8 +1,9 @@
 /** 关键字骨架生成与静态校验，闭合 `keyword-ir` 的实现状态环。
  *
  * 本模块是确定性工具：只读取 `keyword-ir`、写 Python 骨架、做词法校验并
- * 回写状态/哈希，不执行 Python，也不判断业务正确性。`verified` 需要执行
- * 证据，因此本模块永远不会写入该状态。
+ * 回写状态/哈希，不执行 Python。默认只做结构校验；传入 `withExecution`
+ * 时再读取最新执行报告，引用用例全部通过且非 flaky 才把 `implemented`
+ * 提升为 `verified`。
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -39,13 +40,19 @@ export interface VerifyKeywordOptions {
   keywordId?: string;
   keywordsRoot?: string;
   apply?: boolean;
+  /** 默认 false：只做结构校验；true 时用执行报告决定是否提升为 verified。 */
+  withExecution?: boolean;
 }
 
 export interface KeywordVerification {
   keyword_id: string;
   path: string;
-  status: 'implemented' | 'failed' | 'missing';
+  status: 'implemented' | 'failed' | 'missing' | 'verified';
   errors: string[];
+  /** 仅 withExecution 时出现：本条是否被提升为 verified。 */
+  promoted_to_verified?: boolean;
+  /** 仅 withExecution 时出现：`<run_id>/<case_id>` 形式通过证据。 */
+  execution_evidence?: string[];
 }
 
 export interface VerifyKeywordResult {
@@ -56,6 +63,8 @@ export interface VerifyKeywordResult {
 type Dict = Record<string, unknown>;
 
 const KEYWORD_IR_RELATIVE = join('artifacts', 'keyword-ir.json');
+const EXECUTION_REPORT_RELATIVE = join('artifacts', 'execution-report-ir.json');
+const FLAKE_REPORT_RELATIVE = join('artifacts', 'flake-report-ir.json');
 
 function asDict(value: unknown): Dict {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -280,6 +289,134 @@ function verifyFile(
   return { status: errors.length === 0 ? 'implemented' : 'failed', errors };
 }
 
+interface ExecutionEvidence {
+  runId: string;
+  statusByCase: Map<string, string>;
+  flakyCases: Set<string>;
+}
+
+function readOptionalJson(path: string): Dict | undefined {
+  if (!existsSync(path) || !statSync(path).isFile()) return undefined;
+  return loadJson(path);
+}
+
+/** 取最新一次运行：finished_at 最大者，时间相同取 runs[] 中靠后的。 */
+function selectLatestRun(runs: Dict[]): Dict | undefined {
+  if (runs.length === 0) return undefined;
+  let bestIndex = 0;
+  let bestTime = str(runs[0]['finished_at']);
+  for (let i = 1; i < runs.length; i += 1) {
+    const time = str(runs[i]['finished_at']);
+    if (time >= bestTime) {
+      bestIndex = i;
+      bestTime = time;
+    }
+  }
+  return runs[bestIndex];
+}
+
+function flakyCaseIds(runDir: string): Set<string> {
+  const flaky = new Set<string>();
+  const report = readOptionalJson(join(runDir, FLAKE_REPORT_RELATIVE));
+  if (report === undefined) return flaky;
+  const rawCases = report['cases'];
+  if (!Array.isArray(rawCases)) return flaky;
+  for (const item of rawCases) {
+    const entry = asDict(item);
+    if (entry['flaky'] !== true) continue;
+    const caseId = str(entry['case_id']);
+    if (caseId) flaky.add(caseId);
+  }
+  return flaky;
+}
+
+function loadExecutionEvidence(runDir: string): ExecutionEvidence | undefined {
+  const report = readOptionalJson(join(runDir, EXECUTION_REPORT_RELATIVE));
+  if (report === undefined) return undefined;
+
+  const rawRuns = report['runs'];
+  const runs = Array.isArray(rawRuns)
+    ? rawRuns.filter(
+        (item): item is Dict =>
+          typeof item === 'object' && item !== null && !Array.isArray(item),
+      )
+    : [];
+  const latest = selectLatestRun(runs);
+  const statusByCase = new Map<string, string>();
+  if (latest !== undefined) {
+    const rawResults = latest['results'];
+    if (Array.isArray(rawResults)) {
+      for (const item of rawResults) {
+        const result = asDict(item);
+        const caseId = str(result['case_id']);
+        if (caseId) statusByCase.set(caseId, str(result['status']));
+      }
+    }
+  }
+  return {
+    runId: latest === undefined ? '' : str(latest['run_id']),
+    statusByCase,
+    flakyCases: flakyCaseIds(runDir),
+  };
+}
+
+/** 按引用用例的最新执行结果决定是否可提升为 verified。 */
+function evaluateExecution(
+  entry: Dict,
+  evidence: ExecutionEvidence,
+): {
+  promotedToVerified: boolean;
+  errors: string[];
+  executionEvidence: string[];
+} {
+  const rawCaseIds = entry['case_ids'];
+  const caseIds = Array.isArray(rawCaseIds)
+    ? rawCaseIds.map((value) => str(value)).filter((value) => value !== '')
+    : [];
+  if (caseIds.length === 0) {
+    return {
+      promotedToVerified: false,
+      errors: ['no_case_evidence'],
+      executionEvidence: [],
+    };
+  }
+
+  const executionEvidence: string[] = [];
+  const flaky: string[] = [];
+  const notPassed: string[] = [];
+  const missing: string[] = [];
+
+  for (const caseId of caseIds) {
+    if (evidence.flakyCases.has(caseId)) flaky.push(caseId);
+    const status = evidence.statusByCase.get(caseId);
+    if (status === undefined) {
+      missing.push(caseId);
+      continue;
+    }
+    if (status === 'passed') {
+      executionEvidence.push(`${evidence.runId}/${caseId}`);
+    } else {
+      notPassed.push(`${caseId}=${status}`);
+    }
+  }
+
+  const errors: string[] = [];
+  if (flaky.length > 0) errors.push(`execution_flaky: ${flaky.join(', ')}`);
+  if (notPassed.length > 0) {
+    errors.push(`execution_not_passed: ${notPassed.join(', ')}`);
+  }
+  if (missing.length > 0) {
+    errors.push(`execution_result_missing: ${missing.join(', ')}`);
+  }
+
+  return {
+    promotedToVerified:
+      errors.length === 0 && executionEvidence.length === caseIds.length,
+    errors,
+    executionEvidence,
+  };
+}
+
 export function scaffoldKeyword(
   options: ScaffoldKeywordOptions,
 ): ScaffoldKeywordResult {
@@ -339,6 +476,11 @@ export function verifyKeyword(
       ? keywordEntries(ir)
       : [findEntry(ir, options.keywordId)];
 
+  const withExecution = options.withExecution === true;
+  const executionEvidence = withExecution
+    ? loadExecutionEvidence(runDir)
+    : undefined;
+
   const results: KeywordVerification[] = [];
   for (const entry of selected) {
     const keywordId = str(entry['keyword_id']);
@@ -349,24 +491,50 @@ export function verifyKeyword(
     if (!existsSync(absolutePath) || !statSync(absolutePath).isFile()) {
       entry['status'] = 'missing';
       delete entry['implementation_hash'];
-      results.push({
+      const missingResult: KeywordVerification = {
         keyword_id: keywordId,
         path: displayPath,
         status: 'missing',
         errors: [`missing_file: ${displayPath}`],
-      });
+      };
+      if (withExecution) {
+        missingResult.promoted_to_verified = false;
+        missingResult.execution_evidence = [];
+      }
+      results.push(missingResult);
       continue;
     }
 
     const verified = verifyFile(absolutePath, displayPath, name);
     entry['status'] = verified.status;
     entry['implementation_hash'] = sha256File(absolutePath);
-    results.push({
+    const result: KeywordVerification = {
       keyword_id: keywordId,
       path: displayPath,
       status: verified.status,
       errors: verified.errors,
-    });
+    };
+
+    if (withExecution) {
+      result.promoted_to_verified = false;
+      result.execution_evidence = [];
+      if (verified.status === 'implemented') {
+        if (executionEvidence === undefined) {
+          result.errors = [...result.errors, 'execution_evidence_missing'];
+        } else {
+          const evaluated = evaluateExecution(entry, executionEvidence);
+          result.errors = [...result.errors, ...evaluated.errors];
+          result.execution_evidence = evaluated.executionEvidence;
+          result.promoted_to_verified = evaluated.promotedToVerified;
+          if (evaluated.promotedToVerified) {
+            result.status = 'verified';
+            entry['status'] = 'verified';
+          }
+        }
+      }
+    }
+
+    results.push(result);
   }
 
   if (apply) {
