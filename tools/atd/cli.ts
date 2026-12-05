@@ -2934,6 +2934,23 @@ function _cmd_record_execution(args: Args): number {
   }
 }
 
+/**
+ * E-C-G3 的 mock 放行与 E-C-G5 同口径：`run.json.assurance_scope` 是权威值，
+ * 只有显式 `contract` 允许 mock；`assurance`、缺失或非法值一律阻断。
+ * `--allow-mock` 不得覆盖 assurance 运行。
+ */
+function _changeGateAllowMock(runDir: string): boolean {
+  const runPath = join(runDir, 'run.json');
+  if (!existsSync(runPath)) return false;
+  let run: Obj;
+  try {
+    run = loadJson(runPath);
+  } catch {
+    return false;
+  }
+  return run['assurance_scope'] === 'contract';
+}
+
 function _cmd_check_automation_gate(args: Args): number {
   const runDir = String(args.run_dir);
   const gate = String(args.gate);
@@ -2955,7 +2972,10 @@ function _cmd_check_automation_gate(args: Args): number {
       ...(args.change_set !== undefined
         ? { changeSetPath: String(args.change_set) }
         : {}),
-      allowMock: args.allow_mock === true,
+      allowMock:
+        gate === 'E-C-G3'
+          ? _changeGateAllowMock(runDir)
+          : args.allow_mock === true,
       allowFlaky: args.allow_flaky === true,
     });
   } else if (gate === 'E-G1') {

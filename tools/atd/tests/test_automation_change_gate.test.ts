@@ -306,3 +306,108 @@ test('E-C-G3 blocks mock evidence when allowMock is false', async (t) => {
     result.blockers.join('; '),
   );
 });
+
+test('E-C-G3 requires added/changed results even when affected_case_ids is emptied', async (t) => {
+  const { run, baseline, affectedCaseIds } = await buildIncrementalRun(t, {
+    execute: true,
+  });
+  assert.ok(affectedCaseIds.length > 0, 'fixture must affect cases');
+
+  // 篡改增量计划：清空自报受影响集。
+  const planPath = join(
+    run.runDir,
+    'artifacts',
+    'automation-plan-incremental-ir.json',
+  );
+  const plan = loadJson(planPath) as Dict;
+  plan['affected_case_ids'] = [];
+  writeJsonAtomic(planPath, plan);
+
+  // 同时只让未受影响用例留下执行结果，模拟“只跑未受影响集”的绕过尝试。
+  const reportPath = join(
+    run.runDir,
+    'artifacts',
+    'execution-report-ir.json',
+  );
+  const report = loadJson(reportPath) as Dict;
+  for (const runEntry of report['runs'] as Dict[]) {
+    runEntry['results'] = (runEntry['results'] as Dict[]).filter(
+      (entry) => !affectedCaseIds.includes(String(entry['case_id'])),
+    );
+  }
+  writeJsonAtomic(reportPath, report);
+
+  const result = checkAutomationChangeGate('E-C-G3', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  for (const caseId of affectedCaseIds) {
+    assert.ok(
+      result.blockers.includes(`missing_result: ${caseId}`),
+      result.blockers.join('; '),
+    );
+    assert.ok(
+      result.blockers.includes(
+        `incremental_plan_missing_affected_case: ${caseId}`,
+      ),
+      result.blockers.join('; '),
+    );
+  }
+});
+
+test('E-C-G3 rejects a non-array affected_case_ids as invalid plan', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, { execute: true });
+
+  const planPath = join(
+    run.runDir,
+    'artifacts',
+    'automation-plan-incremental-ir.json',
+  );
+  const plan = loadJson(planPath) as Dict;
+  plan['affected_case_ids'] = 'TC-ORDER-001';
+  writeJsonAtomic(planPath, plan);
+
+  const result = checkAutomationChangeGate('E-C-G3', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes('invalid_incremental_plan'),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G3 blocks mock evidence in an assurance run even when allowMock is passed', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    provider: 'mock-pytest',
+  });
+  const runJsonPath = join(run.runDir, 'run.json');
+  const runJson = loadJson(runJsonPath) as Dict;
+  runJson['assurance_scope'] = 'assurance';
+  writeJsonAtomic(runJsonPath, runJson);
+
+  const result = checkAutomationChangeGate('E-C-G3', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+    allowMock: true,
+  });
+  assert.ok(
+    result.blockers.includes('mock_evidence_requires_conformance'),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G3 allows mock evidence in a contract run when allowMock is passed', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    provider: 'mock-pytest',
+  });
+
+  const result = checkAutomationChangeGate('E-C-G3', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+    allowMock: true,
+  });
+  assert.equal(result.status, 'pass', result.blockers.join('; '));
+});

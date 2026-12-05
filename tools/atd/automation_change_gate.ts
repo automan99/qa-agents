@@ -359,6 +359,18 @@ function loadBaselineCodeProofs(
 }
 
 /**
+ * E-C-G3 的 mock 放行由 `run.json.assurance_scope` 权威裁决，与 E-C-G5 同口径：
+ * 只有显式 `contract` 才允许 mock；`assurance`、缺失或非法值一律阻断。
+ * 调用方传入的 allowMock 不得把 assurance 运行放宽（防止 --allow-mock 绕过）。
+ */
+function resolveAllowMock(runDir: string, requested: boolean): boolean {
+  const run = readJsonIfFile(join(runDir, 'run.json'));
+  return run !== null && run['assurance_scope'] === 'contract'
+    ? requested
+    : false;
+}
+
+/**
  * 计算 E-C-G3：回归执行门禁。
  *
  * - 受影响用例必须全部有执行结果；直接复用 E-G3 的归因、mock、flake 与
@@ -374,7 +386,7 @@ function checkIncrementalExecutionGate(
   blockers: string[],
   warnings: string[],
 ): void {
-  /* 1. 增量计划：受影响用例集合 -------------------------------- */
+  /* 1. 增量计划与变更集 ------------------------------------------ */
   const incrementalPlanPath = join(runDir, ARTIFACTS_DIR, INCREMENTAL_PLAN);
   let incrementalPlan: Dict | null = null;
   if (!isFile(incrementalPlanPath)) {
@@ -386,24 +398,65 @@ function checkIncrementalExecutionGate(
       blockers.push('invalid_incremental_plan');
     }
   }
-  const affectedCaseIds =
-    incrementalPlan === null
-      ? []
-      : asStringArray(incrementalPlan['affected_case_ids']);
 
-  /* 2. 执行门禁：只要求受影响用例有结果 ------------------------- */
+  const changeSet = loadChangeSet(runDir, baselineDir, options, blockers);
+
+  // `affected_case_ids` 若存在必须是数组；非数组即视为计划非法。
+  let planAffectedCaseIds: string[] | null = null;
+  if (incrementalPlan !== null) {
+    const declared = incrementalPlan['affected_case_ids'];
+    if (declared === undefined) {
+      planAffectedCaseIds = [];
+    } else if (Array.isArray(declared)) {
+      planAffectedCaseIds = asStringArray(declared);
+    } else {
+      blockers.push('invalid_incremental_plan');
+    }
+  }
+
+  /* 2. 必测集合以变更集 added ∪ changed 为准 -------------------- */
+  // 不信任增量计划自报的 `affected_case_ids`：它缺失、被清空或含多余条目
+  // 都不得收窄必测集合。变更集本身不可用时门禁已阻断，退回计划自报集合
+  // 仅用于让执行检查仍然生效。
+  let requiredCaseIds: string[];
+  if (changeSet !== null) {
+    const cases = changeSet['cases'];
+    if (!isDict(cases)) {
+      // 变更集结构被破坏时不能把必测集合当成“空”而放行。
+      blockers.push('invalid_change_set');
+      requiredCaseIds = planAffectedCaseIds ?? [];
+    } else {
+      requiredCaseIds = dedupe([
+        ...asStringArray(cases['added']),
+        ...asStringArray(cases['changed']),
+      ]);
+    }
+  } else {
+    requiredCaseIds = planAffectedCaseIds ?? [];
+  }
+
+  // 增量计划必须覆盖必测集合；遗漏逐项显式阻断。
+  if (planAffectedCaseIds !== null) {
+    const declaredSet = new Set(planAffectedCaseIds);
+    for (const caseId of requiredCaseIds) {
+      if (!declaredSet.has(caseId)) {
+        blockers.push(`incremental_plan_missing_affected_case: ${caseId}`);
+      }
+    }
+  }
+
+  /* 3. 执行门禁：只要求必测用例有结果 --------------------------- */
   // 注意：必测集合收窄，但 blocked/未归因失败/无理由 skip 等质量检查
   // 仍覆盖报告中出现的全部结果，不因“未受影响”而放行。
   const execution = checkExecutionGate(runDir, {
-    allowMock: options.allowMock === true,
+    allowMock: resolveAllowMock(runDir, options.allowMock === true),
     allowFlaky: options.allowFlaky === true,
-    requiredCaseIds: affectedCaseIds,
+    requiredCaseIds,
   });
   for (const blocker of execution.blockers) blockers.push(blocker);
   for (const warning of execution.warnings) warnings.push(warning);
 
-  /* 3. 未受影响代码：baseline manifest 哈希证明 ----------------- */
-  const changeSet = loadChangeSet(runDir, baselineDir, options, blockers);
+  /* 4. 未受影响代码：baseline manifest 哈希证明 ----------------- */
   if (changeSet === null) return;
 
   const proofs = loadBaselineCodeProofs(baselineDir, blockers);
@@ -414,7 +467,7 @@ function checkIncrementalExecutionGate(
   const affectedPaths = new Set(asStringArray(code['affected']));
   const removedPaths = new Set(asStringArray(code['removed']));
 
-  // 3a. 变更集自报的每个未受影响项都必须能在基线 manifest 中逐项对上。
+  // 4a. 变更集自报的每个未受影响项都必须能在基线 manifest 中逐项对上。
   const provenPaths = new Set<string>();
   for (const entry of unaffected) {
     const path = nonEmptyString(entry['path']);
@@ -429,7 +482,7 @@ function checkIncrementalExecutionGate(
     }
   }
 
-  // 3b. 从基线/运行清单独立推导实际未受影响路径：字节一致且不属于
+  // 4b. 从基线/运行清单独立推导实际未受影响路径：字节一致且不属于
   // affected / removed。变更集若删掉条目，仍会被这里补回并阻断。
   const runManifest = readJsonIfFile(
     join(runDir, ARTIFACTS_DIR, RUN_MANIFEST),
