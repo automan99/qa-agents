@@ -26,9 +26,12 @@ export interface AutomationPublishGateOptions {
   gate?: 'E-G5' | 'E-C-G5';
   /** 增量封存/发布所需基线；E-C-G5 后续切片使用。 */
   baselineDir?: string;
-  /** E-C-G5：只要求这些受影响用例有执行结果。 */
+  /** E-C-G5：只要求这些受影响用例有结果；E-G5 忽略，始终检查全部计划用例。 */
   requiredCaseIds?: string[];
-  /** 覆盖 run.json 的 assurance_scope；缺省读 run.json，再缺省 assurance。 */
+  /**
+   * 覆盖 assurance scope；仅当 run.json 未声明时生效。不能把 run.json 的
+   * `assurance` 降级为 `contract`。
+   */
   assuranceScope?: 'contract' | 'assurance';
 }
 
@@ -122,6 +125,32 @@ function gatePassed(runDir: string, run: Dict, gate: string): boolean {
   return file !== null && file['status'] === 'pass';
 }
 
+/**
+ * `run.json.assurance_scope` 是权威值。缺失返回 null；非法值 fail closed
+ * 视为 `assurance`，避免被外部选项降级。
+ */
+function declaredAssuranceScopeOf(run: Dict): 'contract' | 'assurance' | null {
+  const value = run['assurance_scope'];
+  if (value === 'contract') return 'contract';
+  if (value === 'assurance') return 'assurance';
+  if (value === undefined || value === null) return null;
+  return 'assurance';
+}
+
+/** 读取计划中的用例 ID；计划缺失时返回 null。 */
+function planCaseIds(runDir: string): Set<string> | null {
+  const plan = readJsonIfFile(
+    join(runDir, ARTIFACTS_DIR, 'automation-plan-ir.json'),
+  );
+  if (plan === null) return null;
+  const ids = new Set<string>();
+  for (const item of dictArray(plan['items'])) {
+    const caseId = item['case_id'];
+    if (typeof caseId === 'string' && caseId.trim() !== '') ids.add(caseId);
+  }
+  return ids;
+}
+
 function dedupe(values: string[]): string[] {
   return [...new Set(values)];
 }
@@ -147,11 +176,19 @@ export function checkAutomationPublishGate(
   if (publishGate === null) blockers.push('automation_not_enabled');
   const gate = options.gate ?? publishGate ?? 'E-G5';
 
+  // run.json 声明的 scope 是权威值；外部选项只能补缺，不能把 assurance
+  // 降级为 contract（否则会放行 mock 证据）。
+  const declaredScope =
+    run === null ? null : declaredAssuranceScopeOf(run);
   const assuranceScope: 'contract' | 'assurance' =
-    options.assuranceScope ??
-    (run !== null && run['assurance_scope'] === 'contract'
-      ? 'contract'
-      : 'assurance');
+    declaredScope ?? options.assuranceScope ?? 'assurance';
+  if (
+    options.assuranceScope !== undefined &&
+    declaredScope !== null &&
+    options.assuranceScope !== declaredScope
+  ) {
+    warnings.push('assurance_scope_option_ignored');
+  }
   const assuranceOpen = assuranceScope === 'contract';
 
   /* 2. 对应评审门禁 ------------------------------------------------ */
@@ -191,11 +228,41 @@ export function checkAutomationPublishGate(
   }
 
   /* 4. 执行证据 ---------------------------------------------------- */
+  // 只有 E-C-G5（增量发布）允许把检查收窄到受影响用例。E-G5 必须检查全部
+  // 计划用例，忽略 requiredCaseIds；增量场景也不接受空列表。
+  let requiredCaseIds: string[] | undefined;
+  if (gate === 'E-C-G5') {
+    if (options.requiredCaseIds !== undefined) {
+      const normalized = [
+        ...new Set(
+          options.requiredCaseIds
+            .map((id) => id.trim())
+            .filter((id) => id.length > 0),
+        ),
+      ];
+      if (normalized.length === 0) {
+        blockers.push('required_case_ids_empty');
+      } else {
+        const planned = planCaseIds(runDir);
+        if (planned === null) {
+          blockers.push('missing_automation_plan');
+        } else {
+          for (const caseId of normalized) {
+            if (!planned.has(caseId)) {
+              blockers.push(`required_case_ids_not_in_plan: ${caseId}`);
+            }
+          }
+          requiredCaseIds = normalized;
+        }
+      }
+    }
+  } else if (options.requiredCaseIds !== undefined) {
+    warnings.push('required_case_ids_ignored');
+  }
+
   const execution = checkExecutionGate(runDir, {
     allowMock: assuranceOpen,
-    ...(options.requiredCaseIds !== undefined
-      ? { requiredCaseIds: options.requiredCaseIds }
-      : {}),
+    ...(requiredCaseIds !== undefined ? { requiredCaseIds } : {}),
   });
   blockers.push(...execution.blockers);
   warnings.push(...execution.warnings);

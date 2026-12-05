@@ -6,6 +6,7 @@ import test from 'node:test';
 import { loadJson, writeJsonAtomic } from '../common.js';
 import { checkAutomationPublishGate } from '../automation_publish_gate.js';
 import { buildDeliveryRun } from './automation_delivery_helpers.js';
+import { runCli } from './helpers.js';
 
 type Dict = Record<string, unknown>;
 
@@ -115,4 +116,135 @@ test('E-G5 blocks review hash mismatch, unapproved artifacts, and open decisions
     gate: 'E-G5',
   });
   assert.ok(blocked.blockers.includes('open_decision'));
+});
+
+/* ------------------------------------------------------------------ */
+/* 回归：scope 降级与 requiredCaseIds 收窄                             */
+/* ------------------------------------------------------------------ */
+
+function parseCliOutput(result: { stdout: string }): Dict {
+  return JSON.parse(result.stdout) as Dict;
+}
+
+/** 清空最新执行结果，模拟“计划用例没有结果”。 */
+function clearExecutionResults(runDir: string): void {
+  const path = join(runDir, 'artifacts', 'execution-report-ir.json');
+  const report = readJson(path);
+  const runs = Array.isArray(report['runs']) ? report['runs'] : [];
+  for (const run of runs) {
+    if (run !== null && typeof run === 'object') {
+      (run as Dict)['results'] = [];
+    }
+  }
+  writeJsonAtomic(path, report);
+}
+
+/** 追加一条计划用例（不生成结果），用于验证“其他计划用例仍需结果”。 */
+function addSecondPlanItem(runDir: string, caseId: string): void {
+  const path = join(runDir, 'artifacts', 'automation-plan-ir.json');
+  const plan = readJson(path);
+  const items = Array.isArray(plan['items']) ? (plan['items'] as Dict[]) : [];
+  const template = items[0] ?? {};
+  items.push({
+    ...template,
+    case_id: caseId,
+    code_artifact: `tests/order/test_${caseId.toLowerCase()}.py`,
+  });
+  plan['items'] = items;
+  writeJsonAtomic(path, plan);
+}
+
+function setAutomationScope(runDir: string, scope: string): void {
+  const path = join(runDir, 'run.json');
+  const run = readJson(path);
+  const capability = run['capability_profile'] as Dict;
+  const automation = capability['automation'] as Dict;
+  automation['scope'] = scope;
+  writeJsonAtomic(path, run);
+}
+
+test('run.json assurance cannot be downgraded by --assurance-scope contract', async (t) => {
+  const run = await buildDeliveryRun(t, {
+    assuranceScope: 'assurance',
+    provider: 'mock-pytest',
+  });
+  const cli = await runCli([
+    'check-automation-gate',
+    '--gate',
+    'E-G5',
+    '--run-dir',
+    run.runDir,
+    '--assurance-scope',
+    'contract',
+    '--json',
+  ]);
+  assert.equal(cli.status, 1, cli.stderr);
+  const output = parseCliOutput(cli);
+  assert.equal(output['assurance_scope'], 'assurance');
+  assert.equal(output['assurance_open'], false);
+  assert.ok(
+    (output['blockers'] as string[]).includes('mock_evidence_requires_conformance'),
+  );
+  assert.ok(
+    (output['warnings'] as string[]).includes('assurance_scope_option_ignored'),
+  );
+});
+
+test('E-G5 --required-case-ids "" still requires all plan cases', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });
+  clearExecutionResults(run.runDir);
+
+  const cli = await runCli([
+    'check-automation-gate',
+    '--gate',
+    'E-G5',
+    '--run-dir',
+    run.runDir,
+    '--required-case-ids',
+    '',
+    '--json',
+  ]);
+  assert.equal(cli.status, 1, cli.stderr);
+  const output = parseCliOutput(cli);
+  assert.ok(
+    (output['blockers'] as string[]).includes('missing_result: TC-ORDER-001'),
+  );
+  assert.ok(
+    (output['warnings'] as string[]).includes('required_case_ids_ignored'),
+  );
+});
+
+test('E-G5 ignores required-case-ids and still requires other plan cases', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });
+  addSecondPlanItem(run.runDir, 'TC-ORDER-002');
+
+  const result = checkAutomationPublishGate({
+    runDir: run.runDir,
+    gate: 'E-G5',
+    requiredCaseIds: ['TC-ORDER-001'],
+  });
+  assert.ok(result.blockers.includes('missing_result: TC-ORDER-002'));
+  assert.ok(result.warnings.includes('required_case_ids_ignored'));
+});
+
+test('E-C-G5 honors a non-empty affected subset and rejects an empty one', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });
+  addSecondPlanItem(run.runDir, 'TC-ORDER-002');
+  setAutomationScope(run.runDir, 'incremental');
+  writeJsonAtomic(join(run.runDir, 'gates', 'E-C-G4.json'), { status: 'pass' });
+
+  const subset = checkAutomationPublishGate({
+    runDir: run.runDir,
+    gate: 'E-C-G5',
+    requiredCaseIds: ['TC-ORDER-001'],
+  });
+  assert.equal(subset.status, 'pass', subset.blockers.join('; '));
+  assert.equal(subset.blockers.includes('missing_result: TC-ORDER-002'), false);
+
+  const empty = checkAutomationPublishGate({
+    runDir: run.runDir,
+    gate: 'E-C-G5',
+    requiredCaseIds: [],
+  });
+  assert.ok(empty.blockers.includes('required_case_ids_empty'));
 });
