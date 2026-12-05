@@ -8,7 +8,12 @@ export type ArtifactRenderKind =
   | 'review'
   | 'workflow_plan'
   | 'import_report'
-  | 'legacy_mapping';
+  | 'legacy_mapping'
+  | 'preflight_report'
+  | 'execution_report'
+  | 'flake_report'
+  | 'automation_review'
+  | 'automation_change';
 
 export interface ArtifactKindDef {
   kind: ArtifactRenderKind;
@@ -82,6 +87,36 @@ export const ARTIFACT_KINDS: ArtifactKindDef[] = [
     artifactType: 'legacy_mapping_ir',
     label: 'Legacy 映射',
     canonicalFile: 'legacy-mapping-ir.json',
+  },
+  {
+    kind: 'preflight_report',
+    artifactType: 'preflight_report_ir',
+    label: '执行预检',
+    canonicalFile: 'preflight-report-ir.json',
+  },
+  {
+    kind: 'execution_report',
+    artifactType: 'execution_report_ir',
+    label: '执行结果',
+    canonicalFile: 'execution-report-ir.json',
+  },
+  {
+    kind: 'flake_report',
+    artifactType: 'flake_report_ir',
+    label: 'Flake 分析',
+    canonicalFile: 'flake-report-ir.json',
+  },
+  {
+    kind: 'automation_review',
+    artifactType: 'automation_review_report',
+    label: '自动化评审',
+    canonicalFile: 'automation-review-report.json',
+  },
+  {
+    kind: 'automation_change',
+    artifactType: 'automation_change_set',
+    label: '自动化变更',
+    canonicalFile: 'automation-change-set.json',
   },
 ];
 
