@@ -117,7 +117,7 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 - `plan-incremental-automation`：基于 `automation-change-set` 计算增量计划（`automation-plan-incremental-ir.json`），只带出受影响用例，未变用例保留基线哈希，移除用例的代码进入 `removed_code`。
 - `scaffold-incremental-automation`：按增量计划只重写受影响文件、保留未受影响文件及其哈希，并删除已移除用例的生成代码；必须有基线。
 - `validate-code`：静态校验生成代码（哈希、结构、危险调用、硬编码密钥、恒真断言），写 `code-validation-report.json`。
-- `check-automation-gate`：运行 `E-G1`–`E-G5` 或增量 `E-C-G1`–`E-C-G5`，写 `gates/<gate>.json` 并更新 `run.json.gates`。增量门禁需要 `--baseline-dir`（`E-G5` 可选，增量可选 `--change-set`）；`E-G3`/`E-C-G3` 支持 `--allow-mock`/`--allow-flaky`。
+- `check-automation-gate`：运行 `E-G1`–`E-G5` 或增量 `E-C-G1`–`E-C-G5`，写 `gates/<gate>.json` 并更新 `run.json.gates`。`E-C-G1`–`E-C-G5` 需要 `--baseline-dir`（可选 `--change-set`）；`E-G5` 不读取基线。`E-G3` 支持 `--allow-mock`/`--allow-flaky`；`E-C-G3` 的 mock 放行由 `run.json.assurance_scope` 决定。
 - `set-automation-profile`：设置/更新 `run.json` 的 `capability_profile.automation`（`--enabled`、`--scope full|incremental`、`--scenes`、`--execution-adapter`）。
 - `seal-automation-baseline`：封存自动化基线（要求 `E-G5` 或 `E-C-G5` 已通过，`--gate` 可显式指定），写 `automation-baseline-manifest.json`。
 - `publish-automation-code`：按封存基线把自动化代码复制到 `--target-root`；`--dry-run` 只预演，`--force` 覆盖漂移；仅复制，不做 git 提交。
@@ -139,7 +139,7 @@ node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G1 --run-dir <
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G2 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G3 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G4 --run-dir <run> --json
-node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G5 --run-dir <run> --baseline-dir <baseline> --json
+node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G5 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-C-G1 --run-dir <run> --baseline-dir <baseline> --json
 node --import tsx tools/atd/cli.ts set-automation-profile --run-dir <run> --enabled true --scope full --execution-adapter pytest-local
 node --import tsx tools/atd/cli.ts seal-automation-baseline --run-dir <run> --baseline-dir <baseline> --gate E-G5 --json

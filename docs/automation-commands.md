@@ -26,7 +26,6 @@ node --import tsx tools/atd/cli.ts check-automation-gate \
   --run-dir <run> \
   [--baseline-dir <baseline>] \
   [--change-set <path>] \
-  [--required-case-ids a,b] \
   [--assurance-scope contract|assurance] \
   [--allow-mock] [--allow-flaky] [--json]
 ```
@@ -37,36 +36,53 @@ node --import tsx tools/atd/cli.ts check-automation-gate \
 | `E-G2` | 代码静态门禁 | `code-manifest`、生成代码、`test-case-ir` | 不需要 |
 | `E-G3` | 执行门禁 | `execution-report-ir`、`flake-report-ir`、计划/用例 IR | 不需要 |
 | `E-G4` | 独立评审门禁 | `automation-review-report`、`automation-coverage-ir` | 不需要 |
-| `E-G5` | 发布/封存门禁 | 评审、覆盖、执行证据、`automation-baseline-manifest` | 可选 |
+| `E-G5` | 发布/封存门禁 | 评审、覆盖、执行证据 | 不适用（不读取基线） |
 | `E-C-G1` | 增量基线可复核 | 封存基线、变更集、增量计划 | 必需 |
 | `E-C-G2` | 增量代码门禁 | 增量计划、`validateCode`、保留/移除代码 | 必需 |
 | `E-C-G3` | 增量执行门禁 | 增量计划的受影响用例 + 执行结果 | 必需 |
 | `E-C-G4` | 增量评审门禁 | 评审报告覆盖受影响代码 | 必需 |
-| `E-C-G5` | 增量封存门禁 | E-C-G4 通过、受影响执行证据 | 必需 |
+| `E-C-G5` | 增量封存门禁 | E-C-G1–E-C-G4 全部 pass、受影响执行证据 | 必需 |
+
+`E-C-G5` 的额外前置条件：`gates/E-C-G1.json`–`gates/E-C-G4.json` 必须全部
+`status=pass`，且 `code-manifest`、`execution-report-ir`、
+`automation-review-report`、`automation-coverage-ir` 的状态均为 `approved`。
 
 选项说明：
 
 - `--gate`（必需）：上表任一取值。
 - `--run-dir`（必需）：运行目录。
-- `--baseline-dir`：`E-C-G1`–`E-C-G5` 必需；`E-G5` 可选（用于绑定发布基线）。
-- `--change-set`：增量门禁可显式指定 `automation-change-set.json`；缺省读取
-  `<run>/artifacts/automation-change-set.json`，缺失时按基线/运行确定性补建。
-- `--required-case-ids`：仅 `E-G5`/`E-C-G5` 使用，把必测集合收窄到给定用例。
-- `--assurance-scope`：仅 `E-G5`/`E-C-G5` 使用；`run.json` 显式声明优先。
-- `--allow-mock`/`--allow-flaky`：仅执行类门禁（`E-G3`/`E-C-G3`）使用；
-  `contract` scope 才允许 mock，`assurance` scope 下即使传入也会阻断。
+- `--baseline-dir`：`E-C-G1`–`E-C-G5` 必需；`E-G5` 不读取基线（传入无效果），
+  发布/封存基线由 `seal-automation-baseline` 写入。
+- `--change-set`：增量门禁（`E-C-G1`–`E-C-G5`）可显式指定
+  `automation-change-set.json`；缺省读取 `<run>/artifacts/automation-change-set.json`，
+  缺失时按基线/运行确定性补建。
+- `--required-case-ids`：**对 `E-G5`/`E-C-G5` 无效**。`E-G5` 会忽略并给出
+  `required_case_ids_ignored` 警告；`E-C-G5` 不经此选项，必测集合始终由
+  `changeSet.cases.added ∪ changed` 推导。不要用它收窄必测集合。
+- `--assurance-scope`：仅 `E-G5` 分支接受。只在 `run.json` 已显式声明
+  `assurance_scope` 时被采纳；未声明时忽略该选项并给出
+  `assurance_scope_option_requires_run_declaration` 警告，按 `assurance` 处理。
+  `E-C-G5` 不接受该选项（经变更门禁分支路由，选项不会转发）。
+- `--allow-mock`：仅 `E-G3` 会转发给执行门禁，`true` 时直接放行 mock 证据；
+  当前 `E-G3` 没有 assurance-scope 守卫（已知缺口，见后续修复）。
+  `E-C-G3` 忽略该标志，mock 放行只由 `run.json.assurance_scope=contract` 决定；
+  其余门禁忽略 `--allow-mock`。
+- `--allow-flaky`：`E-G3` 与 `E-C-G3` 使用，其余门禁忽略。
 
 退出码：`0` 门禁通过；`1` 门禁失败（stderr/JSON 含 blockers）；`2` 用法错误
-（如增量门禁缺少 `--baseline-dir`、未知门禁）。
+（如增量门禁缺少 `--baseline-dir`、未知门禁/选项取值）。
 
 ### 门禁语义要点
 
-- **E-G3**：未归因失败、blocked、无理由 skip 会被阻断；`contract` scope 允许
-  `mock-pytest`，`assurance` scope 禁止 mock 证据。
+- **E-G3**：未归因失败、blocked、无理由 skip 会被阻断。`--allow-mock` 为 `true`
+  时直接允许 mock 证据，不区分 `assurance_scope`（已知缺口，待后续修复）。
+- **E-C-G3**：mock 放行由 `run.json.assurance_scope` 权威裁决（仅 `contract`），
+  不受 `--allow-mock` 影响。
 - **E-G4**：评审结论、findings、输入哈希、静态校验、flake 与覆盖义务全部由工具平面
   复核；自由文本结论不采信。
 - **E-G5**：`contract` scope 允许 mock 与 `verified=0`，但必须 `assurance_open=true`；
-  `assurance` scope 要求真实执行证据且不得使用 mock。
+  `assurance` scope 要求真实执行证据且不得使用 mock。`E-G5` 只计算门禁，不读取
+  `--baseline-dir`；封存由 `seal-automation-baseline` 完成。
 - **增量门禁（E-C-\*）**：只要求受影响用例重跑/重评审；未受影响用例绝不当作
   “已重新验证”，其证明来自封存基线 manifest 的哈希。`E-C-G5` 只封存新基线，
   不自动发布。
@@ -88,7 +104,8 @@ node --import tsx tools/atd/cli.ts set-automation-profile \
   时写 `off`）；`--scenes` 可重复，缺省 `common`；`--execution-adapter` 默认
   `pytest-local`。
 - 输出：stdout 打印更新后的 automation profile JSON。
-- 退出码：`0` 成功；`1` 参数非法或写入失败。
+- 退出码：`0` 成功；`1` 运行期写入/校验失败；`2` 参数解析错误
+  （如 `--enabled`/`--scope` 取值不在允许枚举内、缺少必需参数）。
 
 ## seal-automation-baseline
 
