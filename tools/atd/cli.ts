@@ -28,6 +28,11 @@ import { compareBaselines, publishBaseline } from './baseline.js';
 import { buildRunCard, loadConsoleInfo, renderRunCard } from './card.js';
 import { exportCases } from './case_export.js';
 import { importCases } from './case_import.js';
+import {
+  createCaseSetManifest,
+  validateCaseSetManifest,
+  type CaseSetSourceFormat,
+} from './case_set_manifest.js';
 import { buildChangePlan } from './change_plan.js';
 import { buildChangeSet, buildChangeSetFromCases } from './change_set.js';
 import { syncAutomationCode } from './code_sync.js';
@@ -74,6 +79,7 @@ import {
 } from './decisions.js';
 import { buildDocumentDiffIr } from './doc_diff.js';
 import { buildDocumentIr, buildInterfaceIr, extractText } from './documents.js';
+import { importEnvironmentProfile } from './environment_profile.js';
 import { validateEnvelope } from './envelope.js';
 import type { AgentEnvelope } from './envelope.js';
 import { evaluate_run } from './evaluate.js';
@@ -113,6 +119,7 @@ import {
 import { buildImpactIr } from './impact.js';
 import { mergeIncrementalCases } from './incremental_merge.js';
 import { initRun } from './init_run.js';
+import { scaffoldKeyword, verifyKeyword } from './keyword_registry.js';
 import {
   LEDGER_KEY_ENV,
   recoverLifecycle,
@@ -3134,6 +3141,167 @@ function _cmd_scaffold_incremental_automation(args: Args): number {
   }
 }
 
+function _cmd_import_environment_profile(args: Args): number {
+  try {
+    const result = importEnvironmentProfile({
+      runDir: String(args.run_dir),
+      projectId: String(args.project),
+      file: String(args.file),
+      taskId: args.task === undefined ? undefined : String(args.task),
+      apply: !args.dry_run,
+    });
+    const profile = result.profile;
+    const envTypes = Array.isArray(profile['env_types'])
+      ? profile['env_types']
+      : [];
+    const testbeds = Array.isArray(profile['testbeds'])
+      ? profile['testbeds']
+      : [];
+    const executors = Array.isArray(profile['executors'])
+      ? profile['executors']
+      : [];
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          { profile_path: result.profilePath, profile },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`环境配置：${result.profilePath}`);
+      console.log(
+        `env_types=${envTypes.length} testbeds=${testbeds.length} ` +
+          `executors=${executors.length}`,
+      );
+    }
+    return 0;
+  } catch (error) {
+    console.error(`import-environment-profile：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_create_case_set_manifest(args: Args): number {
+  try {
+    const result = createCaseSetManifest({
+      sourceRoot: String(args.source_root),
+      sourceFormat:
+        args.format === undefined
+          ? undefined
+          : (String(args.format) as CaseSetSourceFormat),
+      apply: !args.dry_run,
+    });
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          { manifest_path: result.manifestPath, manifest: result.manifest },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`用例集清单：${result.manifestPath}`);
+      console.log(
+        `source_format=${String(result.manifest['source_format'])} ` +
+          `case_count=${String(result.manifest['case_count'])}`,
+      );
+    }
+    return 0;
+  } catch (error) {
+    console.error(`create-case-set-manifest：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_validate_case_set_manifest(args: Args): number {
+  try {
+    const result = validateCaseSetManifest(String(args.source_root));
+    if (args.json) {
+      console.log(pyJsonDumps(result, { indent: 2 }));
+    } else {
+      if (result.manifestPath !== null) {
+        console.log(`清单：${result.manifestPath}`);
+      }
+      for (const error of result.errors) console.error(`error：${error}`);
+      for (const warning of result.warnings) console.log(`warning：${warning}`);
+      console.log(result.ok ? '用例集清单有效' : '用例集清单无效');
+    }
+    return result.ok ? 0 : 1;
+  } catch (error) {
+    console.error(`validate-case-set-manifest：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_scaffold_keyword(args: Args): number {
+  try {
+    const result = scaffoldKeyword({
+      runDir: String(args.run_dir),
+      keywordId: String(args.keyword_id),
+      keywordsRoot:
+        args.keywords_root === undefined
+          ? undefined
+          : String(args.keywords_root),
+      apply: !args.dry_run,
+    });
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          {
+            keyword_path: result.keywordPath,
+            keyword_ir_path: result.keywordIrPath,
+            status: result.entry['status'] ?? null,
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`关键字：${result.keywordPath}`);
+      console.log(`keyword-ir：${result.keywordIrPath}`);
+      console.log(`status=${String(result.entry['status'] ?? '')}`);
+    }
+    return 0;
+  } catch (error) {
+    console.error(`scaffold-keyword：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_verify_keyword(args: Args): number {
+  try {
+    const result = verifyKeyword({
+      runDir: String(args.run_dir),
+      keywordId:
+        args.keyword_id === undefined ? undefined : String(args.keyword_id),
+      keywordsRoot:
+        args.keywords_root === undefined
+          ? undefined
+          : String(args.keywords_root),
+      apply: !args.dry_run,
+    });
+    const failed = result.results.some(
+      (item) => item.status === 'failed' || item.status === 'missing',
+    );
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          { keyword_ir_path: result.keywordIrPath, results: result.results },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`keyword-ir：${result.keywordIrPath}`);
+      for (const item of result.results) {
+        console.log(`${item.keyword_id}：${item.status} ${item.path}`);
+        for (const error of item.errors) console.log(`  ${error}`);
+      }
+    }
+    return failed ? 1 : 0;
+  } catch (error) {
+    console.error(`verify-keyword：${errText(error)}`);
+    return 1;
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* argparse 复刻                                                       */
 /* ------------------------------------------------------------------ */
@@ -4619,6 +4787,63 @@ const COMMANDS: CliCommand[] = [
       opt('run-dir', { required: true }),
       opt('target-root'),
       opt('apply', { kind: 'flag' }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'import-environment-profile',
+    help: '导入并规范化环境配置为 environment-profile-ir',
+    run: _cmd_import_environment_profile,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('project', { required: true }),
+      opt('file', { required: true }),
+      opt('task'),
+      opt('dry-run', { kind: 'flag' }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'create-case-set-manifest',
+    help: '扫描用例集并写出声明唯一可写来源的 case-set-manifest',
+    run: _cmd_create_case_set_manifest,
+    options: [
+      opt('source-root', { required: true }),
+      opt('format', { choices: ['yaml', 'json'] }),
+      opt('dry-run', { kind: 'flag' }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'validate-case-set-manifest',
+    help: '校验 case-set-manifest 与用例源是否一致',
+    run: _cmd_validate_case_set_manifest,
+    options: [
+      opt('source-root', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'scaffold-keyword',
+    help: '按 keyword-ir 生成关键字 Python 骨架并更新实现状态',
+    run: _cmd_scaffold_keyword,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('keyword-id', { required: true }),
+      opt('keywords-root'),
+      opt('dry-run', { kind: 'flag' }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'verify-keyword',
+    help: '静态校验 keyword-ir 中的关键字实现并回写状态',
+    run: _cmd_verify_keyword,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('keyword-id'),
+      opt('keywords-root'),
+      opt('dry-run', { kind: 'flag' }),
       opt('json', { kind: 'flag' }),
     ],
   },

@@ -1,0 +1,8 @@
+- case_code: TC_DUAL_YAML_001
+  name: YAML 来源用例
+  case_type: 功能用例
+  priority: Level1
+  content:
+    steps:
+      - step: 执行
+        expected: 成功

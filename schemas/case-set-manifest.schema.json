@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "case-set-manifest.schema.json",
+  "title": "ATD case-set manifest",
+  "description": "声明一个用例集唯一可写的用例源格式。清单是源码管理文件，不是 run 产物。",
+  "type": "object",
+  "required": [
+    "artifact_type",
+    "source_format",
+    "source_root",
+    "schema_version",
+    "case_count",
+    "created_by",
+    "created_at",
+    "content_hash"
+  ],
+  "properties": {
+    "artifact_type": { "const": "case_set_manifest" },
+    "source_format": { "enum": ["yaml", "json"] },
+    "source_root": {
+      "type": "string",
+      "minLength": 1,
+      "description": "相对清单文件的用例源目录；通常为 ."
+    },
+    "schema_version": { "const": "2.0" },
+    "case_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "用例文件数，不是文件内部的用例条数。"
+    },
+    "created_by": { "const": "case-set-manifest" },
+    "created_at": { "type": "string", "minLength": 1 },
+    "content_hash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$",
+      "description": "覆盖除 content_hash 与 created_at 之外的清单字段。"
+    }
+  },
+  "additionalProperties": true
+}

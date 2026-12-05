@@ -78,6 +78,35 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" map-legacy-cases \
 - 同一用例集同时存在 YAML 与 JSON 且内容不一致时，导入报 `E_DUAL_SOURCE` 并拒绝继续。
   遇到该错误时停止，要求用户声明可写来源或移除重复来源；不得自行选择其中一边继续。
 
+### 声明与校验清单
+
+`case-set-manifest` 是**源码管理文件**，写在该用例集目录下（`case-set-manifest.json|yaml|yml`），
+用来声明这一组用例唯一可写的来源格式；它不是运行产物，也不套 run envelope。
+
+```bash
+# 扫描用例集并写出清单（默认写入）
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" create-case-set-manifest \
+  --source-root "<case-set-dir>" \
+  [--format yaml|json] \
+  [--json]
+
+# 校验清单与用例源是否一致
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate-case-set-manifest \
+  --source-root "<case-set-dir>" \
+  [--json]
+```
+
+- `create-case-set-manifest` 默认写入；`--dry-run` 只计算、不写清单。
+- 省略 `--format` 时按目录内容推断：只有 YAML 或只有 JSON 时自动确定；同时存在两种
+  来源且内容不一致时直接报 `E_DUAL_SOURCE` 并退出码 1，必须显式声明 `--format` 或移除
+  其中一侧，不得自行选择。
+- `case_count` 统计的是**用例文件数**，不是文件内部的用例条数；同一个文件里写多条用例也只算 1。
+- 已有清单声明了不同的 `source_format` 时报 `E_MANIFEST_CONFLICT`，不覆盖原清单。
+- 清单变化（例如新增/删除用例文件）后重新执行 `create-case-set-manifest`；清单应随
+  用例源一起提交到版本库，不要手工改 `content_hash`。
+- `validate-case-set-manifest` 检查清单字段、`source_root` 越界、`case_count` 与实际文件数
+  以及是否同时存在 YAML 与 JSON；`ok` 为 false 或检测到 `E_DUAL_SOURCE` 时退出码 1。
+
 ## legacy-yaml 与发布资格
 
 - 存量 Case YAML 导入默认标记 `import_profile: legacy-yaml`，运行同时写入

@@ -1,0 +1,11 @@
+env_types:
+  - order-test
+default_env_type: order-test
+testbeds:
+  - name: tb-unknown
+    env_type: staging
+    variables:
+      base_url: https://staging.example
+    secret_refs: []
+    capabilities:
+      - common

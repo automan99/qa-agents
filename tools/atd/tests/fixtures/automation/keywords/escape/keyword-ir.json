@@ -1,0 +1,15 @@
+{
+  "artifact_type": "keyword_ir",
+  "keywords": [
+    {
+      "keyword_id": "KW-order-checkout-create",
+      "signature": "async def create_order(lingce, payload: dict) -> dict",
+      "path": "../escape.py",
+      "namespace": "order",
+      "status": "missing",
+      "origin": "generated",
+      "case_ids": ["TC-ORDER-001"],
+      "source_refs": []
+    }
+  ]
+}

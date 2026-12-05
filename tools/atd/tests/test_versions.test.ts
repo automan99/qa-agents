@@ -68,7 +68,7 @@ test('progress tools in contract', () => {
   ]) {
     assert.ok(names.has(required), required);
   }
-  assert.equal(contract.contract_version, '1.18');
+  assert.equal(contract.contract_version, '1.19');
   const updatePhase = contract.tools.find((tool) => tool.name === 'atd.update_phase');
   assert.ok(updatePhase);
   assert.ok(updatePhase.inputs.includes('agent?'));
@@ -106,7 +106,7 @@ test('P5.5 incremental automation tools in contract', () => {  const contract = 
     contract_version: string;
     tools: Array<{ name: string; inputs: string[] }>;
   };
-  assert.equal(contract.contract_version, '1.18');
+  assert.equal(contract.contract_version, '1.19');
   const names = new Set(contract.tools.map((tool) => tool.name));
   for (const required of [
     'atd.plan_incremental_automation',
@@ -161,7 +161,7 @@ test('automation coverage tool is in the contract', () => {
     contract_version: string;
     tools: Array<{ name: string; inputs: string[]; outputs: string[] }>;
   };
-  assert.equal(contract.contract_version, '1.18');
+  assert.equal(contract.contract_version, '1.19');
   const coverage = contract.tools.find(
     (tool) => tool.name === 'atd.build_automation_coverage',
   );
@@ -177,7 +177,7 @@ test('publish automation tool is in the contract', () => {
     contract_version: string;
     tools: Array<{ name: string; inputs: string[]; outputs: string[] }>;
   };
-  assert.equal(contract.contract_version, '1.18');
+  assert.equal(contract.contract_version, '1.19');
   const publish = contract.tools.find(
     (tool) => tool.name === 'atd.publish_automation_code',
   );
@@ -186,4 +186,44 @@ test('publish automation tool is in the contract', () => {
   assert.ok(publish.inputs.includes('target_root?'));
   assert.ok(publish.inputs.includes('apply?'));
   assert.ok(publish.outputs.includes('publish-record-ir.json'));
+});
+
+test('asset tools are in the contract', () => {
+  const contract = JSON.parse(
+    readFileSync(repoPath('tools', 'atd', 'tool_contract.json'), 'utf8'),
+  ) as {
+    contract_version: string;
+    tools: Array<{ name: string; inputs: string[]; outputs: string[] }>;
+  };
+  assert.equal(contract.contract_version, '1.19');
+  const names = new Set(contract.tools.map((tool) => tool.name));
+  const required: Record<string, string[]> = {
+    'atd.import_environment_profile': [
+      'run_dir',
+      'project_id',
+      'file',
+      'task_id?',
+      'apply?',
+    ],
+    'atd.create_case_set_manifest': ['source_root', 'source_format?', 'apply?'],
+    'atd.validate_case_set_manifest': ['source_root'],
+    'atd.scaffold_keyword': [
+      'run_dir',
+      'keyword_id',
+      'keywords_root?',
+      'apply?',
+    ],
+    'atd.verify_keyword': [
+      'run_dir',
+      'keyword_id?',
+      'keywords_root?',
+      'apply?',
+    ],
+  };
+  for (const [name, inputs] of Object.entries(required)) {
+    assert.ok(names.has(name), name);
+    const tool = contract.tools.find((item) => item.name === name);
+    assert.ok(tool);
+    assert.deepEqual(tool.inputs, inputs);
+  }
 });

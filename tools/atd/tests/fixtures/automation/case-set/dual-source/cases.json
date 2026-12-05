@@ -1,0 +1,11 @@
+[
+  {
+    "case_code": "TC_DUAL_JSON_001",
+    "name": "JSON 来源用例",
+    "case_type": "功能用例",
+    "priority": "Level1",
+    "content": {
+      "steps": [{ "step": "执行", "expected": "成功" }]
+    }
+  }
+]

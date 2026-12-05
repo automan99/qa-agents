@@ -28,14 +28,31 @@ version: 1.0.0
    - 断言必须可观察、可判定；不要只断言状态码而漏掉业务字段。
    - 数据隔离：使用唯一前缀或显式清理；不依赖执行顺序。
 3. 关键字：
-   - 计划内 `keyword_ids` 是唯一允许复用的封装；不得把已有关键字逻辑内联复制。
+   - 计划内 `keyword_ids` 是唯一允许复用的封装；**不得把已有关键字逻辑内联复制**到用例里。
    - 需要新关键字时，回到 `automation-design` / keyword 实现，不在用例里造公共 helper。
+   - 用 `scaffold-keyword` 生成骨架、用 `verify-keyword` 做静态校验（见下）。
 4. 禁止：
    - `assert True`、`assert x == x`、空测试、恒真断言。
    - 无理由的 `pytest.skip`。
    - `os.system`、`subprocess`、`eval`、`exec`、`__import__`、`pickle.loads`、`shutil.rmtree`。
    - 明文密码/令牌/密钥；只用环境变量或 secret ref。
    - 修改 `@case` 元数据、文件名或路径来绕过清单。
+
+## 关键字骨架与校验
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" scaffold-keyword \
+  --run-dir "<run_dir>" --keyword-id "<KW-id>" [--keywords-root "<dir>"] [--dry-run] --json
+
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" verify-keyword \
+  --run-dir "<run_dir>" [--keyword-id "<KW-id>"] [--keywords-root "<dir>"] [--dry-run] --json
+```
+
+- `scaffold-keyword` 按 `keyword-ir` 的 `path` / `signature` 写确定性骨架；已有实现永不覆盖。
+- `verify-keyword` 只做词法/结构校验，不执行 Python：仍是 `NotImplementedError` 的骨架为
+  `failed`，缺文件为 `missing`；任一结果为 `failed`/`missing` 时退出码为 1。
+- 关键字实现必须放在 `keywords_root` 内；路径越界会被拒绝，不要绕过。
+- 关键字逻辑**不得内联**进用例或生成公共 helper；只能在关键字实现里改。
 
 ## 重新哈希与校验
 
