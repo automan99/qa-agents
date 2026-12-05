@@ -1,0 +1,84 @@
+export type ArtifactRenderKind =
+  | 'requirements'
+  | 'business_rules'
+  | 'strategy'
+  | 'test_points'
+  | 'test_cases'
+  | 'risks'
+  | 'review';
+
+export interface ArtifactKindDef {
+  kind: ArtifactRenderKind;
+  artifactType: string;
+  label: string;
+  /** Aggregate raw file for this type; per-case files must not win the race. */
+  canonicalFile: string;
+}
+
+/**
+ * Canonical artifact ordering for the left type rail. `artifactType` values
+ * mirror what the console API infers from the run's artifact files.
+ */
+export const ARTIFACT_KINDS: ArtifactKindDef[] = [
+  {
+    kind: 'requirements',
+    artifactType: 'requirement_ir',
+    label: '需求',
+    canonicalFile: 'requirement-ir.json',
+  },
+  {
+    kind: 'business_rules',
+    artifactType: 'business_rule_ir',
+    label: '业务规则',
+    canonicalFile: 'business-rule-ir.json',
+  },
+  {
+    kind: 'strategy',
+    artifactType: 'strategy_ir',
+    label: '策略',
+    canonicalFile: 'strategy-ir.json',
+  },
+  {
+    kind: 'test_points',
+    artifactType: 'test_point_ir',
+    label: '测试点',
+    canonicalFile: 'test-point-ir.json',
+  },
+  {
+    kind: 'test_cases',
+    artifactType: 'test_case_ir',
+    label: '测试用例',
+    canonicalFile: 'test-case-ir.json',
+  },
+  {
+    kind: 'risks',
+    artifactType: 'risk_ir',
+    label: '风险',
+    canonicalFile: 'risk-ir.json',
+  },
+  {
+    kind: 'review',
+    artifactType: 'review_report',
+    label: '评审',
+    canonicalFile: 'review-report.json',
+  },
+];
+
+/**
+ * Resolve an `initialType` supplied by callers (kind id, artifact type, or
+ * Chinese label) to a canonical artifact kind. Unknown values are ignored.
+ */
+export function findArtifactKind(
+  value: string | undefined,
+): ArtifactKindDef | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const needle = value.trim();
+  return ARTIFACT_KINDS.find(
+    (def) =>
+      def.kind === needle ||
+      def.artifactType === needle ||
+      def.label === needle,
+  );
+}

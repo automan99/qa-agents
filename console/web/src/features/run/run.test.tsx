@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import { Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
@@ -7,6 +7,10 @@ import { server } from '../../test/msw';
 import { renderWithProviders } from '../../test/render';
 import { RunDetailPage } from './RunDetailPage';
 import { RunListPage } from './RunListPage';
+
+vi.mock('../artifacts', () => ({
+  ArtifactsPanel: () => <div>artifact panel test double</div>,
+}));
 
 const RUN_1: RunListItem = {
   projectId: 'P1',
@@ -178,7 +182,9 @@ describe('RunDetailPage', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: '产物' }));
 
-    expect(await screen.findByText('产物视图尚未接入')).toBeInTheDocument();
+    expect(
+      await screen.findByText('artifact panel test double'),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('tab', { name: '产物' }),
     ).toHaveAttribute('aria-selected', 'true');
