@@ -545,8 +545,6 @@ async function runSegments(ctx, exec, config, args, startIndex, startPhase) {
         stopReason: outcome.stopReason,
       })
     }
-    completed.push(segment.id)
-    gates[segment.gate ?? segment.id] = 'pass'
 
     // 设计 S4：A7.5/A5.5 改动测试点后，A8 前先确认 test_points 评审。
     if (outcome.value?.status === 'stop_before_a8') {
@@ -614,6 +612,8 @@ async function runSegments(ctx, exec, config, args, startIndex, startPhase) {
     }
 
     phaseForStart = null
+    completed.push(segment.id)
+    gates[segment.gate ?? segment.id] = 'pass'
 
     const runAfter = readRun(runDir)
     if (segment.gate && hitlEnabled(runAfter, segment.stage)) {
