@@ -116,6 +116,22 @@ test('design S2/S3 leave HITL phases to open-review and resume', () => {
   );
 });
 
+test('legacy design.workflow.js leaves HITL phases to open-review and resume', () => {
+  const legacy = readWorkflow('design.workflow.js');
+  // 该文件不再被 lib/workflow.js 加载；脚本里必须写明这一点。
+  assert.ok(legacy.includes('LEGACY-COMPAT'));
+  assert.ok(legacy.includes('不再加载'));
+  for (const phase of ['A3', 'A5']) {
+    const beforeReview = new RegExp(
+      `atd_update_phase[^\\n]*\\b${phase}\\b[^\\n]*\\bpassed\\b`,
+    );
+    assert.ok(
+      !beforeReview.test(legacy),
+      `legacy design.workflow.js must not call atd_update_phase ${phase} passed before review`,
+    );
+  }
+});
+
 test('workflow uses a locked atomic write for awaiting_review phases', () => {
   const text = readFileSync(
     repoPath('packaging', 'dsh', 'lib', 'workflow.js'),

@@ -521,9 +521,13 @@ set-hitl --root <root> --project <project>
 
 `invalid_request`、`invalid_stage`、`invalid_item`、`unknown_review`、
 `artifact_missing`、`artifact_unchanged`、`gate_not_passed`、
-`another_review_open`、`review_not_open`、`review_pending`、
+`another_review_open`、`review_not_open`、`review_not_active`、`review_pending`、
 `already_submitted`、`review_stale`、`reopen_required`、
 `out_of_scope_change`、`locked`、`io_error`。
+
+`review_not_active` 表示目标不是该阶段当前 active 轮。控制台没有
+reopen/cancel 路由，所以该错误码目前只在 CLI 的 reopen/cancel 路径出现；
+mark/unmark 经控制台返回该码时的 HTTP 映射由后续改动补齐。
 
 **JSON 成功输出**：
 

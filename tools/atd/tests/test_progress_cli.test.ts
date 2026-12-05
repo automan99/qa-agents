@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
@@ -129,4 +129,46 @@ test('check gate emits gate event', async (t) => {
         event['event'] === 'phase_finished' && event['phase'] === 'A1',
     ),
   );
+});
+
+
+test('concurrent update-phase writes stay serialized and valid', async (t) => {
+  const { runDir } = await makeRun(t);
+  const [a, b] = await Promise.all([
+    runCli(['update-phase', '--run-dir', runDir, '--phase', 'A1', '--status', 'running']),
+    runCli(['update-phase', '--run-dir', runDir, '--phase', 'A2', '--status', 'running']),
+  ]);
+  assert.equal(a.status, 0, a.stderr);
+  assert.equal(b.status, 0, b.stderr);
+  const run = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as any;
+  assert.equal(run.phases.A1.status, 'running');
+  assert.equal(run.phases.A2.status, 'running');
+  const starts = readAudit(runDir).filter((event) => event.event === 'phase_started');
+  assert.equal(starts.length, 2);
+});
+
+test('update-phase and check-gate report a held run lock cleanly', async (t) => {
+  const { runDir } = await makeRun(t);
+  writeFileSync(join(runDir, '.lifecycle.lock'), 'held', 'utf8');
+
+  const update = await runCli([
+    'update-phase',
+    '--run-dir',
+    runDir,
+    '--phase',
+    'A1',
+    '--status',
+    'running',
+    '--json',
+  ]);
+  assert.equal(update.status, 1);
+  assert.equal(JSON.parse(update.stdout).error, 'locked');
+
+  const gate = await runCli(['check-gate', '--gate', 'G1', '--run-dir', runDir]);
+  assert.equal(gate.status, 1);
+  assert.equal(JSON.parse(gate.stdout).error, 'locked');
+
+  const run = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as any;
+  assert.equal(run.phases.A1.status, 'pending');
+  assert.equal(existsSync(join(runDir, 'run.json')), true);
 });

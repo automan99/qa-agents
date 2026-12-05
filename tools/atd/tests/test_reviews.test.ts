@@ -536,3 +536,35 @@ test('cancel only targets the active round', async (t) => {
   const cancelled = cancelReview(runDir, round2.review_id, 'abort');
   assert.equal(cancelled.status, 'cancelled');
 });
+
+/* ------------------------------------------------------------------ */
+/* Item 4: mark/unmark 只能作用于 active 轮                              */
+/* ------------------------------------------------------------------ */
+
+test('mark and unmark reject a superseded open round', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  markReviewItem(runDir, id, { itemId: 'TC-001', note: 'keep' });
+  writeTestCases(runDir, [
+    { case_id: 'TC-001', title: 'A' },
+    { case_id: 'TC-002', title: 'B changed' },
+  ]);
+  const round2 = reopenReview(runDir, id, { items: ['TC-002'] });
+  assert.equal(round2.round, 2);
+
+  assert.throws(
+    () => markReviewItem(runDir, id, { itemId: 'TC-002', note: 'x' }),
+    (e: any) => e.code === 'review_not_active',
+  );
+  assert.throws(
+    () => unmarkReviewItem(runDir, id, 'TC-001'),
+    (e: any) => e.code === 'review_not_active',
+  );
+
+  const marked = markReviewItem(runDir, round2.review_id, {
+    itemId: 'TC-002',
+    note: 'x',
+  });
+  assert.ok(marked.marks.some((mark) => mark.item_id === 'TC-002'));
+  const cleared = unmarkReviewItem(runDir, round2.review_id, 'TC-002');
+  assert.ok(!cleared.marks.some((mark) => mark.item_id === 'TC-002'));
+});
