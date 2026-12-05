@@ -5,6 +5,14 @@ import type {
   CapabilitiesView,
   DecisionRecord,
   HitlConfig,
+  ProductCaseDetail,
+  ProductCaseSummary,
+  ProductFileKind,
+  ProductFileView,
+  ProductOverview,
+  ProductScriptView,
+  RequirementDetail,
+  RequirementSummary,
   RequirementView,
   ReviewRecord,
   ReviewView,
@@ -274,4 +282,58 @@ export function setRuleEnabled(
 
 export function getSettings(): Promise<SettingsView> {
   return apiGet('/api/settings');
+}
+
+export function getProductOverview(): Promise<ProductOverview> {
+  return apiGet('/api/product/overview');
+}
+
+export function getProductRequirements(): Promise<{
+  items: RequirementSummary[];
+}> {
+  return apiGet('/api/product/requirements');
+}
+
+export function getProductRequirement(
+  path: string,
+): Promise<RequirementDetail> {
+  return apiGet(
+    `/api/product/requirement?${new URLSearchParams({ path }).toString()}`,
+  );
+}
+
+export function getProductCases(
+  requirement?: string,
+): Promise<{ items: ProductCaseSummary[]; warnings: string[] }> {
+  const params = new URLSearchParams();
+  if (requirement) {
+    params.set('requirement', requirement);
+  }
+  const query = params.toString();
+  return apiGet(`/api/product/cases${query ? `?${query}` : ''}`);
+}
+
+export function getProductCase(
+  requirement: string,
+  file: string,
+  id: string,
+): Promise<ProductCaseDetail> {
+  const params = new URLSearchParams({ requirement, file, id });
+  return apiGet(`/api/product/case?${params.toString()}`);
+}
+
+export function getProductScript(
+  requirement: string,
+  file: string,
+): Promise<ProductScriptView> {
+  const params = new URLSearchParams({ requirement, file });
+  return apiGet(`/api/product/script?${params.toString()}`);
+}
+
+export function getProductFile(
+  kind: ProductFileKind,
+  path: string,
+): Promise<ProductFileView> {
+  const params = new URLSearchParams({ kind, path });
+  return apiGet(`/api/product/file?${params.toString()}`);
 }
