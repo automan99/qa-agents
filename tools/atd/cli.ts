@@ -8,6 +8,7 @@ import { loadRunArtifacts } from './artifacts.js';
 import { appendEvent } from './audit.js';
 import { buildAutomationChangeSet } from './automation_change.js';
 import { sealAutomationBaseline } from './automation_baseline.js';
+import { publishAutomationCode } from './automation_publish.js';
 import { buildAutomationCoverage } from './automation_coverage.js';
 import { deriveAutomationDesign, checkAutomationDesignGate } from './automation_design.js';
 import { planIncrementalAutomation } from './automation_incremental.js';
@@ -2037,6 +2038,55 @@ function _cmd_seal_automation_baseline(args: Args): number {
       );
     } else {
       console.error(`seal-automation-baseline：${message}`);
+    }
+    return 1;
+  }
+}
+
+function _cmd_publish_automation_code(args: Args): number {
+  const json = args.json === true;
+  try {
+    const result = publishAutomationCode({
+      runDir: String(args.run_dir),
+      baselineDir: String(args.baseline_dir),
+      targetRoot: String(args.target_root),
+      force: args.force === true,
+      dryRun: args.dry_run === true,
+    });
+    const status = String(result.record['status']);
+    if (json) {
+      console.log(
+        pyJsonDumps(
+          {
+            record_path: result.recordPath,
+            status,
+            dry_run: result.record['dry_run'] === true,
+            files: result.record['files'] ?? [],
+            error: result.record['error'] ?? null,
+            record: result.record,
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(result.recordPath);
+      console.log(
+        `发布：${status}` +
+          (result.record['dry_run'] === true ? '（dry-run）' : ''),
+      );
+    }
+    return status === 'published' ? 0 : 1;
+  } catch (error) {
+    const message = errText(error);
+    if (json) {
+      console.log(
+        pyJsonDumps(
+          { ok: false, error: 'publish_automation_code', message },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.error(`publish-automation-code：${message}`);
     }
     return 1;
   }
@@ -4434,6 +4484,19 @@ const COMMANDS: CliCommand[] = [
       opt('run-dir', { required: true }),
       opt('baseline-dir', { required: true }),
       opt('gate', { choices: ['E-G5', 'E-C-G5'] }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'publish-automation-code',
+    help: '按封存基线把自动化代码复制到目标根（仅复制，不做 git 提交）',
+    run: _cmd_publish_automation_code,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('baseline-dir', { required: true }),
+      opt('target-root', { required: true }),
+      opt('force', { kind: 'flag' }),
+      opt('dry-run', { kind: 'flag' }),
       opt('json', { kind: 'flag' }),
     ],
   },
