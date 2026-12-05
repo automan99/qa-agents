@@ -633,8 +633,9 @@ function checkIncrementalReviewGate(
  * E-C-G5 是 E-G5 的增量变体：复用共享发布门禁的评审、执行、代码与产物
  * 检查，但把必测集合收窄为变更集推导出的受影响用例（added ∪ changed），
  * 覆盖义务也只重新核实与受影响用例关联的 HIGH/CRITICAL 义务；未受影响
- * 义务沿用已封存基线的状态。门禁只到「允许封存」，绝不发布到目标仓库——
- * 发布仍是显式 `publish-automation-code`。
+ * 义务沿用已封存基线的状态。封存前还要求完整的增量门禁链 E-C-G1–E-C-G4
+ * 全部为 pass，并把变更集声明的基线与本次评估基线绑定。门禁只到「允许
+ * 封存」，绝不发布到目标仓库——发布仍是显式 `publish-automation-code`。
  */
 function checkIncrementalSealGate(
   runDir: string,
@@ -643,29 +644,51 @@ function checkIncrementalSealGate(
   blockers: string[],
   warnings: string[],
 ): void {
-  /* 1. E-C-G4 必须是已产出的 pass 结果（fail closed） -------------- */
+  /* 1. 增量门禁链 E-C-G1–E-C-G4 必须全部产出 pass 结果（fail closed） */
   // 门禁产物才是权威凭据；run.json.gates 里残留的旧登记不能替代它。
-  const reviewGatePath = join(runDir, 'gates', 'E-C-G4.json');
-  if (!isFile(reviewGatePath)) {
-    blockers.push('missing_gate: E-C-G4');
-  } else {
-    const reviewGate = readJsonIfFile(reviewGatePath);
-    if (reviewGate === null) {
-      blockers.push('invalid_gate: E-C-G4');
-    } else if (reviewGate['status'] !== 'pass') {
-      blockers.push('gate_not_pass: E-C-G4');
+  // 这一步把变更集一致性、代码哈希证明与执行覆盖绑定到封存决策上。
+  for (const requiredGate of [
+    'E-C-G1',
+    'E-C-G2',
+    'E-C-G3',
+    'E-C-G4',
+  ] as const) {
+    const gatePath = join(runDir, 'gates', `${requiredGate}.json`);
+    if (!isFile(gatePath)) {
+      blockers.push(`missing_gate: ${requiredGate}`);
+      continue;
+    }
+    const gateResult = readJsonIfFile(gatePath);
+    if (gateResult === null) {
+      blockers.push(`invalid_gate: ${requiredGate}`);
+    } else if (gateResult['status'] !== 'pass') {
+      blockers.push(`gate_not_pass: ${requiredGate}`);
     }
   }
 
-  /* 2. 必测集合：变更集 added ∪ changed（不信任计划自报清单） ------ */
-  const { affectedCaseIds } = resolveIncrementalCases(
+  /* 2. 必测集合与变更集：added ∪ changed（不信任计划自报清单） ---- */
+  const { changeSet, affectedCaseIds } = resolveIncrementalCases(
     runDir,
     baselineDir,
     options,
     blockers,
   );
 
-  /* 3. 复用共享发布门禁，收窄到受影响用例 ------------------------ */
+  /* 3. 变更集声明的基线必须就是本次评估的基线 -------------------- */
+  // 否则封存会写入一个从未被 E-C-G1/E-C-G3 证明过的 parent_baseline_id。
+  if (changeSet !== null) {
+    const declaredBaseline = changeSet['baseline_dir'];
+    if (typeof declaredBaseline === 'string' && declaredBaseline.trim() !== '') {
+      const declaredResolved = resolve(declaredBaseline);
+      if (declaredResolved !== baselineDir) {
+        blockers.push(
+          `change_set_baseline_mismatch: ${declaredResolved} != ${baselineDir}`,
+        );
+      }
+    }
+  }
+
+  /* 4. 复用共享发布门禁，收窄到受影响用例 ------------------------ */
   const publish = checkAutomationPublishGate({
     runDir,
     gate: 'E-C-G5',

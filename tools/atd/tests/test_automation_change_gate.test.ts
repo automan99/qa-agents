@@ -7,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 
 import { sealAutomationBaseline } from '../automation_baseline.js';
@@ -660,6 +660,67 @@ test('E-C-G5 blocks when the E-C-G4 gate result is missing', async (t) => {
   assert.equal(result.status, 'fail');
   assert.ok(
     result.blockers.includes('missing_gate: E-C-G4'),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G5 requires every E-C-G1..E-C-G4 gate artifact to pass', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+
+  // 完整的增量链把变更集一致性、代码哈希证明与执行覆盖绑定到封存决策上：
+  // 任一前置门禁缺失或未 pass，E-C-G5 都必须阻断。
+  for (const gateName of ['E-C-G1', 'E-C-G2', 'E-C-G3', 'E-C-G4']) {
+    const gatePath = join(run.runDir, 'gates', `${gateName}.json`);
+    const original = loadJson(gatePath) as Dict;
+    assert.equal(original['status'], 'pass', `fixture ${gateName} must pass`);
+
+    rmSync(gatePath);
+    const missing = checkAutomationChangeGate('E-C-G5', {
+      runDir: run.runDir,
+      baselineDir: baseline,
+    });
+    assert.equal(missing.status, 'fail');
+    assert.ok(
+      missing.blockers.includes(`missing_gate: ${gateName}`),
+      missing.blockers.join('; '),
+    );
+
+    writeJsonAtomic(gatePath, { ...original, status: 'fail' });
+    const notPass = checkAutomationChangeGate('E-C-G5', {
+      runDir: run.runDir,
+      baselineDir: baseline,
+    });
+    assert.equal(notPass.status, 'fail');
+    assert.ok(
+      notPass.blockers.includes(`gate_not_pass: ${gateName}`),
+      notPass.blockers.join('; '),
+    );
+
+    writeJsonAtomic(gatePath, original);
+  }
+});
+
+test('E-C-G5 binds the change-set baseline to the evaluated baseline', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+
+  const otherBaseline = join(run.runDir, 'other-baseline');
+  const result = checkAutomationChangeGate('E-C-G5', {
+    runDir: run.runDir,
+    baselineDir: otherBaseline,
+  });
+  assert.equal(result.status, 'fail');
+  assert.ok(
+    result.blockers.includes(
+      `change_set_baseline_mismatch: ${resolve(baseline)} != ${resolve(
+        otherBaseline,
+      )}`,
+    ),
     result.blockers.join('; '),
   );
 });

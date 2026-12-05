@@ -303,7 +303,7 @@ function recordExecutionResults(
   recordExecution({ runDir, raw });
 }
 
-/** 写评审报告、构建覆盖并批准自动化产物，最后写 E-C-G4 门禁。 */
+/** 写评审报告、构建覆盖并批准自动化产物，最后写 E-C-G1–E-C-G4 门禁。 */
 async function writeReview(
   runDir: string,
   baselineDir: string,
@@ -354,12 +354,19 @@ async function writeReview(
     writeJsonAtomic(path, artifact);
   }
 
-  // 由变更门禁自身产生 E-C-G4 结果，保证被复用的门禁口径一致。
-  const gate = checkAutomationChangeGate('E-C-G4', {
-    runDir,
-    baselineDir,
-    allowMock: provider === 'mock-pytest',
-  });
-  writeJsonAtomic(join(runDir, 'gates', 'E-C-G4.json'), gate);
-  recordGate(runDir, 'E-C-G4', gate.status);
+  // 由变更门禁自身产生 E-C-G1–E-C-G4 结果，保证 E-C-G5 前置链与门禁口径一致。
+  for (const gateName of [
+    'E-C-G1',
+    'E-C-G2',
+    'E-C-G3',
+    'E-C-G4',
+  ] as const) {
+    const gate = checkAutomationChangeGate(gateName, {
+      runDir,
+      baselineDir,
+      allowMock: provider === 'mock-pytest',
+    });
+    writeJsonAtomic(join(runDir, 'gates', `${gateName}.json`), gate);
+    recordGate(runDir, gateName, gate.status);
+  }
 }
