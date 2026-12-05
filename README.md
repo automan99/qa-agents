@@ -17,7 +17,7 @@
 - v2 覆盖义务与质量：受治理的覆盖项目录、确定性义务台账、处置/豁免、双推导独立评审、ISO/IEC/IEEE 29119-3 字段与 ISTQB 九项质量标准、风险分层出闸，以及供旧运行继续校验的 legacy profile。
 - Claude Code 同时打包 `/atd-test-design:design` 和 `/atd-test-design:change`。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
-  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 41 个工具、59 个技能、2 个 hook、2 个工作流工具（`atd_console`
+  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 47 个工具、59 个技能、2 个 hook、2 个工作流工具（`atd_console`
   加入后宿主级 `apply()` 需重跑，见 `evaluation/dsh-live-verification.md`）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
 
@@ -88,6 +88,8 @@ node console/dist/main.js --root .atd --rules-root ./rules
 控制台读取插件内置规则（只读）和项目可写覆盖层（默认 `<root 的父目录>/rules`，可用
 `--rules-root` 或 DSH `rules_root` 参数覆盖）。编辑内置规则时，控制台在覆盖层写入同 ID 的
 `project` 作用域规则，不修改内置文件；内置强制规则只读。
+
+运行数据只读；决策回答是受控例外：控制台通过工具面 `answer-decision` 写入人工回答，不写门禁、生命周期或产物。
 
 开发模式：`npm --prefix console run dev` 和 `npm --prefix console/web run dev`（Vite 代理 `/api` 到 `127.0.0.1:5174`）。实例信息写入 `.atd/console.json`（权限 0600），正常退出时删除。
 

@@ -58,3 +58,24 @@ test('registry declares the console tool', () => {
   assert.ok(names.includes('atd_console'));
   assert.equal(names.length, toolCount());
 });
+
+test('registry declares decision tools', () => {
+  const script =
+    "import('./lib/tools.js').then(m => " +
+    'console.log(JSON.stringify(m.TOOL_SPECS.map(t=>t.name))))';
+  const result = spawnSync(process.execPath, ['-e', script], {
+    cwd: repoPath('packaging', 'dsh'),
+  });
+  assert.equal(result.status, 0, String(result.stderr));
+  const names = JSON.parse(String(result.stdout)) as string[];
+  for (const name of [
+    'atd_ask_decision',
+    'atd_answer_decision',
+    'atd_get_decision',
+    'atd_list_decisions',
+    'atd_consume_decision',
+    'atd_cancel_decision',
+  ]) {
+    assert.ok(names.includes(name), name);
+  }
+});

@@ -33,7 +33,7 @@ dsh plugin --profile desktop add ./dist/dsh
 ## 验证状态
 
 Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
-`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 41 个工具、59 个技能、
+`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 47 个工具、59 个技能、
 2 个 pre-tool-use hook（`atd_console` 加入后需重跑宿主级 `apply()`）。由模型驱动的工作流运行和 hook
 拒绝行为仍未验证。完整复现步骤见 `evaluation/dsh-live-verification.md`。
 
@@ -62,13 +62,17 @@ Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
   `atd_compare_baseline`、`atd_eval`、`atd_change_set`、
   `atd_transition_artifact`、`atd_verify_lifecycle`、`atd_recover_lifecycle`、
   `atd_migrate_run`、`atd_validate_model_output`、`atd_redact`、
-  `atd_security_check`、`atd_console`。
+  `atd_security_check`、`atd_ask_decision`、`atd_answer_decision`、
+  `atd_get_decision`、`atd_list_decisions`、`atd_consume_decision`、
+  `atd_cancel_decision`、`atd_console`。
 
 `atd_console` 不是 CLI 包装器：它直接启动随附的 `console/main.js`（Node 子进程），
 将日志写入 `<root>/console.log`（0600），并等待 `.atd/console.json` 出现。`start` 返回带
 token 的本地 URL；`stop` 发送 SIGTERM 并清理实例文件；`status` 只读查询。控制台读取
 插件内置规则（只读）和项目覆盖层（默认 `<root 的父目录>/rules`，可用 `rules_root`
 参数覆盖）；编辑内置规则时会写入同 ID 的 `project` 作用域覆盖，内置文件不变。
+运行数据只读；决策回答是唯一的运行数据写路径，经 `answer-decision` 工具面写入，
+不写门禁、生命周期或产物。
 
 ## 安全
 
