@@ -15,6 +15,7 @@ import { exportCases } from './case_export.js';
 import { importCases } from './case_import.js';
 import { buildChangePlan } from './change_plan.js';
 import { buildChangeSet, buildChangeSetFromCases } from './change_set.js';
+import { syncAutomationCode } from './code_sync.js';
 import { checkAutomationCodeGate, validateCode } from './code_validate.js';
 import {
   loadJson,
@@ -2018,6 +2019,31 @@ function _cmd_scaffold_automation(args: Args): number {
   return 0;
 }
 
+function _cmd_sync_automation_code(args: Args): number {
+  const codeRoot = _optionalCodeRoot(args.code_root);
+  try {
+    const result = syncAutomationCode({
+      runDir: String(args.run_dir),
+      manifestPath: _optionalString(args.manifest),
+      ...(codeRoot !== undefined ? { codeRoot } : {}),
+    });
+
+    if (args.json) {
+      console.log(pyJsonDumps(result, { indent: 2 }));
+      return 0;
+    }
+
+    console.log(
+      `代码同步：更新 ${result.updated} 个，未变 ${result.unchanged} 个`,
+    );
+    console.log(result.manifestPath);
+    return 0;
+  } catch (error) {
+    console.error(errText(error));
+    return 1;
+  }
+}
+
 function _cmd_validate_code(args: Args): number {
   const codeRoot = _optionalCodeRoot(args.code_root);
   const result = validateCode({
@@ -2854,6 +2880,17 @@ const COMMANDS: CliCommand[] = [
       opt('run-dir', { required: true }),
       opt('project', { required: true }),
       opt('task'),
+      opt('code-root'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'sync-automation-code',
+    help: '重算代码哈希与状态并更新 code-manifest',
+    run: _cmd_sync_automation_code,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('manifest'),
       opt('code-root'),
       opt('json', { kind: 'flag' }),
     ],

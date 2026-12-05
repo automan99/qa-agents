@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.12",
+  "contract_version": "1.13",
   "tools": [
     {
       "name": "atd.init_run",
@@ -232,6 +232,12 @@
       "argv": ["node", "tools/atd/cli.js", "scaffold-automation"],
       "inputs": ["run_dir", "project_id", "task_id?", "code_root?"],
       "outputs": ["code-manifest.json", "pytest scaffold files"]
+    },
+    {
+      "name": "atd.sync_automation_code",
+      "argv": ["node", "tools/atd/cli.js", "sync-automation-code"],
+      "inputs": ["run_dir", "manifest?", "code_root?"],
+      "outputs": ["code-manifest.json"]
     },
     {
       "name": "atd.validate_code",

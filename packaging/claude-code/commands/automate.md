@@ -1,5 +1,5 @@
 ---
-description: ATD 自动化静态链：设计 → 规划 → 骨架 → 静态校验 → E-G1/E-G2
+description: ATD 自动化静态链：设计 → 规划 → 骨架 → 填充/同步 → 静态校验 → E-G1/E-G2
 argument-hint: --run-dir <run> [--project NAME] [--task ID] [--code-root DIR] [--interface FILE] [--keyword-registry FILE] [--env-type NAME] [--testbed NAME]
 ---
 
@@ -76,7 +76,34 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" scaffold-automation \
 - 不删除 code root 中的无关文件，只覆盖清单内的产物。
 - 代码进入 staging workspace，不是目标仓库；不要手工复制到业务仓库。
 
-## 4. 静态校验（E7）
+## 4. 填充实现并同步代码（E4–E6）
+
+骨架只是起点；逐条用例把 `pytest.skip("stub: not implemented")` 替换为真实实现：
+
+- 读取该用例的 `steps`、`expected_results`、`test_data`、`automation_bindings`
+  与 `keyword_ids`，按计划实现可判定的断言。
+- 保持 `@case(...)` 元数据不变；只改测试函数体与必要的导入。
+- 有规划关键字时调用关键字实现，不要把关键字的逻辑内联复制。
+- 不写入密钥或真实凭据，不引入危险调用（`os.system`、`subprocess`、`eval` 等）。
+- 无法实现的用例保留 `pytest.skip("<原因>")` 并记录原因；E-G2 会按风险决定是否阻断。
+
+每次编辑后，重新哈希并更新清单：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" sync-automation-code \
+  --run-dir "<run_dir>" \
+  --code-root "<run_dir>/workspace/code" \
+  --json
+```
+
+- 更新 `artifacts/code-manifest.json` 中每个产物的 `content_hash`、`status`
+  （仍含 stub 为 `scaffolded`，否则为 `generated`）与 `updated_by: "code-sync"`。
+- 本命令只读代码、只写清单；不会创建、删除或修改任何代码文件。
+- 缺少清单或代码文件、或路径越出 `code_root` 时退出码为 1，必须修复后重跑。
+- `--code-root` 必须与 `plan-automation` / `scaffold-automation` 使用同一个值。
+- 重复运行是幂等的；只要清单与文件一致，产物哈希与清单 `content_hash` 不变。
+
+## 5. 静态校验（E7）
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate-code \
@@ -86,11 +113,12 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate-code \
 
 - 写 `artifacts/code-validation-report.json`，检查文件存在性、哈希、结构、
   `@case` 装饰器、危险调用、硬编码密钥、skip 理由和恒真断言。
-- 命令在 `status: fail` 时返回退出码 1。出现阻断时报告 `blockers` 并停止；
+- 命令在 `status: fail` 时返回退出码 1。出现阻断时先修复代码，再重新运行
+  `sync-automation-code` 更新清单，然后重跑 `validate-code`，直到通过；
   不要修改清单哈希来“修复”校验，也不要跳过校验直接进门禁。
-- 用户给出 `--manifest` 或 `--code-root` 时保持一致。
+- 用户给出 `--manifest` 或 `--code-root` 时，本命令与 `sync-automation-code` 保持一致。
 
-## 5. 门禁 E-G1（设计侧）
+## 6. 门禁 E-G1（设计侧）
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
@@ -104,7 +132,7 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
   `available` 能力有真实来源；高风险用例没有 `unresolved`。
 - 失败时报告 `blockers` 并停止，回到设计侧修复。禁止绕过门禁或用手工文件冒充通过。
 
-## 6. 门禁 E-G2（代码侧）
+## 7. 门禁 E-G2（代码侧）
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
@@ -126,6 +154,8 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
 - `automation-design-ir.json`、`keyword-ir.json`、`automation-plan-ir.json`、
   `code-manifest.json`、`code-validation-report.json` 的路径；
 - 能力/绑定/未解析数量，计划项与分片数量，生成文件数量；
+- `sync-automation-code` 的更新/未变数量，以及 `code-manifest.json` 中已实现与仍为
+  stub 的产物数量；
 - `validate-code` 的状态，E-G1 与 E-G2 的状态及阻断/警告；
 - 明确写出：代码只在 staging workspace，**没有发布到目标仓库**，**没有执行任何测试**；
   执行（pytest/lingce）和发布（E-G5）仍未接线。

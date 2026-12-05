@@ -1034,6 +1034,24 @@ export const TOOL_SPECS = [
     },
   },
   {
+    name: 'atd_sync_automation_code',
+    description:
+      '重新哈希已填充的自动化代码，更新 code-manifest 的 content_hash、status 与 updated_by；不执行测试。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      manifest: { type: 'string', description: '可选 code-manifest 路径' },
+      code_root: { type: 'string', description: '可选代码根目录' },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = ['sync-automation-code', '--run-dir', args.run_dir]
+      pushOptional(argv, '--manifest', args.manifest)
+      pushOptional(argv, '--code-root', args.code_root)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
     name: 'atd_validate_code',
     description:
       '对 code-manifest 中的生成代码做静态校验（哈希、结构、危险调用、密钥、恒真断言），写 code-validation-report。',
