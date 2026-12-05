@@ -10,14 +10,14 @@ import { RunDetailPage } from './RunDetailPage';
 
 vi.mock('../../api/sse', () => ({ openEventStream: vi.fn() }));
 
-let emit: ((event: RunEvent) => void) | null = null;
+let emitters: ((event: RunEvent) => void)[] = [];
 
 beforeEach(() => {
-  emit = null;
+  emitters = [];
   vi.mocked(openEventStream).mockReset();
   vi.mocked(openEventStream).mockImplementation(
     (_projectId, _runId, onEvent) => {
-      emit = onEvent;
+      emitters.push(onEvent);
       return { close: vi.fn() } as unknown as EventSource;
     },
   );
@@ -95,13 +95,15 @@ describe('decision event refresh', () => {
     expect(await screen.findByText('退款时限？')).toBeInTheDocument();
 
     act(() => {
-      emit?.({
-        timestamp: '2026-12-05T10:16:00Z',
-        event: 'decision_resolved',
-        phase: 'A1',
-        decision_id: 'DEC-1',
-        message: '已回答',
-      });
+      for (const emitEvent of emitters) {
+        emitEvent({
+          timestamp: '2026-12-05T10:16:00Z',
+          event: 'decision_resolved',
+          phase: 'A1',
+          decision_id: 'DEC-1',
+          message: '已回答',
+        });
+      }
     });
 
     expect(await screen.findByText('已在会话回答')).toBeInTheDocument();

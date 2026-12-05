@@ -1,10 +1,13 @@
-import { apiGet, apiPost } from './client';
+import { apiDelete, apiGet, apiPost, apiPut } from './client';
 import type {
   AgentView,
   ArtifactEntry,
   CapabilitiesView,
   DecisionRecord,
+  HitlConfig,
   RequirementView,
+  ReviewRecord,
+  ReviewView,
   RuleSaveRequest,
   RuleSaveResult,
   RuleView,
@@ -60,13 +63,96 @@ export function answerDecision(
   );
 }
 
+export function getReviews(
+  projectId: string,
+  runId: string,
+  options: { stage?: string; status?: string; allRounds?: boolean } = {},
+): Promise<{ items: ReviewView[]; errors: string[] }> {
+  const params = new URLSearchParams();
+  if (options.stage) {
+    params.set('stage', options.stage);
+  }
+  if (options.status) {
+    params.set('status', options.status);
+  }
+  if (options.allRounds) {
+    params.set('all_rounds', '1');
+  }
+  const query = params.toString();
+  return apiGet(
+    `${runPath(projectId, runId)}/reviews${query ? `?${query}` : ''}`,
+  );
+}
+
+export function getReview(
+  projectId: string,
+  runId: string,
+  reviewId: string,
+): Promise<ReviewView> {
+  return apiGet(
+    `${runPath(projectId, runId)}/reviews/${encodeURIComponent(reviewId)}`,
+  );
+}
+
+export function markReviewItem(
+  projectId: string,
+  runId: string,
+  reviewId: string,
+  body: { item_id: string; note: string; suggestion?: string },
+): Promise<ReviewRecord> {
+  return apiPost(
+    `${runPath(projectId, runId)}/reviews/${encodeURIComponent(
+      reviewId,
+    )}/marks`,
+    body,
+  );
+}
+
+export function unmarkReviewItem(
+  projectId: string,
+  runId: string,
+  reviewId: string,
+  itemId: string,
+): Promise<ReviewRecord> {
+  return apiDelete(
+    `${runPath(projectId, runId)}/reviews/${encodeURIComponent(
+      reviewId,
+    )}/marks/${encodeURIComponent(itemId)}`,
+  );
+}
+
+export function submitReview(
+  projectId: string,
+  runId: string,
+  reviewId: string,
+): Promise<{ ok: boolean; review: ReviewRecord; notified?: boolean }> {
+  return apiPost(
+    `${runPath(projectId, runId)}/reviews/${encodeURIComponent(
+      reviewId,
+    )}/submit`,
+    {},
+  );
+}
+
+export function getProjectHitl(
+  projectId: string,
+): Promise<{ config: HitlConfig; exists: boolean; path: string }> {
+  return apiGet(`/api/projects/${encodeURIComponent(projectId)}/hitl`);
+}
+
+export function setProjectHitl(
+  projectId: string,
+  config: Partial<HitlConfig>,
+): Promise<{ config: HitlConfig }> {
+  return apiPut(`/api/projects/${encodeURIComponent(projectId)}/hitl`, config);
+}
+
 export function getAgents(
   projectId: string,
   runId: string,
 ): Promise<{ items: AgentView[] }> {
   return apiGet(`${runPath(projectId, runId)}/agents`);
 }
-
 export function getArtifacts(
   projectId: string,
   runId: string,
