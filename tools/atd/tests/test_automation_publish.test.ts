@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -213,4 +214,34 @@ test('CLI publish-automation-code writes a record and reports status', async (t)
   const record = output['record'] as Dict;
   assert.equal(record['status'], 'published');
   assert.equal((record['files'] as Dict[]).length, fixture.codeFiles.length);
+});
+
+test('validate --run-dir accepts the published record artifact', async (t) => {
+  const fixture = await sealedFixture(t);
+  const result = publishAutomationCode({
+    runDir: fixture.runDir,
+    baselineDir: fixture.baselineDir,
+    targetRoot: fixture.targetRoot,
+  });
+
+  // 发布记录落在 artifacts/ 下；同一 run 的 validate 不能把它当作未知类型。
+  // （夹具的既有产物另有 schema 问题，故这里只断言记录本身不在错误里。）
+  const sameRun = await runCli(['validate', '--run-dir', fixture.runDir]);
+  assert.doesNotMatch(
+    sameRun.stdout,
+    /publish-record\.json：未知的 artifact_type/,
+  );
+  assert.doesNotMatch(sameRun.stdout, /未知的 artifact_type：publish_record/);
+
+  // 隔离到一个只含发布记录的 run：同一 CLI 校验路径必须 exit 0 且识别 schema。
+  const isolated = await tempDir(t);
+  mkdirSync(join(isolated.path, 'artifacts'), { recursive: true });
+  copyFileSync(
+    result.recordPath,
+    join(isolated.path, 'artifacts', 'publish-record.json'),
+  );
+  const clean = await runCli(['validate', '--run-dir', isolated.path]);
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  assert.doesNotMatch(clean.stdout, /未知的 artifact_type/);
+  assert.match(clean.stdout, /已校验 1 个产物/);
 });
