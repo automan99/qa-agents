@@ -161,6 +161,37 @@ class DshBundleTest(unittest.TestCase):
             self.assertIn("atd_review_obligations", names)
             self.assertIn("atd_sanitize_review_input", names)
 
+    def test_skill_registration_covers_all_methods(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "dist"
+            build_bundle(out)
+            bundle = out / "dsh"
+            catalog = json.loads(
+                (bundle / "methods" / "catalog.json").read_text(encoding="utf-8")
+            )
+            script = (
+                "import('./lib/skills.js').then(m => {"
+                "const skills=[];"
+                "m.registerSkills({skills:{register:(s)=>skills.push(s)}});"
+                "console.log(JSON.stringify(skills))"
+                "})"
+            )
+            result = subprocess.run(
+                ["node", "-e", script],
+                cwd=bundle,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            skills = {
+                skill["name"]: skill for skill in json.loads(result.stdout)
+            }
+            for method in catalog["methods"]:
+                self.assertIn(method["id"], skills)
+            # 非 functional 分组也必须从 METHOD.md 读取，而不是 catalog 兜底文案。
+            self.assertIn("## 指导", skills["pairwise"]["content"])
+            self.assertIn("## 何时使用", skills["boundary-value"]["content"])
+
     def test_hooks_guard_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "dist"

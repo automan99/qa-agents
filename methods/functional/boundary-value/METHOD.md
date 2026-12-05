@@ -1,3 +1,16 @@
+---
+id: boundary-value
+name: 边界值分析（Boundary Value Analysis）
+group: functional
+description: 测试极限值、紧邻边界内侧和外侧的值。
+guidance: 识别最小/最大值、紧邻内侧和外侧的值，以及每个边界之外的无效值。
+signals:
+- boundary
+requires_info: []
+status: active
+order: 2
+---
+
 # 边界值分析（Boundary Value Analysis）
 
 ## 何时使用

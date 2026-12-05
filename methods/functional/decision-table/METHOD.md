@@ -1,3 +1,16 @@
+---
+id: decision-table
+name: 决策表（Decision Table）
+group: functional
+description: 覆盖相互作用的条件及其动作。
+guidance: 枚举条件组合，标记不可达规则，并为每条有意义的动作规则创建一个测试点。
+signals:
+- conditions
+requires_info: []
+status: active
+order: 3
+---
+
 # 决策表（Decision Table）
 
 ## 何时使用

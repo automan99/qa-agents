@@ -1,3 +1,16 @@
+---
+id: scenario
+name: 场景测试（Scenario Testing）
+group: functional
+description: 覆盖端到端业务流程和备选路径。
+guidance: 覆盖主流程、备选流程、取消和恢复流程，并给出可观察结果。
+signals:
+- flow
+requires_info: []
+status: active
+order: 5
+---
+
 # 场景测试（Scenario Testing）
 
 ## 何时使用
