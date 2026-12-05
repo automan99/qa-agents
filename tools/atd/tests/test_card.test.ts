@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 import { appendEvent } from '../audit.js';
 import { buildRunCard, loadConsoleInfo, renderRunCard } from '../card.js';
+import { askDecision } from '../decisions.js';
 import { initRun } from '../init_run.js';
 import { recordGate, updatePhase } from '../run_state.js';
 import { runCli, tempDir } from './helpers.js';
@@ -130,4 +131,18 @@ test('cli json and markdown', async (t) => {
   assert.equal(markdown.status, 0, markdown.stderr);
   assert.ok(markdown.stdout.includes('RUN-1'));
   assert.ok(markdown.stdout.includes('控制台未启动'));
+});
+
+test('card counts open structured decisions instead of legacy pending', async (t) => {
+  const dir = await tempDir(t);
+  const runDir = await makeRun(dir.path);
+  appendEvent(runDir, {
+    event: 'decision_required', phase: 'A5', message: 'legacy',
+  });
+  askDecision(runDir, {
+    phase: 'A5', kind: 'clarify', question: 'Q',
+    options: [{ id: 'yes', label: '是' }],
+  });
+  const card = buildRunCard(runDir);
+  assert.equal(card['pending_decisions'], 1);
 });

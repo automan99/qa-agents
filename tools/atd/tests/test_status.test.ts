@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { appendEvent } from '../audit.js';
+import { answerDecision, askDecision } from '../decisions.js';
 import { initRun } from '../init_run.js';
 import { updateModule } from '../progress.js';
 import { updatePhase } from '../run_state.js';
@@ -128,4 +129,56 @@ test('legacy run without events', async (t) => {
   const status = buildRunStatus(await makeRun(dir.path));
   assert.equal(status['current_phase'], null);
   assert.equal(status['last_event_at'], null);
+});
+
+test('structured decisions replace legacy pending', async (t) => {
+  const dir = await tempDir(t);
+  const runDir = await makeRun(dir.path);
+  const decision = askDecision(runDir, {
+    phase: 'A1', kind: 'clarify', question: 'Q',
+    options: [{ id: 'yes', label: '是' }],
+  });
+  const open = buildRunStatus(runDir);
+  assert.equal((open['decisions'] as unknown[]).length, 1);
+  assert.deepEqual(open['decision_errors'], []);
+  assert.equal((open['pending_decisions'] as unknown[]).length, 0);
+
+  answerDecision(runDir, decision.decision_id, { optionId: 'yes', via: 'cli' });
+  const answered = buildRunStatus(runDir);
+  assert.equal(
+    (answered['decisions'] as Array<Record<string, unknown>>)[0]['status'],
+    'answered',
+  );
+  assert.equal((answered['pending_decisions'] as unknown[]).length, 0);
+});
+
+test('legacy events without decision_id still count', async (t) => {
+  const dir = await tempDir(t);
+  const runDir = await makeRun(dir.path);
+  appendEvent(runDir, {
+    event: 'decision_required', phase: 'A1', message: 'legacy',
+  });
+  const status = buildRunStatus(runDir);
+  assert.equal((status['pending_decisions'] as unknown[]).length, 1);
+  assert.deepEqual(status['decisions'], []);
+});
+
+test('events with decision_id are not duplicated', async (t) => {
+  const dir = await tempDir(t);
+  const runDir = await makeRun(dir.path);
+  askDecision(runDir, {
+    phase: 'A1', kind: 'clarify', question: 'Q',
+    options: [{ id: 'yes', label: '是' }],
+  });
+  const status = buildRunStatus(runDir);
+  assert.equal((status['pending_decisions'] as unknown[]).length, 0);
+});
+
+test('corrupt decision files are reported', async (t) => {
+  const dir = await tempDir(t);
+  const runDir = await makeRun(dir.path);
+  mkdirSync(join(runDir, 'decisions'), { recursive: true });
+  writeFileSync(join(runDir, 'decisions', 'DEC-BAD.json'), '{bad', 'utf8');
+  const status = buildRunStatus(runDir);
+  assert.equal((status['decision_errors'] as unknown[]).length, 1);
 });

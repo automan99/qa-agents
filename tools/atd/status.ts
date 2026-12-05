@@ -8,6 +8,7 @@ import { join } from 'node:path';
 
 import { readEvents } from './audit.js';
 import { isDict, loadJson } from './common.js';
+import { listDecisions } from './decisions.js';
 
 const TERMINAL_GATE_STATUSES = ['fail', 'failed', 'blocked'];
 
@@ -89,6 +90,12 @@ function pendingDecisions(
 
   for (const event of events) {
     if (event['event'] === 'decision_required') {
+      if (
+        typeof event['decision_id'] === 'string' &&
+        event['decision_id'].length > 0
+      ) {
+        continue;
+      }
       decisions.push({
         source: 'event',
         message: valueOr(event, 'message', ''),
@@ -163,6 +170,8 @@ export function buildRunStatus(runDir: string): JsonObject {
     lastEventAt = 'timestamp' in last ? last['timestamp'] : null;
   }
 
+  const decisionList = listDecisions(runDir, { status: 'all' });
+
   return {
     run_id: valueOr(run, 'run_id', ''),
     project_id: valueOr(run, 'project_id', ''),
@@ -173,6 +182,8 @@ export function buildRunStatus(runDir: string): JsonObject {
     phases,
     gates,
     progress: moduleProgress(runDir),
+    decisions: decisionList.items,
+    decision_errors: decisionList.errors,
     pending_decisions: pendingDecisions(runDir, events, gates),
     last_event_at: lastEventAt,
   };

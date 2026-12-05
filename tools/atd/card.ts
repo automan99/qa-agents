@@ -91,6 +91,15 @@ export function buildRunCard(
     gates[gate] = gateStatus(gate, recorded[gate], phases);
   }
   const progress = isDict(status['progress']) ? status['progress'] : {};
+  const decisions = Array.isArray(status['decisions'])
+    ? (status['decisions'] as Array<Record<string, unknown>>)
+    : [];
+  const hasStructured = decisions.length > 0;
+  const openCount = decisions.filter((item) => item['status'] === 'open').length;
+  const pendingLegacy = Array.isArray(status['pending_decisions'])
+    ? status['pending_decisions'].length
+    : 0;
+  const pendingCount = hasStructured ? openCount : pendingLegacy;
   const info: { port?: number; token?: string } = consoleInfo ?? {};
   let consoleUrl: string | null = null;
   if (info.port && info.token) {
@@ -105,9 +114,7 @@ export function buildRunCard(
     phase: 'current_phase' in status ? status['current_phase'] : null,
     modules_finished: progress['finished_modules'] ?? 0,
     modules_total: progress['total_modules'] ?? 0,
-    pending_decisions: Array.isArray(status['pending_decisions'])
-      ? status['pending_decisions'].length
-      : 0,
+    pending_decisions: pendingCount,
     gates,
     console_url: consoleUrl,
   };
