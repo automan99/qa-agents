@@ -61,25 +61,36 @@ version: 1.0.0
    - 用运行目录、IR 路径以及 `runtime/prompts/requirement-analyzer.md` 中的提示词启动
      `requirement-analyzer`。它写出 Requirement IR、Business Rule IR、质量报告和冲突 IR。
    - 调用 `atd_check_rules`、`atd_validate`、`atd_check_gate` G1。
-   - 经验检索 → `atd_select_methods` → 策略（G2）→ 建模 →
-     `atd_derive_obligations` 生成覆盖义务台账。
-   - 测试点设计器逐条义务设计测试点 → `atd_check_coverage` / G3。G3 不通过时先补齐
-     测试点或 disposition，不能跳过未覆盖义务。
-   - 调用 `atd_group_modules`，再用 `max_parallel` 调用 `atd_plan`。按不超过
-     `max_parallel` 的批次处理模块；传入每个模块的
-     `case_id_prefix`。
-   - 调用 `atd_merge_cases`、`atd_validate`、`atd_build_traceability`。
+   - 经验检索 → `atd_select_methods` → A3+A4 合并：让 `test-strategist` 在一次代理往返内
+     完成策略（G2）与建模（`test-model-ir.json`）→ 调用 `atd_derive_obligations` 生成覆盖
+     义务台账。A4.5 派生与 A6 规划不再单独设代理，统一折叠进 A5。
+   - A5 按覆盖义务分片：`partition-obligations --run-dir <run> --max-shards <max_parallel>`
+     生成完备、互斥的分片；每个分片启动测试点设计器并行产出测试点，再用
+     `merge-test-points --run-dir <run>` 合并，最后 `atd_check_coverage` / G3。G3 不通过时
+     先补齐测试点或 disposition，不能跳过未覆盖义务。
+   - 调用 `atd_group_modules` 得到模块与 `case_id_prefix`；用
+     `partition-test-points --run-dir <run> --max-shards <max_parallel> --chunk-size 12`
+     按模块和测试点分块。按不超过 `max_parallel` 的批次并行处理分块，每块只写
+     `artifacts/cases/<shard_id>.json`，用例 ID 必须以该块的 `case_id_prefix` 开头。
    - 风险探索器把风险关联到义务；补记风险覆盖后再次 `atd_check_coverage`。
-   - 独立评审：
-     1. 工具先净化 `review-input/`；评审员第一遍只读该目录，输出
-        `review-obligations.json`，再用 `atd_review_obligations` 并入台账。评审员
-        义务未处置即阻塞。
-     2. 评审员第二遍按九项标准与证据输出 `review-report.json` → G4。
-     3. G4 失败最多修复两轮；HIGH/CRITICAL 的 N/A 只能转人工豁免。
+   - 评审第一遍与 A6 重叠：A7 完成后立即 `sanitize-review-input`，评审员第一遍只读
+     `review-input/` 推导 `review-obligations.json`，与剩余 A6 分块并行；全部分块完成后才
+     串行执行 `atd_review_obligations` 并入台账、合并风险、`atd_merge_cases`、
+     `atd_validate` 和 `atd_build_traceability`，不得边产出边写台账。
+   - 独立评审第二遍：评审员按九项标准与证据输出 `review-report.json` → G4。
+     G4 失败最多修复两轮；HIGH/CRITICAL 的 N/A 只能转人工豁免。
    - 文档装配器 → `atd_render_doc` → G5。
 5. 若仍有需要人工豁免的 HIGH/CRITICAL N/A，在独立的人类/授权进程中使用
    `node --import tsx tools/atd/cli.ts approve-waiver`，再重跑 `atd_check_coverage` 与 G4/G5。
    流水线代理不得批准自己的豁免。
+
+## 效率与基线
+
+- 用 `run-timing --run-dir <run> --json` 汇总阶段与模块耗时，用 `sum_phase_ms` 对照基线。
+- `max_parallel` 默认 4，可由 `atd_run_design_workflow` 参数或 CLI 覆盖；A5/A6 的分片数、
+  分块批大小与并发都从它派生，不要写死并发数。
+- 信封任务总线与 worker pool（`envelope_mode`、`atd_run_case_workers`）是可选后续能力，
+  当前未实现；默认路径是确定性分片加并行代理。
 
 ## 变更（C1–C7）
 

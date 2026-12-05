@@ -44,6 +44,7 @@ export const ARTIFACT_SCHEMAS: Record<string, string> = {
   automation_plan_ir: 'automation-plan-ir.schema.json',
   code_manifest: 'code-manifest.schema.json',
   code_validation_report: 'code-validation-report.schema.json',
+  agent_envelope: 'agent-envelope.schema.json',
 };
 
 type SchemaNode = unknown;

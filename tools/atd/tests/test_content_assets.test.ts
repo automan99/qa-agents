@@ -240,3 +240,15 @@ test('README documents the decision loop', () => {
   assert.ok(text.includes('先答先赢'));
   assert.ok(!text.includes('--event decision_required'));
 });
+
+test('design command documents sharding and review overlap', () => {
+  const text = readFileSync(
+    repoPath('packaging/claude-code/commands/design.md'),
+    'utf8',
+  );
+  assert.ok(text.includes('partition-obligations'));
+  assert.ok(text.includes('partition-test-points'));
+  assert.ok(text.includes('merge-test-points'));
+  assert.ok(text.includes('review-input'));
+  assert.ok(text.includes('与剩余 A6 批次并行'));
+});

@@ -1,4 +1,5 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { runWorkerPool } from './lib/dispatch.js'
 import { runChangeWorkflow, runDesignWorkflow } from './lib/workflow.js'
 
 export const name = 'atd-workflows'
@@ -58,6 +59,45 @@ export function apply(ctx) {
       },
       async execute(args, exec) {
         return await runChangeWorkflow(ctx, exec, args)
+      },
+    }),
+  )
+
+  ctx.tools.register(
+    defineTool({
+      name: 'atd_run_case_workers',
+      description:
+        '通过受控本地 worker pool 认领并执行用例设计任务。任务来自确定性' +
+        '文件队列，每个任务启动一次 worker.workflow.js；worker 只写草稿，' +
+        '合并与门禁仍由工具平面执行。',
+      parameters: {
+        run_dir: { type: 'string', required: true, description: 'ATD 运行目录' },
+        stage: {
+          type: 'string',
+          required: true,
+          description: '队列阶段，例如 A6',
+        },
+        tasks: {
+          type: 'array',
+          required: true,
+          description: '任务信封数组',
+        },
+        prompt: {
+          type: 'string',
+          required: true,
+          description: '传给每个 worker 的角色 prompt',
+        },
+        max_workers: {
+          type: 'number',
+          description: '并发 worker 数量，默认 4',
+        },
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render,
+      },
+      async execute(args, exec) {
+        return await runWorkerPool(ctx, exec, args)
       },
     }),
   )
