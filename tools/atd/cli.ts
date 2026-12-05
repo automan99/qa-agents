@@ -89,6 +89,7 @@ import { buildPlan, loadDag } from './scheduler.js';
 import { allowedRoots, checkPath, enforceArgs } from './security.js';
 import { buildRunStatus } from './status.js';
 import { build_traceability } from './traceability.js';
+import { buildTimingReport } from './timing.js';
 import { schemaForArtifact, validateArtifact } from './validate.js';
 import { collect_waivers, create_waiver, verify_waiver } from './waiver.js';
 
@@ -975,6 +976,24 @@ function _cmd_run_card(args: Args): number {
     console.log(pyJsonDumps(card, { indent: 2 }));
   } else {
     console.log(renderRunCard(card));
+  }
+  return 0;
+}
+
+function _cmd_run_timing(args: Args): number {
+  const report = buildTimingReport(String(args.run_dir));
+  if (args.json) {
+    console.log(pyJsonDumps(report, { indent: 2 }));
+  } else {
+    console.log(
+      `${report.run_id}: wall ${report.wall_ms}ms · ` +
+        `phases ${report.sum_phase_ms}ms · overlap ${report.overlap_ms}ms`,
+    );
+    for (const phase of report.phases) {
+      console.log(
+        `  ${phase.phase} ${phase.status} ${phase.duration_ms ?? '-'}ms`,
+      );
+    }
   }
   return 0;
 }
@@ -2183,6 +2202,12 @@ const COMMANDS: CliCommand[] = [
     name: 'run-card',
     help: '输出对话进度卡',
     run: _cmd_run_card,
+    options: [opt('run-dir', { required: true }), opt('json', { kind: 'flag' })],
+  },
+  {
+    name: 'run-timing',
+    help: '汇总运行各阶段与模块的墙钟耗时',
+    run: _cmd_run_timing,
     options: [opt('run-dir', { required: true }), opt('json', { kind: 'flag' })],
   },
   {
