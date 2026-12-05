@@ -178,6 +178,14 @@ function stripHashFields(document: Dict): Dict {
   return out;
 }
 
+/**
+ * 使用 coverage 模块自身的 content_hash 口径（去掉易变字段后规范化哈希）。
+ * 供黄金参考与测试在修改产物（如 contract 归一化、批准状态）后重算。
+ */
+export function automationCoverageContentHash(report: Dict): string {
+  return sha256Text(canonicalJson(stripHashFields(report)));
+}
+
 function ratio(numerator: number, denominator: number): number {
   if (denominator <= 0) return 1.0;
   return Math.round((numerator / denominator) * 10000) / 10000;
@@ -563,9 +571,7 @@ export function buildAutomationCoverage(
     obligations,
     summary,
   };
-  report['content_hash'] = sha256Text(
-    canonicalJson(stripHashFields(report)),
-  );
+  report['content_hash'] = automationCoverageContentHash(report);
 
   const reportPath = join(runDir, ARTIFACTS_DIR, REPORT_NAME);
   writeJsonAtomic(reportPath, report);

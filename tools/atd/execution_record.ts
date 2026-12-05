@@ -193,6 +193,11 @@ function deterministicHash(document: Dict): string {
   return sha256Text(canonicalJson(stripHashFields(document)));
 }
 
+/** execution-report-ir 的 content_hash 口径；批准后重算时复用。 */
+export function executionReportContentHash(report: Dict): string {
+  return deterministicHash(report);
+}
+
 /** run_id 由结果内容派生，不嵌入时间戳，重复记录同一原始结果时保持稳定。 */
 function runIdFor(runContent: Dict): string {
   const digest = sha256Text(canonicalJson(runContent));
@@ -388,7 +393,7 @@ export function recordExecution(
     runs: runList,
     warnings: reportWarnings,
   };
-  report['content_hash'] = deterministicHash(report);
+  report['content_hash'] = executionReportContentHash(report);
 
   writeJsonAtomic(reportPath, report);
 

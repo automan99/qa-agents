@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { buildAutomationGolden } from '../../../evaluation/build_automation_golden.js';
+import { automationCoverageContentHash } from '../automation_coverage.js';
+import { manifestContentHash } from '../code_sync.js';
 import { loadJson } from '../common.js';
+import { executionReportContentHash } from '../execution_record.js';
 import { ARTIFACT_SCHEMAS, validateArtifact } from '../validate.js';
 import { repoPath, tempDir } from './helpers.js';
 
@@ -134,5 +137,39 @@ test('golden builds are deterministic in content hashes', async (t) => {
   assert.equal(
     firstManifest['code_manifest_hash'],
     secondManifest['code_manifest_hash'],
+  );
+});
+
+test('committed reference content hashes match owning module recipes', () => {
+  const root = repoPath(
+    'evaluation',
+    'golden-dataset',
+    'automation',
+    'reference',
+    'AUTO-001',
+  );
+  const coverage = loadJson(
+    join(root, 'artifacts', 'automation-coverage-ir.json'),
+  ) as Dict;
+  assert.equal(
+    coverage['content_hash'],
+    automationCoverageContentHash(coverage),
+    'automation-coverage-ir must match automation_coverage recipe',
+  );
+
+  const manifest = loadJson(join(root, 'artifacts', 'code-manifest.json')) as Dict;
+  assert.equal(
+    manifest['content_hash'],
+    manifestContentHash(manifest),
+    'code-manifest must match code_sync recipe',
+  );
+
+  const execution = loadJson(
+    join(root, 'artifacts', 'execution-report-ir.json'),
+  ) as Dict;
+  assert.equal(
+    execution['content_hash'],
+    executionReportContentHash(execution),
+    'execution-report-ir must match execution_record recipe',
   );
 });

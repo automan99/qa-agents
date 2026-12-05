@@ -25,7 +25,10 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { sealAutomationBaseline } from '../tools/atd/automation_baseline.js';
-import { buildAutomationCoverage } from '../tools/atd/automation_coverage.js';
+import {
+  automationCoverageContentHash,
+  buildAutomationCoverage,
+} from '../tools/atd/automation_coverage.js';
 import {
   checkAutomationDesignGate,
   deriveAutomationDesign,
@@ -37,21 +40,21 @@ import {
 } from '../tools/atd/automation_review.js';
 import { scaffoldAutomation } from '../tools/atd/automation_scaffold.js';
 import { checkAutomationPublishGate } from '../tools/atd/automation_publish_gate.js';
+import { manifestContentHash } from '../tools/atd/code_sync.js';
 import {
   checkAutomationCodeGate,
   validateCode,
 } from '../tools/atd/code_validate.js';
 import { syncAutomationCode } from '../tools/atd/code_sync.js';
 import {
-  canonicalJson,
   isDict,
   loadJson,
-  sha256Text,
   writeJsonAtomic,
 } from '../tools/atd/common.js';
 import {
-  recordExecution,
   checkExecutionGate,
+  executionReportContentHash,
+  recordExecution,
 } from '../tools/atd/execution_record.js';
 import type { RawExecutionResult } from '../tools/atd/execution_types.js';
 import { computeContentHash } from '../tools/atd/lifecycle.js';
@@ -69,13 +72,6 @@ const BASELINE_MANIFEST_FILE = 'automation-baseline-manifest.json';
 const FIXTURE_DIR = fileURLToPath(
   new URL('./golden-dataset/automation/fixture/', import.meta.url),
 );
-
-const APPROVED_ARTIFACTS = [
-  'code-manifest.json',
-  'execution-report-ir.json',
-  'automation-review-report.json',
-  'automation-coverage-ir.json',
-];
 
 function asDictArray(value: unknown): Dict[] {
   return Array.isArray(value)
@@ -129,6 +125,24 @@ function writeGate(
   recordGate(runDir, gate, result.status);
 }
 
+function approveArtifact(path: string): Dict {
+  const artifact = loadJson(path);
+  artifact['status'] = 'approved';
+  artifact['quality_status'] = 'passed';
+  writeJsonAtomic(path, artifact);
+  return artifact;
+}
+
+/** 状态变化后用产物所属模块的口径重算 content_hash。 */
+function resealContentHash(
+  path: string,
+  recipe: (artifact: Dict) => string,
+): void {
+  const artifact = loadJson(path);
+  artifact['content_hash'] = recipe(artifact);
+  writeJsonAtomic(path, artifact);
+}
+
 /** contract scope 不声明正式保障：把 coverage 的 verified 归零并标注 open。 */
 function normalizeContractCoverage(reportPath: string): void {
   const report = loadJson(reportPath);
@@ -148,14 +162,8 @@ function normalizeContractCoverage(reportPath: string): void {
   report['obligations'] = obligations;
   report['summary'] = summary;
   report['assurance_open'] = true;
-  // 与 buildAutomationCoverage 相同的确定性哈希口径。
-  report['content_hash'] = sha256Text(
-    canonicalJson({
-      artifact_type: 'automation_coverage_ir',
-      obligations,
-      summary,
-    }),
-  );
+  // 使用 coverage 模块自身的 content_hash 口径（含 status 等字段）。
+  report['content_hash'] = automationCoverageContentHash(report);
   writeJsonAtomic(reportPath, report);
 }
 
@@ -242,6 +250,19 @@ function buildRun(runDir: string): Dict {
   const coverage = buildAutomationCoverage({ runDir });
   normalizeContractCoverage(coverage.reportPath);
 
+  // code-manifest / execution-report 的哈希含 status：先批准、再用各自
+  // 模块口径重算，评审输入哈希绑定的是最终声明哈希。
+  approveArtifact(join(artifactsDir, 'code-manifest.json'));
+  resealContentHash(
+    join(artifactsDir, 'code-manifest.json'),
+    manifestContentHash,
+  );
+  approveArtifact(join(artifactsDir, 'execution-report-ir.json'));
+  resealContentHash(
+    join(artifactsDir, 'execution-report-ir.json'),
+    executionReportContentHash,
+  );
+
   const reviewInput = automationReviewInputHash(runDir);
   if (reviewInput.hash === null) {
     throw new Error(`评审输入缺失：${reviewInput.missing.join(', ')}`);
@@ -277,14 +298,18 @@ function buildRun(runDir: string): Dict {
   writeJsonAtomic(reviewInput.path, review);
   writeGate(runDir, 'E-G4', checkAutomationReviewGate(runDir));
 
-  /* 4. 批准产物 + E-G5（contract，assurance_open=true） ---------- */
-  for (const name of APPROVED_ARTIFACTS) {
-    const path = join(artifactsDir, name);
-    const artifact = loadJson(path);
-    artifact['status'] = 'approved';
-    artifact['quality_status'] = 'passed';
-    writeJsonAtomic(path, artifact);
-  }
+  /* 4. 批准评审/覆盖产物并重算哈希 + E-G5（contract） ------------ */
+  approveArtifact(join(artifactsDir, 'automation-review-report.json'));
+  resealContentHash(
+    join(artifactsDir, 'automation-review-report.json'),
+    computeContentHash,
+  );
+  approveArtifact(join(artifactsDir, 'automation-coverage-ir.json'));
+  resealContentHash(
+    join(artifactsDir, 'automation-coverage-ir.json'),
+    automationCoverageContentHash,
+  );
+
   const eg5 = checkAutomationPublishGate({ runDir, gate: 'E-G5' });
   writeGate(runDir, 'E-G5', eg5);
 

@@ -66,7 +66,8 @@ function resolveArtifactPath(codeRoot: string, artifactPath: string): string {
   return candidate;
 }
 
-function manifestContentHash(manifest: Dict): string {
+/** code-manifest 的 content_hash 口径；批准/同步后重算时复用。 */
+export function manifestContentHash(manifest: Dict): string {
   const hashable: Dict = {};
   for (const [key, value] of Object.entries(manifest)) {
     if (HASH_EXCLUDED_FIELDS.has(key)) continue;
