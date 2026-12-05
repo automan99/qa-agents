@@ -1,0 +1,61 @@
+{
+  "artifact_type": "test_case_ir",
+  "artifact_id": "TCIR-INCREMENTAL-BASELINE",
+  "schema_version": "1.0",
+  "project_id": "P-INC",
+  "task_id": "T-INC",
+  "source_refs": [{ "document": "PRD-INC" }],
+  "created_by": "fixture",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "status": "draft",
+  "quality_status": "pending",
+  "test_cases": [
+    {
+      "case_id": "TC-INC-1",
+      "title": "登录成功",
+      "module": "auth",
+      "priority": "P0",
+      "preconditions": ["用户已注册"],
+      "steps": ["打开登录页", "提交有效凭证"],
+      "expected_results": ["进入首页"],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft"
+    },
+    {
+      "case_id": "TC-INC-2",
+      "title": "查询订单",
+      "module": "order",
+      "priority": "P1",
+      "steps": ["打开订单列表"],
+      "expected_results": ["显示订单"],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft"
+    },
+    {
+      "case_id": "TC-INC-3",
+      "title": "删除订单",
+      "module": "order",
+      "priority": "P1",
+      "steps": ["选择订单并删除"],
+      "expected_results": ["订单被删除"],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft"
+    },
+    {
+      "case_id": "TC-INC-4",
+      "title": "退出登录",
+      "module": "auth",
+      "priority": "P2",
+      "steps": ["点击退出按钮"],
+      "expected_results": ["返回登录页"],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft"
+    }
+  ]
+}

@@ -1225,6 +1225,63 @@ export const TOOL_SPECS = [
     },
   },
   {
+    name: 'atd_plan_incremental_automation',
+    description:
+      '基于 automation-change-set 计算增量自动化计划并写 automation-plan-incremental-ir：只带出受影响用例与代码，未变更用例保留基线哈希，移除用例的代码进入 removed_code。',
+    parameters: {
+      run_dir: { type: 'string', required: true, description: '新运行目录' },
+      baseline_dir: { type: 'string', required: true, description: '基线目录' },
+      change_set: {
+        type: 'string',
+        description: '可选变更集路径（相对 run_dir）；缺失时按基线自动构建',
+      },
+      code_root: {
+        type: 'string',
+        description: '可选代码根；默认沿用 automation-plan-ir 的 code_root',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'plan-incremental-automation',
+        '--run-dir',
+        args.run_dir,
+        '--baseline-dir',
+        args.baseline_dir,
+      ]
+      pushOptional(argv, '--change-set', args.change_set)
+      pushOptional(argv, '--code-root', args.code_root)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_scaffold_incremental_automation',
+    description:
+      '按增量计划只重写受影响文件、保留未受影响文件及其哈希，并删除已移除用例的生成代码，同时更新 code-manifest。',
+    parameters: {
+      run_dir: { type: 'string', required: true, description: '新运行目录' },
+      baseline_dir: { type: 'string', required: true, description: '基线目录' },
+      code_root: {
+        type: 'string',
+        description: '可选代码根；默认沿用增量计划的 code_root',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'scaffold-incremental-automation',
+        '--run-dir',
+        args.run_dir,
+        '--baseline-dir',
+        args.baseline_dir,
+      ]
+      pushOptional(argv, '--code-root', args.code_root)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
     name: 'atd_console',
     transport: 'node',
     description:

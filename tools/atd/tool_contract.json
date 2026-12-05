@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.15",
+  "contract_version": "1.16",
   "tools": [
     {
       "name": "atd.init_run",
@@ -289,6 +289,18 @@
       "argv": ["node", "tools/atd/cli.js", "automation-change-set"],
       "inputs": ["baseline_dir", "run_dir"],
       "outputs": ["automation-change-set.json"]
+    },
+    {
+      "name": "atd.plan_incremental_automation",
+      "argv": ["node", "tools/atd/cli.js", "plan-incremental-automation"],
+      "inputs": ["run_dir", "baseline_dir", "change_set?", "code_root?"],
+      "outputs": ["automation-plan-incremental-ir.json"]
+    },
+    {
+      "name": "atd.scaffold_incremental_automation",
+      "argv": ["node", "tools/atd/cli.js", "scaffold-incremental-automation"],
+      "inputs": ["run_dir", "baseline_dir", "code_root?"],
+      "outputs": ["code-manifest.json", "pytest scaffold files"]
     }
   ]
 }
