@@ -1037,3 +1037,212 @@ export function cancelReview(
     throw error;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* 返工重开与门禁判定                                                    */
+/* ------------------------------------------------------------------ */
+
+function payloadChanged(runDir: string, record: ReviewRecord): boolean {
+  for (const target of record.targets) {
+    if (artifactPayloadHash(runDir, target.artifact) !== target.content_hash) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function reopenReview(
+  runDir: string,
+  id: string,
+  options: { items?: string[] } = {},
+): ReviewRecord {
+  try {
+    return runLock(runDir, { timeout: 2 }, () => {
+      const record = readReview(runDir, id);
+      if (
+        record.status !== 'changes_requested' &&
+        record.status !== 'open' &&
+        record.status !== 'approved'
+      ) {
+        throw new ReviewError(
+          'review_not_open',
+          `评审 ${id} 当前状态为 ${record.status}，不能重开`,
+          record,
+        );
+      }
+      const run = loadJson(join(runDir, 'run.json'));
+      const dag = typeof run['dag'] === 'string' ? run['dag'] : 'first-design';
+      const mapping = stageMapping(dag, record.stage);
+      if (!mapping) {
+        throw new ReviewError('invalid_stage', `阶段 ${record.stage} 不适用于 ${dag}`);
+      }
+      if (!gatePassed(run, mapping.gate)) {
+        throw new ReviewError(
+          'gate_not_passed',
+          `技术门禁 ${mapping.gate} 尚未通过`,
+          record,
+        );
+      }
+      if (!payloadChanged(runDir, record)) {
+        throw new ReviewError(
+          'artifact_unchanged',
+          '返工后产物没有变化，不能重开评审',
+          record,
+        );
+      }
+      const current = materializeTargets(runDir, dag, record.stage);
+      const perItem = record.targets.some(
+        (target) => target.item_kind !== 'artifact',
+      );
+
+      const oldMarked = new Set(record.marks.map((mark) => mark.item_id));
+      const allowed = new Set(options.items ?? []);
+      const carried: ReviewMark[] = [];
+      if (perItem) {
+        for (const mark of record.marks) {
+          const hash = current.itemHashes[mark.item_id];
+          if (hash !== undefined && hash === mark.content_hash) {
+            carried.push({ ...mark, content_hash: hash, carried_from: record.review_id });
+          }
+        }
+      }
+
+      const changedItems: string[] = [];
+      const outOfScope: string[] = [];
+      if (perItem) {
+        for (const [itemId, hash] of Object.entries(current.itemHashes)) {
+          const previous = record.item_hashes[itemId];
+          if (previous !== undefined && previous === hash) continue;
+          if (oldMarked.has(itemId)) continue;
+          if (allowed.has(itemId)) changedItems.push(itemId);
+          else outOfScope.push(itemId);
+        }
+      }
+      if (outOfScope.length > 0) {
+        outOfScope.sort();
+        throw new ReviewError(
+          'out_of_scope_change',
+          `返工包含未声明条目：${outOfScope.join(', ')}`,
+          record,
+        );
+      }
+
+      let reviewId = generateReviewId(record.stage);
+      while (existsSync(reviewPath(runDir, reviewId))) {
+        reviewId = generateReviewId(record.stage);
+      }
+      const next: ReviewRecord = {
+        ...record,
+        review_id: reviewId,
+        round: record.round + 1,
+        previous_review_id: record.review_id,
+        status: 'open',
+        targets: current.targets,
+        item_hashes: current.itemHashes,
+        marks: carried,
+        changed_items: changedItems.sort(),
+        created_at: utcNow(),
+        created_by: 'local:session',
+        submitted_at: null,
+        submitted_by: null,
+        approved_at: null,
+        approved_by: null,
+        cancelled_at: null,
+        cancel_reason: null,
+      };
+      writeRecord(runDir, next);
+      emitEvent(runDir, 'review_reopened', {
+        phase: next.phase,
+        review_id: reviewId,
+        stage: next.stage,
+        status: 'open',
+        message:
+          `第 ${next.round} 轮，携带 ${carried.length} 条问题，` +
+          `变更 ${changedItems.length} 条`,
+      });
+      return next;
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) locked(runDir);
+    throw error;
+  }
+}
+
+export interface CheckReviewResult {
+  ok: boolean;
+  required: boolean;
+  stage: HitlStage;
+  review_id: string | null;
+  status: ReviewStatus | null;
+  error?: string;
+  blockers: string[];
+}
+
+export function checkReview(
+  runDir: string,
+  stage: HitlStage,
+): CheckReviewResult {
+  const base: CheckReviewResult = {
+    ok: true,
+    required: false,
+    stage,
+    review_id: null,
+    status: null,
+    blockers: [],
+  };
+  const run = loadJson(join(runDir, 'run.json'));
+  const dag = typeof run['dag'] === 'string' ? run['dag'] : 'first-design';
+  const hitl = runHitl(run);
+  const mapping = stageMapping(dag, stage);
+  if (!mapping || !hitl || hitl[stage] !== true) {
+    return base;
+  }
+
+  const result: CheckReviewResult = { ...base, required: true };
+  const { records } = readAllReviews(runDir);
+  const record = latestMap(records).get(stage);
+  if (!record) {
+    result.ok = false;
+    result.error = 'review_required';
+    result.blockers = [`阶段 ${stage} 尚未打开评审`];
+    return result;
+  }
+  result.review_id = record.review_id;
+  result.status = record.status;
+  if (!gatePassed(run, mapping.gate)) {
+    result.ok = false;
+    result.error = 'gate_not_passed';
+    result.blockers = [`技术门禁 ${mapping.gate} 尚未通过`];
+    return result;
+  }
+  if (record.status === 'approved') {
+    if (isStaleRecord(runDir, record)) {
+      result.ok = false;
+      result.error = 'review_stale';
+      result.blockers = ['评审通过后产物又发生变化'];
+      return result;
+    }
+    return result;
+  }
+  if (record.status === 'open' || record.status === 'changes_requested') {
+    result.ok = false;
+    result.error = 'review_pending';
+    result.blockers = [`评审 ${record.review_id} 尚未通过`];
+    return result;
+  }
+  result.ok = false;
+  result.error = 'review_required';
+  result.blockers = [`阶段 ${stage} 没有有效评审`];
+  return result;
+}
+
+export function checkReviewForPhase(
+  runDir: string,
+  phase: string,
+): CheckReviewResult | null {
+  const run = loadJson(join(runDir, 'run.json'));
+  const dag = typeof run['dag'] === 'string' ? run['dag'] : 'first-design';
+  const stage = stageForPhase(dag, phase);
+  if (!stage) return null;
+  return checkReview(runDir, stage);
+}

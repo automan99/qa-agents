@@ -81,6 +81,7 @@ import type {
 import { EVENT_KINDS, emitEvent } from './events.js';
 import { analyzeExecutionFlakes } from './flake.js';
 import { checkGate } from './gate.js';
+import { checkReviewForPhase } from './hitl.js';
 import { buildImpactIr } from './impact.js';
 import { mergeIncrementalCases } from './incremental_merge.js';
 import { initRun } from './init_run.js';
@@ -1092,22 +1093,46 @@ function _cmd_emit_event(args: Args): number {
 
 function _cmd_update_phase(args: Args): number {
   const runDir = String(args.run_dir);
-  const run = updatePhase(runDir, String(args.phase), String(args.status));
-  if (args.status === 'running') {
+  const phase = String(args.phase);
+  const status = String(args.status);
+  if (status === 'passed') {
+    const check = checkReviewForPhase(runDir, phase);
+    if (check && !check.ok) {
+      const error = check.error ?? 'review_pending';
+      const message = check.blockers[0] ?? `阶段 ${phase} 尚未通过人工评审`;
+      if (args.json) {
+        console.log(
+          pyJsonDumps(
+            {
+              ok: false,
+              error,
+              message,
+              review_id: check.review_id,
+              status: check.status,
+            },
+            { indent: 2 },
+          ),
+        );
+      } else {
+        console.error(`${error}：${message}`);
+      }
+      return 1;
+    }
+  }
+  const run = updatePhase(runDir, phase, status);
+  if (status === 'running') {
     emitEvent(runDir, 'phase_started', {
-      phase: String(args.phase),
+      phase,
       agent: args.agent,
     });
-  } else if (['passed', 'failed', 'skipped'].includes(String(args.status))) {
+  } else if (['passed', 'failed', 'skipped'].includes(status)) {
     emitEvent(runDir, 'phase_finished', {
-      phase: String(args.phase),
+      phase,
       agent: args.agent,
-      status: String(args.status),
+      status,
     });
   }
-  console.log(
-    pyJsonDumps((run['phases'] as Obj)[String(args.phase)], { indent: 2 }),
-  );
+  console.log(pyJsonDumps((run['phases'] as Obj)[phase], { indent: 2 }));
   return 0;
 }
 
@@ -3346,6 +3371,7 @@ const COMMANDS: CliCommand[] = [
         choices: ['pending', 'running', 'passed', 'failed', 'skipped'],
       }),
       opt('agent'),
+      opt('json', { kind: 'flag' }),
     ],
   },
   {

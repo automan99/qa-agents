@@ -8,10 +8,12 @@ import { loadJson, utcNow, writeJsonAtomic } from '../common.js';
 import {
   ReviewError,
   cancelReview,
+  checkReview,
   getReview,
   listReviews,
   markReviewItem,
   openReview,
+  reopenReview,
   reviewPath,
   semanticItemHash,
   submitReview,
@@ -21,7 +23,7 @@ import {
 } from '../hitl.js';
 import { initRun } from '../init_run.js';
 import { recordGate } from '../run_state.js';
-import { repoPath, tempDir } from './helpers.js';
+import { repoPath, runCli, tempDir } from './helpers.js';
 
 export function sampleReview(
   overrides: Record<string, unknown> = {},
@@ -363,4 +365,134 @@ test('cancel only works on open/changes_requested', async (t) => {
     () => cancelReview(runDir, id, 'twice'),
     (e: any) => e.code === 'invalid_request',
   );
+});
+
+/* ------------------------------------------------------------------ */
+/* Task 5: 重开评审、评审判定与 update-phase 硬门禁                       */
+/* ------------------------------------------------------------------ */
+
+test('reopen carries unfixed problems, drops fixed ones, and allows declared fixes', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  markReviewItem(runDir, id, { itemId: 'TC-001', note: 'fix A' });
+  markReviewItem(runDir, id, { itemId: 'TC-002', note: 'fix B' });
+  submitReview(runDir, id);
+  writeTestCases(runDir, [
+    { case_id: 'TC-001', title: 'A fixed' },
+    { case_id: 'TC-002', title: 'B' },
+  ]);
+  const round2 = reopenReview(runDir, id, { items: ['TC-001'] });
+  assert.equal(round2.round, 2);
+  assert.equal(round2.previous_review_id, id);
+  assert.equal(round2.status, 'open');
+  assert.deepEqual(round2.marks.map((m) => m.item_id), ['TC-002']);
+  assert.equal(round2.marks[0].carried_from, id);
+  assert.equal(lastEvent(runDir).event, 'review_reopened');
+});
+
+test('reopen rejects unmarked changes and unchanged artifacts', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  markReviewItem(runDir, id, { itemId: 'TC-001', note: 'fix A' });
+  submitReview(runDir, id);
+  writeTestCases(runDir, [
+    { case_id: 'TC-001', title: 'A fixed' },
+    { case_id: 'TC-002', title: 'B changed without mark' },
+  ]);
+  assert.throws(
+    () => reopenReview(runDir, id),
+    (e: any) => e.code === 'out_of_scope_change' && /TC-002/.test(e.message),
+  );
+
+  const runDir2 = await hitlRun(t, 'first-design');
+  writeTestCases(runDir2, [{ case_id: 'TC-001', title: 'A' }]);
+  recordGate(runDir2, 'G4', 'pass');
+  const id2 = openReview(runDir2, { stage: 'cases' }).review.review_id;
+  markReviewItem(runDir2, id2, { itemId: 'TC-001', note: 'x' });
+  submitReview(runDir2, id2);
+  assert.throws(
+    () => reopenReview(runDir2, id2),
+    (e: any) => e.code === 'artifact_unchanged',
+  );
+});
+
+test('checkReview reports required/pending/stale/approved', async (t) => {
+  const runDir = await hitlRun(t, 'first-design');
+  assert.equal(checkReview(runDir, 'cases').error, 'review_required');
+  writeTestCases(runDir, [{ case_id: 'TC-001', title: 'A' }]);
+  recordGate(runDir, 'G4', 'pass');
+  const id = openReview(runDir, { stage: 'cases' }).review.review_id;
+  assert.equal(checkReview(runDir, 'cases').error, 'review_pending');
+  submitReview(runDir, id);
+  assert.equal(checkReview(runDir, 'cases').ok, true);
+  writeTestCases(runDir, [{ case_id: 'TC-001', title: 'changed' }]);
+  assert.equal(checkReview(runDir, 'cases').error, 'review_stale');
+});
+
+test('update-phase passed is blocked without approval and allowed after', async (t) => {
+  const runDir = await hitlRun(t, 'first-design');
+  writeTestCases(runDir, [{ case_id: 'TC-001', title: 'A' }]);
+  recordGate(runDir, 'G4', 'pass');
+  const blocked = await runCli([
+    'update-phase',
+    '--run-dir',
+    runDir,
+    '--phase',
+    'A8',
+    '--status',
+    'passed',
+    '--json',
+  ]);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stdout, /review_required/);
+  const id = openReview(runDir, { stage: 'cases' }).review.review_id;
+  submitReview(runDir, id);
+  const ok = await runCli([
+    'update-phase',
+    '--run-dir',
+    runDir,
+    '--phase',
+    'A8',
+    '--status',
+    'passed',
+    '--json',
+  ]);
+  assert.equal(ok.status, 0, ok.stderr);
+});
+
+test('legacy runs and disabled stages skip review enforcement', async (t) => {
+  const dir = await tempDir(t);
+  const doc = join(dir.path, 'prd.md');
+  writeFileSync(doc, '# PRD', 'utf8');
+  const runDir = initRun(join(dir.path, '.atd'), 'P1', 'RUN-1', [doc]);
+  const run = loadJson(join(runDir, 'run.json'));
+  delete run.hitl;
+  writeJsonAtomic(join(runDir, 'run.json'), run);
+  const legacy = await runCli([
+    'update-phase',
+    '--run-dir',
+    runDir,
+    '--phase',
+    'A8',
+    '--status',
+    'passed',
+    '--json',
+  ]);
+  assert.equal(legacy.status, 0, legacy.stderr);
+
+  const runDir2 = await hitlRun(t, 'first-design', {
+    requirement: false,
+    strategy: false,
+    test_points: false,
+    cases: false,
+  });
+  const disabled = await runCli([
+    'update-phase',
+    '--run-dir',
+    runDir2,
+    '--phase',
+    'A8',
+    '--status',
+    'passed',
+    '--json',
+  ]);
+  assert.equal(disabled.status, 0, disabled.stderr);
 });
