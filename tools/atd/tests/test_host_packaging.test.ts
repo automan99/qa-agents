@@ -22,6 +22,20 @@ const NEW_TOOLS = [
   'atd_export_cases',
 ];
 
+const REVIEW_TOOLS = [
+  'atd_open_review',
+  'atd_get_review',
+  'atd_list_reviews',
+  'atd_mark_review_item',
+  'atd_unmark_review_item',
+  'atd_submit_review',
+  'atd_reopen_review',
+  'atd_check_review',
+  'atd_cancel_review',
+  'atd_get_hitl',
+  'atd_set_hitl',
+];
+
 function toolSpecs(): ToolSpec[] {
   const script =
     "import('./lib/tools.js').then(m => " +
@@ -190,6 +204,82 @@ test('new tools build the expected CLI argv', () => {
       'run/artifacts/test-case-ir.json',
       '--out',
       'cases/order-export',
+    ],
+  );
+});
+
+test('DSH registry exposes review and hitl tools with argv', () => {
+  const specs = toolSpecs();
+  const names = specs.map((spec) => spec.name);
+  for (const name of REVIEW_TOOLS) assert.ok(names.includes(name), name);
+
+  const byName = new Map(specs.map((spec) => [spec.name, spec]));
+  for (const name of ['run_dir', 'stage']) {
+    assert.equal(byName.get('atd_open_review')?.parameters[name]?.required, true, name);
+  }
+  for (const name of ['root', 'project']) {
+    assert.equal(byName.get('atd_set_hitl')?.parameters[name]?.required, true, name);
+  }
+  for (const name of ['run_dir', 'id', 'item', 'note']) {
+    assert.equal(
+      byName.get('atd_mark_review_item')?.parameters[name]?.required,
+      true,
+      name,
+    );
+  }
+
+  assert.deepEqual(
+    buildArgs('atd_open_review', { run_dir: 'r', stage: 'cases' }),
+    ['open-review', '--run-dir', 'r', '--stage', 'cases', '--json'],
+  );
+  assert.deepEqual(
+    buildArgs('atd_mark_review_item', {
+      run_dir: 'r',
+      id: 'REV-1',
+      item: 'TC-001',
+      note: '补充边界用例',
+      suggestion: '加一条空值用例',
+      by: 'human',
+    }),
+    [
+      'mark-review-item',
+      '--run-dir',
+      'r',
+      '--id',
+      'REV-1',
+      '--item',
+      'TC-001',
+      '--note',
+      '补充边界用例',
+      '--suggestion',
+      '加一条空值用例',
+      '--by',
+      'human',
+      '--json',
+    ],
+  );
+  assert.deepEqual(
+    buildArgs('atd_check_review', { run_dir: 'r', stage: 'test_points' }),
+    ['check-review', '--run-dir', 'r', '--stage', 'test_points', '--json'],
+  );
+  assert.deepEqual(
+    buildArgs('atd_set_hitl', {
+      root: '.atd',
+      project: 'P1',
+      enable: 'requirement,cases',
+      disable: 'strategy',
+    }),
+    [
+      'set-hitl',
+      '--root',
+      '.atd',
+      '--project',
+      'P1',
+      '--enable',
+      'requirement,cases',
+      '--disable',
+      'strategy',
+      '--json',
     ],
   );
 });
