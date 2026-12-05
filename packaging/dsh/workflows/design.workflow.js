@@ -103,50 +103,29 @@ requirePass(
   'A4',
 )
 
-phase('A4.5 覆盖义务生成')
-const a45 = await ask(
-  'A4.5',
-  `${common}\n调用 atd_update_phase --phase A4.5 --status running --agent ` +
-    `tool-plane，然后调用 atd_derive_obligations --run-dir ${runDir}，` +
-    `最后调用 atd_update_phase --phase A4.5 --status passed --agent ` +
-    `tool-plane。返回 {"status":"pass","total":<台账义务数>}。`,
-)
-requirePass(parseJson(a45), 'A4.5')
-
 phase('A5 测试点设计')
 const a5 = requirePass(
   parseJson(
     await ask(
       'A5',
-      `${rolePrompt('a5')}\n先调用 atd_update_phase --phase A5 --status running --agent test-point-designer，然后写出 test-point-ir.json 与 ` +
-        `coverage-disposition-ir.json，然后依次调用 atd_validate、` +
-        `atd_check_coverage、atd_check_gate G3。返回 ` +
-        `{"gate":"G3","status":"pass|fail","blockers":[]}。`,
+      `${rolePrompt('a5')}\n先调用 atd_update_phase --phase A4.5 --status running --agent tool-plane，` +
+        `调用 atd_derive_obligations --run-dir ${runDir}，` +
+        `再调用 atd_update_phase --phase A4.5 --status passed --agent tool-plane。` +
+        `然后调用 atd_update_phase --phase A5 --status running --agent test-point-designer，` +
+        `写出 test-point-ir.json 与 coverage-disposition-ir.json，` +
+        `依次调用 atd_validate、atd_check_coverage、atd_check_gate G3。` +
+        `再调用 atd_update_phase --phase A6 --status running --agent module-case-designer，` +
+        `调用 atd_group_modules --run-dir ${runDir}，读取 artifacts/module-plan.json，` +
+        `返回 {"gate":"G3","status":"pass|fail","blockers":[],"modules":[{"name":"...","case_id_prefix":"...","test_point_ids":["..."]}],"max_parallel":${maxParallel}}。`,
     ),
   ),
   'A5',
 )
 gates.G3 = a5.gate || 'G3'
 
-phase('A6 规划')
-const plan = requirePass(
-  parseJson(
-    await ask(
-      'A6-plan',
-      `${common}\n先调用 atd_update_phase --phase A6 --status running --agent module-case-designer，然后调用 atd_group_modules --run-dir ${runDir}。读取 ` +
-        `artifacts/module-plan.json 并返回 ` +
-        `{"status":"pass","max_parallel":4,"modules":[{"name":"...",` +
-        `"case_id_prefix":"...","test_point_ids":["..."]}]}。不要设计用例。`,
-    ),
-  ),
-  'A6-plan',
-)
-const modules = Array.isArray(plan.modules) ? plan.modules : []
-if (!modules.length) throw new Error('A6-plan 没有返回模块')
-const cap = Math.max(
-  1,
-  Math.min(maxParallel, Number(plan.max_parallel) || maxParallel),
-)
+const modules = Array.isArray(a5.modules) ? a5.modules : []
+if (!modules.length) throw new Error('A5 没有返回模块')
+const cap = Math.max(1, Math.min(maxParallel, Number(a5.max_parallel) || maxParallel))
 
 function modulePrompt(module) {
   const points = (module.test_point_ids || []).join(', ')
