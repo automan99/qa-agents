@@ -1,0 +1,13 @@
+case_code: TC_LEGACY_001
+name: 存量用例
+path: 存量/模块A
+case_type: 功能用例
+priority: Level3
+content:
+  preconditions:
+    - 系统可用
+  steps:
+    - step: 执行操作
+      expected: 操作成功
+  postconditions:
+    - 数据回滚

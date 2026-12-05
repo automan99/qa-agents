@@ -327,6 +327,18 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" verify-lifecycle --run-dir "<run_d
 
 草稿产物保持 `draft`；任何非草稿产物都必须与 `run.json` 生命周期台账一致，且已发布载荷不可变。
 
+## 导出 Case YAML v2
+
+ATD 的用例真相是 `<run_dir>/artifacts/test-case-ir.json`。如果用户需要仓库中的 Case YAML（例如交给 cospowers 的自动化阶段或 TP 平台），在 G5 通过且用例产物发布后导出：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" export-cases \
+  --ir "<run_dir>/artifacts/test-case-ir.json" \
+  --out "<target cases dir>"
+```
+
+导出符合 cospowers 机检口径：`case_type` 只能是五个中文枚举，`priority` 只能是 `BVT / Level1 / Level2 / Level3`，顶层不写 `test_type`，ATD 专有字段放入 `extension_fields`。导出是只读视图，不要用导出结果反向覆盖运行内 IR。
+
 ## 豁免审批隔离
 
 人工豁免审批（`approve-waiver`）必须在独立操作员进程中运行，并由该进程环境提供 `ATD_LEDGER_KEY`。代理运行环境不得注入该密钥；代理只能发起审批请求，不能自行生成或签署 waiver。

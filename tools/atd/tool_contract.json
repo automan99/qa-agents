@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.9",
+  "contract_version": "1.11",
   "tools": [
     {
       "name": "atd.init_run",
@@ -186,6 +186,34 @@
       "argv": ["node", "tools/atd/cli.js", "security-check"],
       "inputs": ["path"],
       "outputs": ["allowlist decision"]
+    },
+    {
+      "name": "atd.plan_workflow",
+      "argv": ["node", "tools/atd/cli.js", "plan-workflow"],
+      "inputs": ["project_id", "docs[]?", "root?", "baseline_dir?", "existing_run?", "automation?", "intent?", "out?"],
+      "outputs": ["workflow-plan-ir.json"]
+    },
+    {
+      "name": "atd.import_cases",
+      "argv": ["node", "tools/atd/cli.js", "import-cases"],
+      "inputs": ["source", "run_dir", "project_id", "task_id?", "dry_run?"],
+      "outputs": ["test-case-ir.json", "import-report-ir.json"]
+    },
+    {
+      "name": "atd.export_cases",
+      "argv": ["node", "tools/atd/cli.js", "export-cases"],
+      "inputs": ["ir", "out"],
+      "outputs": ["case-yaml-v2 files"]
+    },
+    {
+      "name": "atd.map_legacy_cases",
+      "argv": ["node", "tools/atd/cli.js", "map-legacy-cases"],
+      "inputs": ["run_dir", "mapping", "apply?"],
+      "outputs": [
+        "test-case-ir.json",
+        "import-report-ir.json",
+        "legacy-mapping-ir.json"
+      ]
     }
   ]
 }

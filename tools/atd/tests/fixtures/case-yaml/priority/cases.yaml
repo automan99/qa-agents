@@ -1,0 +1,45 @@
+- case_code: TC_PRIO_BVT
+  name: BVT 优先级
+  path: 优先级/BVT
+  case_type: 功能用例
+  priority: BVT
+  content:
+    steps:
+      - step: 执行
+        expected: 成功
+- case_code: TC_PRIO_L1
+  name: Level1 优先级
+  path: 优先级/Level1
+  case_type: 功能用例
+  priority: Level1
+  content:
+    steps:
+      - step: 执行
+        expected: 成功
+- case_code: TC_PRIO_L2
+  name: Level2 优先级
+  path: 优先级/Level2
+  case_type: 功能用例
+  priority: Level2
+  content:
+    steps:
+      - step: 执行
+        expected: 成功
+- case_code: TC_PRIO_L3
+  name: Level3 优先级
+  path: 优先级/Level3
+  case_type: 功能用例
+  priority: Level3
+  content:
+    steps:
+      - step: 执行
+        expected: 成功
+- case_code: TC_PRIO_L4
+  name: Level4 存量容错
+  path: 优先级/Level4
+  case_type: 功能用例
+  priority: Level4
+  content:
+    steps:
+      - step: 执行
+        expected: 成功

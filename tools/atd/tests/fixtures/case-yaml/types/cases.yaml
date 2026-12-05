@@ -1,0 +1,9 @@
+- case_code: TC_TYPE_UNKNOWN_001
+  name: 未知类型
+  path: 类型/未知
+  case_type: 冒烟用例
+  priority: Level1
+  content:
+    steps:
+      - step: 执行
+        expected: 成功

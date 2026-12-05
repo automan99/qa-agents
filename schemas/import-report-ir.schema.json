@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "import-report-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": [
+        "artifact_type",
+        "import_id",
+        "source_format",
+        "source_root",
+        "importer_version",
+        "profile",
+        "summary",
+        "files",
+        "unresolved"
+      ],
+      "properties": {
+        "artifact_type": { "const": "import_report_ir" },
+        "import_id": { "type": "string", "minLength": 1 },
+        "source_format": { "enum": ["case-yaml-v2", "case-json-v2"] },
+        "source_root": { "type": "string", "minLength": 1 },
+        "importer_version": { "type": "string", "minLength": 1 },
+        "profile": { "enum": ["legacy-yaml"] },
+        "publish_eligible": { "type": "boolean" },
+        "summary": {
+          "type": "object",
+          "required": [
+            "total",
+            "mapped",
+            "defaulted",
+            "unresolved",
+            "ambiguous",
+            "skipped"
+          ],
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "mapped": { "type": "integer", "minimum": 0 },
+            "defaulted": { "type": "integer", "minimum": 0 },
+            "unresolved": { "type": "integer", "minimum": 0 },
+            "ambiguous": { "type": "integer", "minimum": 0 },
+            "skipped": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": true
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "source_path",
+              "source_hash",
+              "case_id",
+              "status",
+              "mapped_fields",
+              "defaulted_fields",
+              "unresolved_fields",
+              "warnings"
+            ],
+            "properties": {
+              "source_path": { "type": "string", "minLength": 1 },
+              "source_hash": {
+                "type": "string",
+                "pattern": "^sha256:[a-f0-9]{64}$"
+              },
+              "case_id": { "type": ["string", "null"] },
+              "status": {
+                "enum": [
+                  "mapped",
+                  "defaulted",
+                  "unresolved",
+                  "ambiguous",
+                  "skipped"
+                ]
+              },
+              "mapped_fields": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "defaulted_fields": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "unresolved_fields": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "skipped_fields": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "warnings": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "unresolved": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["case_id", "field", "reason"],
+            "properties": {
+              "case_id": { "type": ["string", "null"] },
+              "field": { "type": "string", "minLength": 1 },
+              "reason": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": true
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "additionalProperties": true
+    }
+  ]
+}

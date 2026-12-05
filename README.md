@@ -2,7 +2,7 @@
 
 这是一个跑在 **Claude Code** 和 **DeepSeek Harness (DSH)** 上的 AI 原生测试设计与变更保障插件。
 
-它负责产出验收测试设计文档、结构化 IR、可追溯性、质量门禁证据和增量变更集；也能把文档解析成 Document/Interface IR、选择并检查规则、计算设计与变更指标、按黄金阈值评估运行结果，以及检索或挖掘经验。它只做设计与保障，不生成、也不执行测试代码。
+它负责产出验收测试设计文档、结构化 IR、可追溯性、质量门禁证据和增量变更集；也能把文档解析成 Document/Interface IR、选择并检查规则、计算设计与变更指标、按黄金阈值评估运行结果，以及检索或挖掘经验。它还提供可选的自动化保障入口：把已批准的用例导出为 Case YAML v2、导入存量 YAML、生成统一的工作流计划；本期仍不生成、也不执行测试代码。
 
 ## 状态
 
@@ -15,9 +15,10 @@
 - M5：分层 Domain/Project/User 规则加载，带作用域目录校验和结构化的强制冲突报告；用标准库解析 PDF/DOCX/XLSX 并生成 Document IR；`ATD_ALLOWED_ROOTS` 路径允许列表、解析阶段对 secrets/PII 脱敏，以及 Claude Code/DSH 的 pre-tool-use 防护；强制产物按 `draft → validating → review_pending → approved → published` 流转，包含哈希封存和已发布产物不可变；28 篇文档的黄金语料及 CLI 端到端测试；以及录制的模型 prompt/JSON 契约测试。
 - M6：深度 OpenAPI Interface IR（components、本地 `$ref`、循环、请求体、响应 schema、operation 元数据）；黄金语料期望，外加 ORD-001 参考运行和 `run_golden_eval.ts`；带文件锁、日志恢复和 `migrate-run` 的生命周期事务；对评审/回归报告做批准证据检查；自定义脱敏模式与 `--block-on-redactions`；显式拒绝旧式 `.doc/.xls`；DSH 能力检查则采用默认拒绝（fail closed）策略。
 - v2 覆盖义务与质量：受治理的覆盖项目录、确定性义务台账、处置/豁免、双推导独立评审、ISO/IEC/IEEE 29119-3 字段与 ISTQB 九项质量标准、风险分层出闸，以及供旧运行继续校验的 legacy profile。
-- Claude Code 同时打包 `/atd-test-design:design` 和 `/atd-test-design:change`。
+- Claude Code 打包统一入口 `/atd-test-design:run` 和用例命令 `/atd-test-design:cases`，
+  并保留 `/atd-test-design:design` 与 `/atd-test-design:change` 作为显式别名。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
-  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 47 个工具、59 个技能、2 个 hook、2 个工作流工具（`atd_console`
+  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 51 个工具、59 个技能、2 个 hook、2 个工作流工具（`atd_console`
   加入后宿主级 `apply()` 需重跑，见 `evaluation/dsh-live-verification.md`）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
 
@@ -70,6 +71,24 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 - 二进制文档同样支持 `doc-diff`。
 - 无 Python 依赖；外部可选命令为 `pdftotext` 与 `antiword`。
 
+## Case YAML 与统一入口（预览）
+
+本期新增可选的自动化保障入口；它不执行测试代码，只把设计产物转成可交付的 Case YAML，并生成统一的运行计划。
+
+- `plan-workflow`：确定性 Run Router，输出 `workflow-plan-ir`，区分首次设计/变更/自动化；有歧义时先确认，确认前不建 run、不执行。
+- `import-cases`：Case YAML v2 → run 内 `test-case-ir.json` + `import-report-ir.json`；存量 YAML 不改写，缺失字段进 `unresolved`，不编造。
+- `export-cases`：run 内 IR → Case YAML v2；符合 cospowers 机检口径（`case_type` 五枚举、`priority` BVT/Level1–3、ATD 字段进 `extension_fields`、不写顶层 `test_type`）。
+- `map-legacy-cases`：用显式映射补齐 legacy 用例的需求/测试点/设计方法/测试数据；全部完整后解除 `publish_eligible: false`。
+- 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`。
+- **未实现**：pytest/lingce 执行，以及 `automation` / `automation-change` 子工作流的实际执行。计划里会出现这些 step，但宿主命令会明确说明未接线，不会伪造执行。
+
+```bash
+node --import tsx tools/atd/cli.ts plan-workflow --project order --doc prd.md --automation full --json
+node --import tsx tools/atd/cli.ts import-cases --source cases/order --run-dir <run> --project order --json
+node --import tsx tools/atd/cli.ts export-cases --ir <run>/artifacts/test-case-ir.json --out cases/order
+node --import tsx tools/atd/cli.ts map-legacy-cases --run-dir <run> --mapping mapping.json --apply
+```
+
 ## 构建
 
 ```bash
@@ -107,11 +126,18 @@ npm --prefix console test
 先构建，再用宿主的插件命令把 `dist/claude-code/` 安装为本地插件。插件提供以下命令：
 
 ```
+/atd-test-design:run <doc1.md> [doc2.md ...] [--project NAME] [--automation off|auto|full] [--intent auto|design|change|automation]
+/atd-test-design:cases import <source> --run-dir <run> --project <id>
+/atd-test-design:cases export <test-case-ir.json> --out <dir>
 /atd-test-design:design <doc1.md> [doc2.md ...] [--project NAME]
 /atd-test-design:change <new-doc1.md> [new-doc2.md ...] --project NAME --baseline PATH
 ```
 
-`design` 跑完 A1–A9 和 G1–G5，最多修复两轮。`change` 跑 C1–C7：文档差异 → 语义变更 → 影响分析 → 变更集 → 增量设计 → 回归评审（C-G4）→ 新基线。
+`run` 是统一入口：`plan-workflow` 生成计划并等待确认，再按 step 执行首次设计或变更；
+用户不需要自己选择 first-design / change / automation。`design` 和 `change` 保留为显式别名。
+`cases` 把仓库 Case YAML 导入运行的 `test-case-ir.json`（同时写 `import-report-ir.json`），
+或把运行 IR 导出为 Case YAML。`design` 跑完 A1–A9 和 G1–G5，最多修复两轮。`change` 跑
+C1–C7：文档差异 → 语义变更 → 影响分析 → 变更集 → 增量设计 → 回归评审（C-G4）→ 新基线。
 
 ## DSH（Cordis 插件包：Web + Desktop）
 
@@ -127,7 +153,7 @@ dsh --profile web --dump-config
 dsh plugin --profile desktop add ./dist/dsh
 ```
 
-它声明 `dsh.bundle.patch`，通过 Cordis 注册 `atd_*` 工具和技能，并在宿主存在工作流引擎时暴露 `atd_run_design_workflow` / `atd_run_change_workflow`。宿主的 subagent/workflow 工具驱动角色执行；否则 `atd-pipeline` 技能回退为顺序执行各阶段。
+它声明 `dsh.bundle.patch`，通过 Cordis 注册 `atd_*` 工具和技能，并在宿主存在工作流引擎时暴露 `atd_run_design_workflow` / `atd_run_change_workflow`。统一入口与用例转换由 `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases` 承接。宿主的 subagent/workflow 工具驱动角色执行；否则 `atd-pipeline` 技能回退为顺序执行各阶段。
 
 DSH 下的控制台由 `atd_console` 工具接线：`start` 启动本地实例并返回带 token 的 URL，`stop` 结束实例，`status` 查询状态。实例文件与 Claude Code 相同（`.atd/console.json`，0600）。
 

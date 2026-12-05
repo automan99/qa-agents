@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "legacy-mapping-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": [
+        "artifact_type",
+        "mapping_id",
+        "run_dir",
+        "mapping_file",
+        "mapping_hash",
+        "applied",
+        "summary",
+        "cases",
+        "publish_eligible"
+      ],
+      "properties": {
+        "artifact_type": { "const": "legacy_mapping_ir" },
+        "mapping_id": { "type": "string", "minLength": 1 },
+        "run_dir": { "type": "string", "minLength": 1 },
+        "mapping_file": { "type": "string", "minLength": 1 },
+        "mapping_hash": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "applied": { "type": "boolean" },
+        "summary": {
+          "type": "object",
+          "required": ["total_cases", "mapped", "partial", "unknown"],
+          "properties": {
+            "total_cases": { "type": "integer", "minimum": 0 },
+            "mapped": { "type": "integer", "minimum": 0 },
+            "partial": { "type": "integer", "minimum": 0 },
+            "unknown": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": true
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "case_id",
+              "applied_fields",
+              "skipped_fields",
+              "remaining_unresolved"
+            ],
+            "properties": {
+              "case_id": { "type": "string", "minLength": 1 },
+              "applied_fields": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "skipped_fields": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "remaining_unresolved": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "publish_eligible": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    }
+  ]
+}

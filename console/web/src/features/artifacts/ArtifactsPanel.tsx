@@ -13,6 +13,8 @@ import { RequirementsView } from './RequirementsView';
 import { StrategyView } from './StrategyView';
 import { TestPointsView } from './TestPointsView';
 import { TestCasesView } from './TestCasesView';
+import { WorkflowPlanView } from './WorkflowPlanView';
+import { ImportReportView, LegacyMappingView } from './ImportReportView';
 import { apiErrorMessage } from './format';
 
 export interface ArtifactsPanelProps {
@@ -46,6 +48,12 @@ function ArtifactRenderer({
       return <TestPointsView projectId={projectId} runId={runId} />;
     case 'test_cases':
       return <TestCasesView projectId={projectId} runId={runId} />;
+    case 'workflow_plan':
+      return <WorkflowPlanView projectId={projectId} runId={runId} />;
+    case 'import_report':
+      return <ImportReportView projectId={projectId} runId={runId} />;
+    case 'legacy_mapping':
+      return <LegacyMappingView projectId={projectId} runId={runId} />;
     default:
       return (
         <EmptyState
