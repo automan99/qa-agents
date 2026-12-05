@@ -11,6 +11,8 @@ import type { ArtifactRenderKind } from './artifactKinds';
 import { RawJsonToggle } from './RawJsonToggle';
 import { RequirementsView } from './RequirementsView';
 import { StrategyView } from './StrategyView';
+import { TestPointsView } from './TestPointsView';
+import { TestCasesView } from './TestCasesView';
 import { apiErrorMessage } from './format';
 
 export interface ArtifactsPanelProps {
@@ -24,15 +26,6 @@ interface Rail {
   label: string;
   count: number;
   entry: ArtifactEntry | undefined;
-}
-
-function PendingView({ label }: { label: string }) {
-  return (
-    <EmptyState
-      title={`${label}视图尚未接入`}
-      description="该产物类型的专用视图将在后续任务中补全。"
-    />
-  );
 }
 
 function ArtifactRenderer({
@@ -50,9 +43,9 @@ function ArtifactRenderer({
     case 'strategy':
       return <StrategyView projectId={projectId} runId={runId} />;
     case 'test_points':
-      return <PendingView label="测试点" />;
+      return <TestPointsView projectId={projectId} runId={runId} />;
     case 'test_cases':
-      return <PendingView label="测试用例" />;
+      return <TestCasesView projectId={projectId} runId={runId} />;
     default:
       return (
         <EmptyState
