@@ -1,0 +1,29 @@
+{
+  "artifact_id": "PFR-AUTO-001",
+  "artifact_type": "preflight_report_ir",
+  "schema_version": "1.0",
+  "project_id": "auto-001",
+  "task_id": "AUTO-001",
+  "source_refs": [
+    {
+      "artifact": "run.json"
+    }
+  ],
+  "created_by": "atd-tool-plane",
+  "created_at": "2026-01-01T00:00:00Z",
+  "version": 1,
+  "status": "pass",
+  "quality_status": "passed",
+  "provider": "mock-pytest",
+  "provider_version": "1.0.0",
+  "env_fingerprint": null,
+  "checks": [
+    {
+      "check": "mock_provider",
+      "status": "pass",
+      "detail": "deterministic mock; not a real execution"
+    }
+  ],
+  "blocking": [],
+  "content_hash": "sha256:593e66ce32c9492ea666c66a89ed29d7c8a33581ea43d9e852d42e56405ba8c2"
+}

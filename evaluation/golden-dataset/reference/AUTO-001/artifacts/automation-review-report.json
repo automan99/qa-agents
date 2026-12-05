@@ -1,0 +1,36 @@
+{
+  "artifact_id": "AURV-AUTO-001",
+  "artifact_type": "automation_review_report",
+  "schema_version": "1.0",
+  "project_id": "auto-001",
+  "task_id": "AUTO-001",
+  "source_refs": [
+    {
+      "artifact_type": "automation_plan_ir",
+      "path": "artifacts/automation-plan-ir.json"
+    },
+    {
+      "artifact_type": "code_manifest",
+      "path": "artifacts/code-manifest.json"
+    },
+    {
+      "artifact_type": "execution_report_ir",
+      "path": "artifacts/execution-report-ir.json"
+    }
+  ],
+  "created_by": "automation-golden",
+  "created_at": "2026-01-01T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:4ed833b55c29fb4ecba4fa4d1e4de2ac13b4218524f3445ad626cbb8f3b27906",
+  "status": "approved",
+  "quality_status": "passed",
+  "reviewer_role": "independent-reviewer",
+  "verdict": "pass",
+  "input_manifest_hash": "sha256:341aac58cecfefdbdf42ecdca41bd3075e680a7a39a036f9f396406e515c1ebf",
+  "findings": [],
+  "target_artifacts": [
+    "tests/order/test_tc_1.py",
+    "tests/order/test_tc_2.py",
+    "conftest.py"
+  ]
+}

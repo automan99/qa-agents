@@ -1,0 +1,67 @@
+{
+  "artifact_id": "FLIR-7403ad9978a9",
+  "artifact_type": "flake_report_ir",
+  "schema_version": "1.0",
+  "project_id": "auto-001",
+  "task_id": "AUTO-001",
+  "source_refs": [
+    {
+      "artifact_type": "execution_report_ir",
+      "path": "artifacts/execution-report-ir.json"
+    },
+    {
+      "artifact_type": "test_case_ir",
+      "path": "artifacts/test-case-ir.json"
+    }
+  ],
+  "created_by": "automation-golden",
+  "created_at": "2026-01-01T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:423cdce3cc0f0b76064b304086a99e7521b52df4b685dce9d2b5aa2e1c5477a6",
+  "status": "approved",
+  "quality_status": "passed",
+  "cases": [
+    {
+      "case_id": "TC-ORD-001",
+      "code_manifest_hash": "sha256:25e1f2d4bd3c3dbc4aa27d0ae733a93af692c372132deeb74d1d6d9ddb8466e9",
+      "env_fingerprint": null,
+      "attempts": 1,
+      "statuses": [
+        "passed"
+      ],
+      "passed_count": 1,
+      "failed_count": 0,
+      "error_count": 0,
+      "skipped_count": 0,
+      "blocked_count": 0,
+      "flaky": false,
+      "pass_rate": 1,
+      "last_status": "passed",
+      "risk": "high"
+    },
+    {
+      "case_id": "TC-ORD-002",
+      "code_manifest_hash": "sha256:25e1f2d4bd3c3dbc4aa27d0ae733a93af692c372132deeb74d1d6d9ddb8466e9",
+      "env_fingerprint": null,
+      "attempts": 1,
+      "statuses": [
+        "passed"
+      ],
+      "passed_count": 1,
+      "failed_count": 0,
+      "error_count": 0,
+      "skipped_count": 0,
+      "blocked_count": 0,
+      "flaky": false,
+      "pass_rate": 1,
+      "last_status": "passed",
+      "risk": "low"
+    }
+  ],
+  "summary": {
+    "total": 2,
+    "flaky": 0,
+    "high_risk_flaky": 0,
+    "quarantined": 0
+  }
+}

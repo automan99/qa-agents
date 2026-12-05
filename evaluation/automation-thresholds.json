@@ -1,0 +1,8 @@
+{
+  "AUTO-001": {
+    "designed": 1.0,
+    "automated": 1.0,
+    "verified": 1.0,
+    "max_flaky": 0
+  }
+}

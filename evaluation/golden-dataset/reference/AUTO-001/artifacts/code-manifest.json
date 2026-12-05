@@ -1,0 +1,76 @@
+{
+  "artifact_id": "CMIR-25e1f2d4bd3c",
+  "artifact_type": "code_manifest",
+  "schema_version": "1.0",
+  "project_id": "auto-001",
+  "task_id": "AUTO-001",
+  "source_refs": [
+    {
+      "artifact_type": "automation_plan_ir",
+      "path": "artifacts/automation-plan-ir.json"
+    },
+    {
+      "artifact_type": "test_case_ir",
+      "path": "artifacts/test-case-ir.json"
+    }
+  ],
+  "created_by": "automation-golden",
+  "created_at": "2026-01-01T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:25e1f2d4bd3c3dbc4aa27d0ae733a93af692c372132deeb74d1d6d9ddb8466e9",
+  "status": "approved",
+  "quality_status": "passed",
+  "code_root": "workspace/code",
+  "artifacts": [
+    {
+      "path": "tests/order/test_tc_1.py",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:006a6ced7426a18523170edf406ac2b1f6219544cb464e355dd3bdf089bc228d",
+      "generated_by": {
+        "agent_id": "automation-scaffold",
+        "run_id": null
+      },
+      "source_case_ids": [
+        "TC-ORD-001"
+      ],
+      "keyword_ids": [
+        "KW-order-checkout-create"
+      ],
+      "dependencies": [],
+      "status": "validated"
+    },
+    {
+      "path": "tests/order/test_tc_2.py",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:f43c1b05f9484f2e50a1477131cc9b27313492f86f446417d102c404ad22c7b4",
+      "generated_by": {
+        "agent_id": "automation-scaffold",
+        "run_id": null
+      },
+      "source_case_ids": [
+        "TC-ORD-002"
+      ],
+      "keyword_ids": [
+        "KW-order-checkout-create"
+      ],
+      "dependencies": [],
+      "status": "validated"
+    },
+    {
+      "path": "conftest.py",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:953e0548aed0f5d81e20665c46b2224553834b7bc43a05d15dbf0e749e7885ba",
+      "generated_by": {
+        "agent_id": "automation-scaffold",
+        "run_id": null
+      },
+      "source_case_ids": [],
+      "keyword_ids": [],
+      "dependencies": [],
+      "status": "validated"
+    }
+  ]
+}

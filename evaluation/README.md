@@ -36,3 +36,15 @@ node --import tsx tools/atd/cli.ts eval \
 
 - `FX-001` —— 订单最低金额，故意留下 VIP 歧义；在歧义被确认之前，G1 预期会失败。
 - `FX-002` —— 干净的取消流程，包含权限和状态迁移。
+
+## 自动化黄金参考（AUTO-001）
+
+- `golden-dataset/reference/AUTO-001/` 是一次完整、确定性的自动化运行：两个用例（一个 P1、一个 P2）、一个关键字 `KW-order-checkout-create`、mock 执行（`mock-pytest`）与已封存基线。它不依赖 Python，也不包含绝对路径或密钥。
+- `automation-thresholds.json` 按 run 名给出覆盖率与 flake 阈值；`AUTO-001` 要求 `designed`、`automated`、`verified` 均为 1.0，`max_flaky` 为 0。
+- `run_automation_golden.ts` 校验每个产物的 schema 与 run manifest 中的文件哈希，运行 E-G1..E-G5 门禁模块（E-G3 显式传入 `allowMock: true`），再对照阈值检查覆盖率和 flake，最后输出 JSON 报告并以 0/1 退出。
+- `conformance/automation_invariants.ts` 提供 `runAutomationInvariants(runDir)`，只读地检查代码清单、执行/评审哈希绑定、发布目标文件、封存基线、高风险覆盖、计划关键字与门禁文件。变异测试复制参考 run 后逐项破坏，断言对应不变量失败。
+
+```bash
+node --import tsx evaluation/run_automation_golden.ts \
+  --run-dir evaluation/golden-dataset/reference/AUTO-001
+```

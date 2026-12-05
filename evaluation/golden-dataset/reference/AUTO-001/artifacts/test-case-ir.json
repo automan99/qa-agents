@@ -1,0 +1,96 @@
+{
+  "artifact_id": "TCIR-ORD-001",
+  "artifact_type": "test_case_ir",
+  "schema_version": "1.0",
+  "project_id": "auto-001",
+  "task_id": "AUTO-001",
+  "source_refs": [
+    {
+      "artifact": "requirements/ORD-001.md"
+    }
+  ],
+  "created_by": "automation-golden",
+  "created_at": "2026-01-01T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:2dbdcde3bd13610ef44aefed5b8554969aad515ca130cffd0e7fa815409a56a5",
+  "status": "approved",
+  "quality_status": "passed",
+  "test_cases": [
+    {
+      "case_id": "TC-ORD-001",
+      "title": "Checkout creates an order through the create keyword",
+      "module": "order",
+      "priority": "P1",
+      "test_type": "functional",
+      "design_method": "equivalence",
+      "preconditions": [
+        "the cart contains one item"
+      ],
+      "test_data": [
+        {
+          "sku": "SKU-001",
+          "quantity": 1
+        }
+      ],
+      "steps": [
+        "create the order through KW-order-checkout-create"
+      ],
+      "expected_results": [
+        "the order is created with an order id"
+      ],
+      "requirement_ids": [
+        "REQ-ORD-001"
+      ],
+      "test_point_ids": [
+        "TP-ORD-001"
+      ],
+      "risk_level": "HIGH",
+      "source_refs": [
+        {
+          "doc": "evaluation/golden-dataset/requirements/ORD-001.md"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved"
+    },
+    {
+      "case_id": "TC-ORD-002",
+      "title": "Checkout echoes the requested quantity",
+      "module": "order",
+      "priority": "P2",
+      "test_type": "functional",
+      "design_method": "equivalence",
+      "preconditions": [
+        "the cart contains one item"
+      ],
+      "test_data": [
+        {
+          "sku": "SKU-002",
+          "quantity": 2
+        }
+      ],
+      "steps": [
+        "create the order through KW-order-checkout-create"
+      ],
+      "expected_results": [
+        "the created order keeps the requested quantity"
+      ],
+      "requirement_ids": [
+        "REQ-ORD-002"
+      ],
+      "test_point_ids": [
+        "TP-ORD-002"
+      ],
+      "risk_level": "MEDIUM",
+      "source_refs": [
+        {
+          "doc": "evaluation/golden-dataset/requirements/ORD-001.md"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved"
+    }
+  ]
+}
