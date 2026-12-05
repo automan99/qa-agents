@@ -411,3 +411,110 @@ test('E-C-G3 allows mock evidence in a contract run when allowMock is passed', a
   });
   assert.equal(result.status, 'pass', result.blockers.join('; '));
 });
+
+test('E-C-G4 passes when the review covers affected cases and hashes match', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+  const result = checkAutomationChangeGate('E-C-G4', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.equal(result.status, 'pass', result.blockers.join('; '));
+});
+
+test('E-C-G4 blocks a review hash mismatch', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+
+  // 评审报告绑定篡改后的输入哈希：不得采信评审自报结论。
+  const reportPath = join(
+    run.runDir,
+    'artifacts',
+    'automation-review-report.json',
+  );
+  const report = loadJson(reportPath) as Dict;
+  report['input_manifest_hash'] = `sha256:${'0'.repeat(64)}`;
+  writeJsonAtomic(reportPath, report);
+
+  const result = checkAutomationChangeGate('E-C-G4', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes('review_input_hash_mismatch'),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G4 blocks a blocker finding', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+
+  const reportPath = join(
+    run.runDir,
+    'artifacts',
+    'automation-review-report.json',
+  );
+  const report = loadJson(reportPath) as Dict;
+  report['findings'] = [
+    {
+      code: 'ASSERTION_WEAK',
+      severity: 'blocker',
+      message: 'only checks the HTTP status code',
+    },
+  ];
+  writeJsonAtomic(reportPath, report);
+
+  const result = checkAutomationChangeGate('E-C-G4', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.some((blocker) =>
+      blocker.startsWith('review_finding_blocker:'),
+    ),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G4 blocks when review target does not include an affected code file', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+
+  const plan = loadJson(
+    join(run.runDir, 'artifacts', 'automation-plan-incremental-ir.json'),
+  ) as Dict;
+  const artifact = String(
+    (plan['items'] as Dict[])[0]?.['code_artifact'] ?? '',
+  );
+  assert.ok(artifact, 'fixture must contain at least one affected item');
+
+  // 评审覆盖清单漏掉受影响代码：不得把未评审的代码当作已复查。
+  const reportPath = join(
+    run.runDir,
+    'artifacts',
+    'automation-review-report.json',
+  );
+  const report = loadJson(reportPath) as Dict;
+  report['target_artifacts'] = (report['target_artifacts'] as string[]).filter(
+    (path) => path !== artifact,
+  );
+  writeJsonAtomic(reportPath, report);
+
+  const result = checkAutomationChangeGate('E-C-G4', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes(`review_target_missing: ${artifact}`),
+    result.blockers.join('; '),
+  );
+});

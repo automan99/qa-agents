@@ -29,6 +29,15 @@ export interface AutomationReviewGateResult {
   checked_at: string;
 }
 
+export interface AutomationReviewGateOptions {
+  /**
+   * 只要求这些用例必须有 passed 结果（增量门禁 E-C-G4 用它把 `case_not_passed`
+   * 收窄到受影响用例）。缺省沿用高风险（P0/P1）口径。它不会放宽评审结论、
+   * findings、输入哈希、静态校验、flake 或覆盖义务检查。
+   */
+  requiredCaseIds?: string[];
+}
+
 const ARTIFACTS_DIR = 'artifacts';
 const REVIEW_REPORT = 'automation-review-report.json';
 const CODE_MANIFEST = 'code-manifest.json';
@@ -306,7 +315,10 @@ function dedupe(values: string[]): string[] {
  * 计算 E-G4 门禁结果。只读取 run 目录、调用既有 `validateCode`，不执行 Python，
  * 也不写 `gates/E-G4.json`（由调用方负责）。
  */
-export function checkAutomationReviewGate(runDirInput: string): AutomationReviewGateResult {
+export function checkAutomationReviewGate(
+  runDirInput: string,
+  options: AutomationReviewGateOptions = {},
+): AutomationReviewGateResult {
   const runDir = resolve(runDirInput);
   const blockers: string[] = [];
   const warnings: string[] = [];
@@ -385,15 +397,26 @@ export function checkAutomationReviewGate(runDirInput: string): AutomationReview
   const codeRoot = codeRootOf(runDir, plan.data, manifest.data);
   const passed = passedCaseIds(latestRun(execution.data));
 
+  // `requiredCaseIds` 存在时，`case_not_passed` 只检查这些用例（增量门禁只
+  // 要求受影响用例）；缺省仍按高风险（P0/P1）口径。其余检查不因此放宽。
+  const requiredCaseIds =
+    options.requiredCaseIds === undefined
+      ? null
+      : new Set(options.requiredCaseIds);
+
   for (const testCase of dictArray(testCaseIr.data?.['test_cases'])) {
     const caseId = testCase['case_id'];
     const priority = testCase['priority'];
-    if (typeof caseId !== 'string' || !HIGH_PRIORITY.has(String(priority))) continue;
+    if (typeof caseId !== 'string') continue;
+    const highPriority = HIGH_PRIORITY.has(String(priority));
 
-    if (!passed.has(caseId)) {
+    const requiresPassed =
+      requiredCaseIds === null ? highPriority : requiredCaseIds.has(caseId);
+    if (requiresPassed && !passed.has(caseId)) {
       blockers.push(`case_not_passed: ${caseId}`);
     }
 
+    if (!highPriority) continue;
     const artifact = caseArtifacts.get(caseId);
     if (artifact) {
       const source = readCodeArtifact(codeRoot, artifact);

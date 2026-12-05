@@ -1,7 +1,7 @@
 /**
  * 增量自动化发布门禁（E-C-G1–E-C-G5）。
  *
- * 本切片实现 E-C-G1–E-C-G3：
+ * 本切片实现 E-C-G1–E-C-G4：
  * - E-C-G1：证明封存基线可复核、变更集存在且与基线 + 新 `test-case-ir`
  *   一致、增量计划覆盖新增/变更/移除用例，并且未受影响代码的当前哈希仍
  *   等于基线哈希。
@@ -11,8 +11,11 @@
  * - E-C-G3：回归执行结果覆盖增量计划的全部受影响用例（复用 E-G3 的归因、
  *   mock、flake 与 skip 检查，仅把必测集合收窄为 `affected_case_ids`）；
  *   未受影响用例不要求重跑，但必须由基线 manifest 的哈希逐项证明。
+ * - E-C-G4：复用 E-G4 评审门禁（结论、findings、输入哈希、静态校验、flake、
+ *   覆盖义务），只把 `case_not_passed` 收窄为受影响用例；评审报告
+ *   `target_artifacts` 必须覆盖增量计划中的每个受影响代码产物。
  *
- * 后续切片（E-C-G4–E-C-G5）在同一模块扩展。门禁只读取 run 目录、基线目录
+ * 后续切片（E-C-G5）在同一模块扩展。门禁只读取 run 目录、基线目录
  * 与既有工具平面，不执行 Python，也不修改代码；门禁结果不落盘，由 CLI 写
  * `gates/<gate>.json` 并 `recordGate`。
  */
@@ -20,6 +23,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { buildAutomationChangeSet } from './automation_change.js';
+import { checkAutomationReviewGate } from './automation_review.js';
 import { isHighRiskCase, isStubSource, validateCode } from './code_validate.js';
 import { isDict, loadJson, sha256File, utcNow } from './common.js';
 import { checkExecutionGate } from './execution_record.js';
@@ -57,6 +61,7 @@ const AUTOMATION_BASELINE_MANIFEST = 'automation-baseline-manifest.json';
 const LEGACY_BASELINE_MANIFEST = 'manifest.json';
 const CHANGE_SET = 'automation-change-set.json';
 const INCREMENTAL_PLAN = 'automation-plan-incremental-ir.json';
+const REVIEW_REPORT = 'automation-review-report.json';
 const RUN_PLAN = 'automation-plan-ir.json';
 const RUN_CASES = 'test-case-ir.json';
 const RUN_MANIFEST = 'code-manifest.json';
@@ -370,6 +375,84 @@ function resolveAllowMock(runDir: string, requested: boolean): boolean {
     : false;
 }
 
+interface IncrementalCases {
+  plan: Dict | null;
+  changeSet: Dict | null;
+  /** 必须重跑 / 重评审的用例集合（变更集 added ∪ changed）。 */
+  affectedCaseIds: string[];
+}
+
+/**
+ * 读取增量计划与变更集，并推导受影响用例集合。
+ *
+ * 必测集合不信任增量计划自报的 `affected_case_ids`：它缺失、被清空或含
+ * 多余条目都不得收窄集合。变更集不可用时门禁已阻断，退回计划自报集合仅
+ * 用于让后续检查仍然生效。E-C-G3（执行）与 E-C-G4（评审）共用本函数，
+ * 保证两处对“受影响”的口径一致。
+ */
+function resolveIncrementalCases(
+  runDir: string,
+  baselineDir: string,
+  options: AutomationChangeGateOptions,
+  blockers: string[],
+): IncrementalCases {
+  const incrementalPlanPath = join(runDir, ARTIFACTS_DIR, INCREMENTAL_PLAN);
+  let plan: Dict | null = null;
+  if (!isFile(incrementalPlanPath)) {
+    blockers.push('missing_incremental_plan');
+  } else {
+    try {
+      plan = loadJson(incrementalPlanPath);
+    } catch {
+      blockers.push('invalid_incremental_plan');
+    }
+  }
+
+  const changeSet = loadChangeSet(runDir, baselineDir, options, blockers);
+
+  // `affected_case_ids` 若存在必须是数组；非数组即视为计划非法。
+  let planAffectedCaseIds: string[] | null = null;
+  if (plan !== null) {
+    const declared = plan['affected_case_ids'];
+    if (declared === undefined) {
+      planAffectedCaseIds = [];
+    } else if (Array.isArray(declared)) {
+      planAffectedCaseIds = asStringArray(declared);
+    } else {
+      blockers.push('invalid_incremental_plan');
+    }
+  }
+
+  let affectedCaseIds: string[];
+  if (changeSet !== null) {
+    const cases = changeSet['cases'];
+    if (!isDict(cases)) {
+      // 变更集结构被破坏时不能把必测集合当成“空”而放行。
+      blockers.push('invalid_change_set');
+      affectedCaseIds = planAffectedCaseIds ?? [];
+    } else {
+      affectedCaseIds = dedupe([
+        ...asStringArray(cases['added']),
+        ...asStringArray(cases['changed']),
+      ]);
+    }
+  } else {
+    affectedCaseIds = planAffectedCaseIds ?? [];
+  }
+
+  // 增量计划必须覆盖必测集合；遗漏逐项显式阻断。
+  if (planAffectedCaseIds !== null) {
+    const declaredSet = new Set(planAffectedCaseIds);
+    for (const caseId of affectedCaseIds) {
+      if (!declaredSet.has(caseId)) {
+        blockers.push(`incremental_plan_missing_affected_case: ${caseId}`);
+      }
+    }
+  }
+
+  return { plan, changeSet, affectedCaseIds };
+}
+
 /**
  * 计算 E-C-G3：回归执行门禁。
  *
@@ -386,64 +469,13 @@ function checkIncrementalExecutionGate(
   blockers: string[],
   warnings: string[],
 ): void {
-  /* 1. 增量计划与变更集 ------------------------------------------ */
-  const incrementalPlanPath = join(runDir, ARTIFACTS_DIR, INCREMENTAL_PLAN);
-  let incrementalPlan: Dict | null = null;
-  if (!isFile(incrementalPlanPath)) {
-    blockers.push('missing_incremental_plan');
-  } else {
-    try {
-      incrementalPlan = loadJson(incrementalPlanPath);
-    } catch {
-      blockers.push('invalid_incremental_plan');
-    }
-  }
-
-  const changeSet = loadChangeSet(runDir, baselineDir, options, blockers);
-
-  // `affected_case_ids` 若存在必须是数组；非数组即视为计划非法。
-  let planAffectedCaseIds: string[] | null = null;
-  if (incrementalPlan !== null) {
-    const declared = incrementalPlan['affected_case_ids'];
-    if (declared === undefined) {
-      planAffectedCaseIds = [];
-    } else if (Array.isArray(declared)) {
-      planAffectedCaseIds = asStringArray(declared);
-    } else {
-      blockers.push('invalid_incremental_plan');
-    }
-  }
-
-  /* 2. 必测集合以变更集 added ∪ changed 为准 -------------------- */
-  // 不信任增量计划自报的 `affected_case_ids`：它缺失、被清空或含多余条目
-  // 都不得收窄必测集合。变更集本身不可用时门禁已阻断，退回计划自报集合
-  // 仅用于让执行检查仍然生效。
-  let requiredCaseIds: string[];
-  if (changeSet !== null) {
-    const cases = changeSet['cases'];
-    if (!isDict(cases)) {
-      // 变更集结构被破坏时不能把必测集合当成“空”而放行。
-      blockers.push('invalid_change_set');
-      requiredCaseIds = planAffectedCaseIds ?? [];
-    } else {
-      requiredCaseIds = dedupe([
-        ...asStringArray(cases['added']),
-        ...asStringArray(cases['changed']),
-      ]);
-    }
-  } else {
-    requiredCaseIds = planAffectedCaseIds ?? [];
-  }
-
-  // 增量计划必须覆盖必测集合；遗漏逐项显式阻断。
-  if (planAffectedCaseIds !== null) {
-    const declaredSet = new Set(planAffectedCaseIds);
-    for (const caseId of requiredCaseIds) {
-      if (!declaredSet.has(caseId)) {
-        blockers.push(`incremental_plan_missing_affected_case: ${caseId}`);
-      }
-    }
-  }
+  /* 1–2. 增量计划、变更集与必测集合 ---------------------------- */
+  const { changeSet, affectedCaseIds: requiredCaseIds } = resolveIncrementalCases(
+    runDir,
+    baselineDir,
+    options,
+    blockers,
+  );
 
   /* 3. 执行门禁：只要求必测用例有结果 --------------------------- */
   // 注意：必测集合收窄，但 blocked/未归因失败/无理由 skip 等质量检查
@@ -519,6 +551,61 @@ function checkIncrementalExecutionGate(
 }
 
 /**
+ * 计算 E-C-G4：回归评审门禁。
+ *
+ * 复用 E-G4 评审门禁的全部机器可验证证据（结论、findings、输入哈希、静态
+ * 校验、flake、覆盖义务），只通过 `requiredCaseIds` 把 `case_not_passed`
+ * 收窄到受影响用例：未受影响用例由基线哈希证明，不要求重新评审通过。
+ * 另外要求评审报告 `target_artifacts` 覆盖增量计划中的每个受影响
+ * `code_artifact`，否则视为未评审。
+ */
+function checkIncrementalReviewGate(
+  runDir: string,
+  baselineDir: string,
+  options: AutomationChangeGateOptions,
+  blockers: string[],
+  warnings: string[],
+): void {
+  const { plan, affectedCaseIds } = resolveIncrementalCases(
+    runDir,
+    baselineDir,
+    options,
+    blockers,
+  );
+
+  /* 1. 评审门禁：只要求受影响用例有 passed 结果 ------------------ */
+  const review = checkAutomationReviewGate(runDir, {
+    requiredCaseIds: affectedCaseIds,
+  });
+  for (const blocker of review.blockers) blockers.push(blocker);
+  for (const warning of review.warnings) warnings.push(warning);
+
+  /* 2. 评审覆盖清单必须包含每个受影响代码产物 ------------------- */
+  if (plan === null) return;
+  const report = readJsonIfFile(join(runDir, ARTIFACTS_DIR, REVIEW_REPORT));
+  // 报告缺失或不可解析时评审门禁已阻断，这里不再重复报缺失。
+  if (report === null) return;
+
+  const targets = new Set(asStringArray(report['target_artifacts']));
+  const affectedSet = new Set(affectedCaseIds);
+  const affectedArtifacts = new Set<string>();
+  for (const item of asDictArray(plan['items'])) {
+    const caseId = nonEmptyString(item['case_id']);
+    // 计划项应全部属于受影响用例；集合可用时只取受影响项。
+    if (caseId !== null && affectedSet.size > 0 && !affectedSet.has(caseId)) {
+      continue;
+    }
+    const artifact = nonEmptyString(item['code_artifact']);
+    if (artifact !== null) affectedArtifacts.add(artifact);
+  }
+  for (const artifact of affectedArtifacts) {
+    if (!targets.has(artifact)) {
+      blockers.push(`review_target_missing: ${artifact}`);
+    }
+  }
+}
+
+/**
  * 计算 E-C-G1。结果不落盘；由 CLI 写 `gates/<gate>.json` 并 `recordGate`。
  */
 export function checkAutomationChangeGate(
@@ -546,6 +633,26 @@ export function checkAutomationChangeGate(
     const blockers: string[] = [];
     const warnings: string[] = [];
     checkIncrementalExecutionGate(
+      runDir,
+      baselineDir,
+      options,
+      blockers,
+      warnings,
+    );
+    const finalBlockers = dedupe(blockers);
+    return {
+      gate,
+      status: finalBlockers.length === 0 ? 'pass' : 'fail',
+      blockers: finalBlockers,
+      warnings: dedupe(warnings),
+      checked_at: utcNow(),
+    };
+  }
+
+  if (gate === 'E-C-G4') {
+    const blockers: string[] = [];
+    const warnings: string[] = [];
+    checkIncrementalReviewGate(
       runDir,
       baselineDir,
       options,
