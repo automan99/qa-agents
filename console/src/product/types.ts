@@ -77,3 +77,47 @@ export interface ProductFileView extends ProductFileEntry {
   binary: boolean;
   truncated: boolean;
 }
+
+export interface RequirementSummary {
+  id: string;
+  name: string;
+  caseCount: number;
+  draftCount: number | null;
+  publishedCount: number | null;
+  scriptCount: number;
+  unlinkedScriptCount: number;
+  designFileCount: number;
+  hasDesign: boolean;
+  lastCommit: CommitSummary | null;
+  uncommitted: boolean;
+  linkedRun: { projectId: string; runId: string } | null;
+}
+
+export interface RequirementDetail extends RequirementSummary {
+  designFiles: ProductFileEntry[];
+  cases: ProductCaseSummary[];
+  scripts: ProductScriptSummary[];
+  keywordFiles: ProductFileEntry[];
+  resourceFiles: ProductFileEntry[];
+  commits: CommitSummary[];
+  linkedRuns: { projectId: string; runId: string }[];
+}
+
+export interface ProductOverview {
+  productRoot: string;
+  pluginRoot: string;
+  branch: string | null;
+  lastCommit: CommitSummary | null;
+  gitAvailable: boolean;
+  uncommittedCount: number;
+  counts: {
+    requirements: number;
+    cases: number;
+    scripts: number;
+    designFiles: number;
+    keywordFiles: number;
+    resourceFiles: number;
+  };
+  requirements: RequirementSummary[];
+  warnings: string[];
+}
