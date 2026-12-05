@@ -263,8 +263,12 @@ export function checkAutomationInvariants(
     );
   }
 
-  /* 4. E-G5 pass ⇒ 评审输入哈希 + 基线 manifest files[] ------------ */
-  if (recordedGateStatus(runDir, runMetadata, 'E-G5') === 'pass') {
+  /* 4. E-G5 必须 pass；基线 manifest 独立要求且锚定哈希 ----------- */
+  const eg5 = recordedGateStatus(runDir, runMetadata, 'E-G5');
+  if (eg5 !== 'pass') {
+    // 删除或回退 E-G5 不能绕过评审/封存锚定。
+    problems.push(`automation: E-G5 not pass: ${eg5 ?? 'missing'}`);
+  } else {
     const review = readJsonIfPresent(
       join(runDir, 'artifacts', 'automation-review-report.json'),
     );
@@ -281,36 +285,75 @@ export function checkAutomationInvariants(
         problems.push('automation: review input_manifest_hash mismatch');
       }
     }
+  }
 
-    if (!isObj(baseline)) {
-      problems.push('automation: missing automation-baseline-manifest.json');
-    } else {
-      for (const item of list(baseline['files'])) {
-        if (!isObj(item)) {
-          problems.push(
-            'automation: baseline manifest file entry is not an object',
-          );
-          continue;
-        }
-        const relative = item['path'];
-        if (typeof relative !== 'string' || relative.trim() === '') {
-          problems.push(
-            'automation: baseline manifest file entry missing path',
-          );
-          continue;
-        }
-        const expected = item['sha256'];
-        const actual = fileSha256(join(runDir, relative));
-        if (
-          typeof expected !== 'string' ||
-          expected.trim() === '' ||
-          actual === null ||
-          actual !== expected
-        ) {
-          problems.push(
-            `automation: baseline file hash mismatch: ${relative}`,
-          );
-        }
+  // 基线 manifest 与 E-G5 独立要求：缺门禁文件不能绕过封存锚定。
+  if (!isObj(baseline)) {
+    problems.push('automation: missing automation-baseline-manifest.json');
+  } else {
+    const baselineFiles = list(baseline['files']);
+    if (baselineFiles.length === 0) {
+      problems.push('automation: baseline manifest files[] is empty');
+    }
+    for (const item of baselineFiles) {
+      if (!isObj(item)) {
+        problems.push(
+          'automation: baseline manifest file entry is not an object',
+        );
+        continue;
+      }
+      const relative = item['path'];
+      if (typeof relative !== 'string' || relative.trim() === '') {
+        problems.push(
+          'automation: baseline manifest file entry missing path',
+        );
+        continue;
+      }
+      const expected = item['sha256'];
+      const actual = fileSha256(join(runDir, relative));
+      if (
+        typeof expected !== 'string' ||
+        expected.trim() === '' ||
+        actual === null ||
+        actual !== expected
+      ) {
+        problems.push(
+          `automation: baseline file hash mismatch: ${relative}`,
+        );
+      }
+    }
+
+    // code_files[] 独立交叉校验：即使 files[] 被清空或伪造也不能放过代码漂移。
+    for (const item of list(baseline['code_files'])) {
+      if (!isObj(item)) {
+        problems.push(
+          'automation: baseline manifest code_files entry is not an object',
+        );
+        continue;
+      }
+      const relative = item['path'];
+      const sourcePath = item['source_path'];
+      const label =
+        typeof relative === 'string' && relative.trim() !== ''
+          ? relative
+          : typeof sourcePath === 'string' && sourcePath.trim() !== ''
+            ? sourcePath
+            : '<unknown>';
+      let target: string | null = null;
+      if (typeof sourcePath === 'string' && sourcePath.trim() !== '') {
+        target = join(runDir, sourcePath);
+      } else if (typeof relative === 'string' && relative.trim() !== '') {
+        target = join(codeRoot, relative);
+      }
+      const expected = item['sha256'];
+      const actual = target === null ? null : fileSha256(target);
+      if (
+        typeof expected !== 'string' ||
+        expected.trim() === '' ||
+        actual === null ||
+        actual !== expected
+      ) {
+        problems.push(`automation: baseline code hash mismatch: ${label}`);
       }
     }
   }
