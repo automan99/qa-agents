@@ -1,11 +1,10 @@
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { GuidePage } from '../features/guide';
 import { ProductPage, RequirementPage } from '../features/product';
 import { RunDetailPage, RunListPage } from '../features/run';
 import { RulesPage } from '../features/rules';
 import {
   AgentsCatalogPage,
-  ArtifactLibraryPage,
   SkillsCatalogPage,
 } from '../features/assets';
 import { SettingsPage } from '../features/settings';
@@ -23,12 +22,13 @@ function NotFoundPage() {
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<GuidePage />} />
+      <Route path="/" element={<Navigate to="/runs" replace />} />
+      <Route path="/guide" element={<GuidePage />} />
       <Route path="/runs" element={<RunListPage />} />
       <Route path="/runs/:projectId/:runId/*" element={<RunDetailPage />} />
       <Route path="/product" element={<ProductPage />} />
       <Route path="/product/requirement" element={<RequirementPage />} />
-      <Route path="/artifacts" element={<ArtifactLibraryPage />} />
+      <Route path="/artifacts" element={<Navigate to="/runs" replace />} />
       <Route path="/agents" element={<AgentsCatalogPage />} />
       <Route path="/skills" element={<SkillsCatalogPage />} />
       <Route path="/rules" element={<RulesPage />} />

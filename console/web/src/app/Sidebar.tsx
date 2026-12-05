@@ -23,21 +23,23 @@ interface NavGroup {
 
 const GROUPS: NavGroup[] = [
   {
-    label: '概览',
-    items: [{ to: '/', label: '指引', icon: Compass }],
-  },
-  {
-    label: '运行',
-    items: [{ to: '/runs', label: '运行列表', icon: Play }],
-  },
-  {
-    label: '资产',
+    label: '工作',
     items: [
-      { to: '/artifacts', label: '产物库', icon: Layers },
-      { to: '/agents', label: '代理', icon: Users },
+      { to: '/runs', label: '运行', icon: Play },
+      { to: '/product', label: '产品', icon: Layers },
+    ],
+  },
+  {
+    label: '能力',
+    items: [
+      { to: '/agents', label: 'Agent', icon: Users },
       { to: '/skills', label: '技能', icon: BookOpen },
       { to: '/rules', label: '规则', icon: ListChecks },
     ],
+  },
+  {
+    label: '帮助',
+    items: [{ to: '/guide', label: '指引', icon: Compass }],
   },
 ];
 
@@ -65,14 +67,14 @@ export function Sidebar() {
     <aside className="sticky top-0 flex h-screen w-[var(--sidebar-width)] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] px-3 py-4">
       <div className="flex items-center gap-2.5 px-2 pb-5">
         <div className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-[var(--accent)] text-[13px] font-semibold text-white">
-          A
+          灵
         </div>
         <div className="min-w-0">
           <p className="truncate text-[13px] font-semibold tracking-[-0.01em]">
-            ATD
+            灵测平台
           </p>
           <p className="truncate text-[10.5px] text-[var(--text-muted)]">
-            本地实例
+            本地工作台
           </p>
         </div>
       </div>

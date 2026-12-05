@@ -7,11 +7,12 @@ interface TopbarProps {
 }
 
 function pageLabel(pathname: string): string {
-  if (pathname === '/') return '指引';
+  if (pathname.startsWith('/product/requirement')) return '需求详情';
+  if (pathname.startsWith('/product')) return '产品';
   if (pathname.startsWith('/runs/')) return '运行详情';
   if (pathname.startsWith('/runs')) return '运行列表';
-  if (pathname.startsWith('/artifacts')) return '产物库';
-  if (pathname.startsWith('/agents')) return '代理';
+  if (pathname.startsWith('/guide')) return '帮助';
+  if (pathname.startsWith('/agents')) return 'Agent';
   if (pathname.startsWith('/skills')) return '技能';
   if (pathname.startsWith('/rules')) return '规则';
   if (pathname.startsWith('/settings')) return '设置';

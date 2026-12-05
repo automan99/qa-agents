@@ -3,17 +3,41 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
+import { http, HttpResponse } from 'msw';
+import { server } from '../test/msw';
 import { App } from './App';
 import { ArtifactsPanel } from '../features/artifacts';
 import { RunDetailPage, RunListPage } from '../features/run';
 import { RulesPage } from '../features/rules';
 import { GuidePage } from '../features/guide';
-import {
-  AgentsCatalogPage,
-  ArtifactLibraryPage,
-  SkillsCatalogPage,
-} from '../features/assets';
+import { ProductPage, RequirementPage } from '../features/product';
+import { AgentsCatalogPage, SkillsCatalogPage } from '../features/assets';
 import { SettingsPage } from '../features/settings';
+
+const emptyOverview = {
+  productRoot: '/product',
+  pluginRoot: '/plugin',
+  productDirs: {
+    cases: 'cases',
+    specs: 'specs',
+    keywords: 'keywords',
+    resources: 'resources',
+  },
+  branch: 'main',
+  lastCommit: null,
+  gitAvailable: true,
+  uncommittedCount: 0,
+  counts: {
+    requirements: 0,
+    cases: 0,
+    scripts: 0,
+    designFiles: 0,
+    keywordFiles: 0,
+    resourceFiles: 0,
+  },
+  requirements: [],
+  warnings: [],
+};
 
 function renderUi(ui: ReactElement, route = '/') {
   const client = new QueryClient({
@@ -27,13 +51,32 @@ function renderUi(ui: ReactElement, route = '/') {
 }
 
 describe('app routes and shell', () => {
-  it('marks the run nav item active and renders the run stub', () => {
+  it('lands on the run list and marks the run nav item active', async () => {
     renderUi(<App />, '/runs');
     const sidebar = screen.getByRole('navigation', { name: '主导航' });
-    const runLink = within(sidebar).getByRole('link', { name: '运行列表' });
+    const runLink = within(sidebar).getByRole('link', { name: '运行' });
 
     expect(runLink).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('heading', { name: '运行列表' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: '运行列表' }),
+    ).toBeInTheDocument();
+  });
+
+  it('redirects / to the run list and opens the product page from the sidebar', async () => {
+    server.use(
+      http.get('/api/product/overview', () =>
+        HttpResponse.json(emptyOverview),
+      ),
+    );
+    renderUi(<App />, '/');
+
+    expect(
+      await screen.findByRole('heading', { name: '运行列表' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: '产品' }));
+    expect(
+      await screen.findByRole('heading', { name: '产品' }),
+    ).toBeInTheDocument();
   });
 
   it('navigates through the sidebar', () => {
@@ -49,12 +92,13 @@ describe('app routes and shell', () => {
 
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
     const dialog = screen.getByRole('dialog', { name: '命令面板' });
-    expect(within(dialog).getByText('产物库')).toBeInTheDocument();
+    expect(within(dialog).queryByText('产物库')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('产品')).toBeInTheDocument();
     expect(within(dialog).getByText('设置')).toBeInTheDocument();
 
     const input = within(dialog).getByLabelText('搜索页面');
     fireEvent.change(input, { target: { value: '规则' } });
-    expect(within(dialog).queryByText('代理')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('产品')).not.toBeInTheDocument();
 
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(screen.getByRole('tab', { name: '规则库' })).toBeInTheDocument();
@@ -65,6 +109,13 @@ describe('app routes and shell', () => {
     expect(screen.getByText('页面不存在')).toBeInTheDocument();
   });
 
+  it('uses a full-width content wrapper', () => {
+    const { container } = renderUi(<App />, '/runs');
+    const wrapper = container.querySelector('main > div');
+    expect(wrapper?.className).toContain('w-full');
+    expect(wrapper?.className).not.toContain('max-w-[1120px]');
+  });
+
   it('exports every feature page', () => {
     expect(typeof RunListPage).toBe('function');
     expect(typeof RunDetailPage).toBe('function');
@@ -72,7 +123,8 @@ describe('app routes and shell', () => {
     expect(typeof GuidePage).toBe('function');
     expect(typeof AgentsCatalogPage).toBe('function');
     expect(typeof SkillsCatalogPage).toBe('function');
-    expect(typeof ArtifactLibraryPage).toBe('function');
+    expect(typeof ProductPage).toBe('function');
+    expect(typeof RequirementPage).toBe('function');
     expect(typeof SettingsPage).toBe('function');
     expect(typeof ArtifactsPanel).toBe('function');
   });

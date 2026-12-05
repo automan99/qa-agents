@@ -8,12 +8,12 @@ export interface PaletteRoute {
 }
 
 export const PALETTE_ROUTES: PaletteRoute[] = [
-  { id: 'guide', label: '指引', path: '/' },
-  { id: 'runs', label: '运行列表', path: '/runs' },
-  { id: 'artifacts', label: '产物库', path: '/artifacts' },
-  { id: 'agents', label: '代理', path: '/agents' },
+  { id: 'runs', label: '运行', path: '/runs' },
+  { id: 'product', label: '产品', path: '/product' },
+  { id: 'agents', label: 'Agent', path: '/agents' },
   { id: 'skills', label: '技能', path: '/skills' },
   { id: 'rules', label: '规则', path: '/rules' },
+  { id: 'guide', label: '指引', path: '/guide' },
   { id: 'settings', label: '设置', path: '/settings' },
 ];
 

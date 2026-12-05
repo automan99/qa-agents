@@ -26,9 +26,10 @@ describe('App shell', () => {
   it('renders the sidebar navigation with the four top-level groups', () => {
     renderApp();
     const sidebar = screen.getByRole('navigation', { name: '主导航' });
-    for (const label of ['指引', '运行', '资产', '设置']) {
+    for (const label of ['工作', '能力', '帮助', '设置']) {
       expect(within(sidebar).getByText(label)).toBeInTheDocument();
     }
+    expect(within(sidebar).getByText('产品')).toBeInTheDocument();
   });
 
   it('defaults to dark and toggles to light', () => {

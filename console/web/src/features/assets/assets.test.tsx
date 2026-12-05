@@ -1,14 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/react';
-import { Route, Routes } from 'react-router-dom';
+import { screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/msw';
 import { renderWithProviders } from '../../test/render';
-import {
-  AgentsCatalogPage,
-  ArtifactLibraryPage,
-  SkillsCatalogPage,
-} from './index';
+import { AgentsCatalogPage, SkillsCatalogPage } from './index';
 
 const AGENTS = [
   {
@@ -128,81 +123,5 @@ describe('SkillsCatalogPage', () => {
     renderWithProviders(<SkillsCatalogPage />);
 
     expect(await screen.findByText('暂无技能')).toBeInTheDocument();
-  });
-});
-
-describe('ArtifactLibraryPage', () => {
-  it('lists runs and navigates to the selected run artifacts route', async () => {
-    server.use(
-      http.get('/api/runs', () =>
-        HttpResponse.json({
-          items: [
-            {
-              projectId: 'P1',
-              runId: 'RUN-1',
-              dag: 'first-design',
-              state: 'running',
-              currentPhase: 'A5',
-              updatedAt: '2026-12-05T08:00:00Z',
-            },
-            {
-              projectId: 'P2',
-              runId: 'RUN-2',
-              dag: 'change',
-              state: 'completed',
-              currentPhase: null,
-              updatedAt: '2026-12-04T08:00:00Z',
-            },
-          ],
-        }),
-      ),
-    );
-
-    renderWithProviders(
-      <Routes>
-        <Route path="/artifacts" element={<ArtifactLibraryPage />} />
-        <Route
-          path="/runs/:projectId/:runId/artifacts"
-          element={<p>运行产物面板</p>}
-        />
-      </Routes>,
-      { route: '/artifacts' },
-    );
-
-    expect(await screen.findByText('RUN-1')).toBeInTheDocument();
-    expect(screen.getByText('RUN-2')).toBeInTheDocument();
-    expect(screen.getByText('A5')).toBeInTheDocument();
-
-    const link = screen.getByRole('link', { name: '查看 RUN-1 的产物' });
-    expect(link).toHaveAttribute('href', '/runs/P1/RUN-1/artifacts');
-
-    fireEvent.click(link);
-    expect(await screen.findByText('运行产物面板')).toBeInTheDocument();
-  });
-
-  it('renders an empty state when there are no runs', async () => {
-    server.use(
-      http.get('/api/runs', () => HttpResponse.json({ items: [] })),
-    );
-
-    renderWithProviders(<ArtifactLibraryPage />);
-
-    expect(await screen.findByText('暂无运行记录')).toBeInTheDocument();
-  });
-
-  it('renders an error state when runs fail to load', async () => {
-    server.use(
-      http.get('/api/runs', () =>
-        HttpResponse.json(
-          { error: 'internal_error', message: '运行列表不可用' },
-          { status: 500 },
-        ),
-      ),
-    );
-
-    renderWithProviders(<ArtifactLibraryPage />);
-
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('运行列表不可用');
   });
 });
