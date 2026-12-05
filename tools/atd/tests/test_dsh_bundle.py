@@ -107,10 +107,14 @@ class DshBundleTest(unittest.TestCase):
             )
             self.assertIn("phase('A1 需求分析')", workflow)
             self.assertIn("return { status: 'completed'", workflow)
+            self.assertIn("atd_update_phase --phase A1 --status running", workflow)
+            self.assertIn("atd_update_module --phase A6", workflow)
             change_workflow = (
                 bundle / "workflows" / "change.workflow.js"
             ).read_text(encoding="utf-8")
             self.assertIn("phase('C1 文档差异')", change_workflow)
+            self.assertIn("atd_update_phase --phase C5 --status running", change_workflow)
+            self.assertIn("atd_update_module --phase C5", change_workflow)
             parser = (
                 "const fs=require('node:fs');"
                 "const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;"
@@ -160,6 +164,10 @@ class DshBundleTest(unittest.TestCase):
             self.assertIn("atd_check_coverage", names)
             self.assertIn("atd_review_obligations", names)
             self.assertIn("atd_sanitize_review_input", names)
+            self.assertIn("atd_emit_event", names)
+            self.assertIn("atd_update_module", names)
+            self.assertIn("atd_run_status", names)
+            self.assertIn("atd_run_card", names)
 
     def test_hooks_guard_paths(self):
         with tempfile.TemporaryDirectory() as tmp:

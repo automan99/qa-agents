@@ -163,5 +163,21 @@ class ContentAssetsTest(unittest.TestCase):
         self.assertGreater(checked, 0)
 
 
+    def test_console_command_and_card_wiring(self):
+        design = (ROOT / "packaging/claude-code/commands/design.md").read_text(
+            encoding="utf-8"
+        )
+        change = (ROOT / "packaging/claude-code/commands/change.md").read_text(
+            encoding="utf-8"
+        )
+        console = (
+            ROOT / "packaging/claude-code/commands/console.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("run-card", design)
+        self.assertIn("run-card", change)
+        self.assertIn("console/main.js", console)
+        self.assertIn("console.json", console)
+
+
 if __name__ == "__main__":
     unittest.main()

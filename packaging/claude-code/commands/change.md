@@ -222,6 +222,7 @@ C6 是回归评审，需要读取变更相关产物；独立遗漏评审的 `rev
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate C-G4 --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
 ```
 
 如果 C-G4 失败，只把发现传给受影响的增量设计器并重新运行，然后重新评审。两轮后停止。
