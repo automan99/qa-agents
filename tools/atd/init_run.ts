@@ -8,8 +8,18 @@ import {
   validateIdentifier,
   writeJsonAtomic,
 } from './common.js';
+import type { AutomationScope } from './automation_profile.js';
 import { loadVersions } from './versions.js';
 import { ensureProjectHitlConfig } from './hitl_config.js';
+
+export interface InitRunOptions {
+  automation?: {
+    enabled?: boolean;
+    scope?: AutomationScope;
+    scenes?: string[];
+    executionAdapter?: string;
+  };
+}
 
 export const DEFAULT_PHASES = [
   'A1', 'A2', 'A3', 'A4', 'A4.5', 'A5', 'A5.5', 'A6', 'A7', 'A7.5',
@@ -41,6 +51,7 @@ export function initRun(
   runId: string | null | undefined,
   docs: string[],
   dag = 'first-design',
+  options: InitRunOptions = {},
 ): string {
   if (dag !== 'first-design' && dag !== 'change') {
     throw new Error(`不支持的 dag：${dag}`);
@@ -86,7 +97,7 @@ export function initRun(
     phases[phase] = { status: 'pending' };
   }
 
-  const run = {
+  const run: Record<string, unknown> = {
     run_id: validatedRunId,
     project_id: validatedProjectId,
     task_id: validatedRunId,
@@ -107,6 +118,19 @@ export function initRun(
     artifacts: [],
     gates: {},
   };
+  if (options.automation !== undefined) {
+    const enabled = options.automation.enabled ?? true;
+    run['capability_profile'] = {
+      automation: {
+        enabled,
+        scope: enabled ? (options.automation.scope ?? 'full') : 'off',
+        scenes: options.automation.scenes ?? ['common'],
+        execution_adapter:
+          options.automation.executionAdapter ?? 'pytest-local',
+        profile_source: 'init-run',
+      },
+    };
+  }
   writeJsonAtomic(join(runDir, 'run.json'), run);
   return runDir;
 }

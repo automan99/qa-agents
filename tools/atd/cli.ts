@@ -11,6 +11,10 @@ import { buildAutomationCoverage } from './automation_coverage.js';
 import { deriveAutomationDesign, checkAutomationDesignGate } from './automation_design.js';
 import { planIncrementalAutomation } from './automation_incremental.js';
 import { planAutomation } from './automation_plan.js';
+import {
+  ensureAutomationProfile,
+  writeAutomationProfile,
+} from './automation_profile.js';
 import { checkAutomationReviewGate } from './automation_review.js';
 import {
   scaffoldAutomation,
@@ -105,6 +109,7 @@ import {
 import { buildImpactIr } from './impact.js';
 import { mergeIncrementalCases } from './incremental_merge.js';
 import { initRun } from './init_run.js';
+import type { InitRunOptions } from './init_run.js';
 import {
   LEDGER_KEY_ENV,
   recoverLifecycle,
@@ -851,17 +856,54 @@ function _run_created_at(runDir: string): string {
 
 function _cmd_init_run(args: Args): number {
   try {
+    const automationMode = String(args.automation ?? 'off');
+    const options: InitRunOptions = {
+      automation: {
+        enabled: automationMode !== 'off',
+        scope: args.automation_scope === 'incremental' ? 'incremental' : 'full',
+      },
+    };
     const runDir = initRun(
       String(args.root),
       String(args.project),
       args.run_id === undefined ? null : String(args.run_id),
       (args.doc as string[]).map((doc) => String(doc)),
       String(args.dag),
+      options,
     );
     console.log(runDir);
     return 0;
   } catch (error) {
     console.error(`init-run：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_set_automation_profile(args: Args): number {
+  try {
+    const rawEnabled = String(args.enabled);
+    if (rawEnabled !== 'true' && rawEnabled !== 'false') {
+      throw new ValueError('--enabled 必须是 true 或 false');
+    }
+    const enabled = rawEnabled === 'true';
+    const scenes = Array.isArray(args.scenes)
+      ? (args.scenes as unknown[]).map((scene) => String(scene))
+      : [];
+    const profile = writeAutomationProfile(String(args.run_dir), {
+      enabled,
+      scope: enabled
+        ? args.scope === 'incremental'
+          ? 'incremental'
+          : 'full'
+        : 'off',
+      scenes: scenes.length > 0 ? scenes : ['common'],
+      execution_adapter: String(args.execution_adapter ?? 'pytest-local'),
+      profile_source: 'plan-workflow',
+    });
+    console.log(pyJsonDumps(profile, { indent: 2 }));
+    return 0;
+  } catch (error) {
+    console.error(`set-automation-profile：${errText(error)}`);
     return 1;
   }
 }
@@ -2421,6 +2463,20 @@ function _cmd_derive_automation_design(args: Args): number {
     apply: !dryRun,
   });
 
+  // 已有自动化产物但缺 profile 时补 derived；已有 profile 不改。
+  if (!dryRun && existsSync(join(String(args.run_dir), 'run.json'))) {
+    try {
+      ensureAutomationProfile(String(args.run_dir), {
+        enabled: true,
+        scope: 'full',
+        profileSource: 'derived',
+      });
+    } catch (error) {
+      console.error(`derive-automation-design：${errText(error)}`);
+      return 1;
+    }
+  }
+
   if (args.json) {
     console.log(pyJsonDumps(result, { indent: 2 }));
     return 0;
@@ -3623,6 +3679,23 @@ const COMMANDS: CliCommand[] = [
       opt('run-id'),
       opt('doc', { append: true, required: true }),
       opt('dag', { choices: ['first-design', 'change'], default: 'first-design' }),
+      opt('automation', { choices: ['off', 'auto', 'full'], default: 'off' }),
+      opt('automation-scope', {
+        choices: ['full', 'incremental'],
+        default: 'full',
+      }),
+    ],
+  },
+  {
+    name: 'set-automation-profile',
+    help: '设置/更新 run.json 的 capability_profile.automation',
+    run: _cmd_set_automation_profile,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('enabled', { required: true, choices: ['true', 'false'] }),
+      opt('scope', { choices: ['full', 'incremental'], default: 'full' }),
+      opt('scenes', { append: true }),
+      opt('execution-adapter', { default: 'pytest-local' }),
     ],
   },
   {
