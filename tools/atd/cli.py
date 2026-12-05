@@ -73,6 +73,7 @@ from tools.atd.rules import (
     validate_rules,
 )
 from tools.atd.run_state import record_gate, update_phase
+from tools.atd.card import build_run_card, load_console_info, render_run_card
 from tools.atd.scheduler import build_plan, load_dag
 from tools.atd.security import allowed_roots, check_path, enforce_args
 from tools.atd.status import build_run_status
@@ -878,6 +879,16 @@ def _cmd_run_status(args: argparse.Namespace) -> int:
             f"modules {progress['finished_modules']}/{progress['total_modules']} · "
             f"pending {len(status['pending_decisions'])}"
         )
+    return 0
+
+
+def _cmd_run_card(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    card = build_run_card(run_dir, load_console_info(run_dir))
+    if args.json:
+        print(json.dumps(card, ensure_ascii=False, indent=2))
+    else:
+        print(render_run_card(card))
     return 0
 
 
@@ -1786,6 +1797,11 @@ def build_parser() -> argparse.ArgumentParser:
     status_parser.add_argument("--run-dir", required=True)
     status_parser.add_argument("--json", action="store_true")
     status_parser.set_defaults(func=_cmd_run_status)
+
+    card_parser = subparsers.add_parser("run-card", help="输出对话进度卡")
+    card_parser.add_argument("--run-dir", required=True)
+    card_parser.add_argument("--json", action="store_true")
+    card_parser.set_defaults(func=_cmd_run_card)
 
     group_parser = subparsers.add_parser(
         "group-modules", help="按模块对测试点分组"
