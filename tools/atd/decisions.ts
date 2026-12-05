@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -526,4 +527,219 @@ export function cancelDecision(
     }
     throw error;
   }
+}
+
+export interface AnswerDecisionInput {
+  optionId?: string | null;
+  custom?: string | null;
+  via: AnsweredVia;
+  by?: string | null;
+  noNotify?: boolean;
+}
+
+export interface AnswerResult {
+  ok: boolean;
+  error?: DecisionErrorCode;
+  message?: string;
+  decision?: DecisionRecord;
+  notified?: boolean;
+}
+
+export function buildDecisionNotification(record: DecisionRecord): string {
+  const answer = (record.answer?.text ?? '').replace(/\s+/g, ' ').trim();
+  return (
+    `ATD decision ${record.decision_id} answered in console: ${answer}. ` +
+    `Run ${record.run_id} can continue; use get-decision.`
+  );
+}
+
+export function notifyClaudeCodeSession(record: DecisionRecord): boolean {
+  if (process.env.ATD_DECISION_NOTIFY !== '1') {
+    return false;
+  }
+  const socketPath = process.env.CLAUDE_CODE_MESSAGING_SOCKET;
+  const token = process.env.CLAUDE_CODE_MESSAGING_TOKEN;
+  if (!socketPath || !token) {
+    return false;
+  }
+  const message = buildDecisionNotification(record);
+  // The payload beyond the auth line is not documented; best effort only.
+  const script = `
+const net = require('node:net');
+const socket = net.connect(process.env.ATD_NOTIFY_SOCKET);
+socket.on('error', () => process.exit(1));
+socket.write(JSON.stringify({ type: 'auth', token: process.env.ATD_NOTIFY_TOKEN }) + '\\n' + process.env.ATD_NOTIFY_MESSAGE);
+socket.end(() => process.exit(0));
+`;
+  const result = spawnSync(process.execPath, ['-e', script], {
+    env: {
+      ...process.env,
+      ATD_NOTIFY_SOCKET: socketPath,
+      ATD_NOTIFY_TOKEN: token,
+      ATD_NOTIFY_MESSAGE: message,
+    },
+    timeout: 1000,
+  });
+  return result.status === 0;
+}
+
+function sameAnswer(
+  record: DecisionRecord,
+  input: AnswerDecisionInput,
+): boolean {
+  const answer = record.answer;
+  if (!answer) {
+    return false;
+  }
+  const hasOption = input.optionId !== undefined && input.optionId !== null;
+  const hasCustom = input.custom !== undefined && input.custom !== null;
+  if (hasOption) {
+    return answer.option_id === input.optionId && answer.custom === null;
+  }
+  if (hasCustom) {
+    return answer.option_id === null && answer.custom === input.custom;
+  }
+  return false;
+}
+
+export function answerDecision(
+  runDir: string,
+  id: string,
+  input: AnswerDecisionInput,
+): AnswerResult {
+  if (input.via !== 'cli' && input.via !== 'console') {
+    return {
+      ok: false,
+      error: 'invalid_request',
+      message: 'via 必须是 cli 或 console',
+    };
+  }
+
+  let wrote = false;
+  let result: AnswerResult;
+  try {
+    result = runLock(runDir, { timeout: 2 }, () => {
+      const record = readRecord(runDir, id);
+      const status = effectiveStatus(record);
+      if (status === 'expired') {
+        return {
+          ok: false,
+          error: 'expired',
+          message: '决策已过期',
+          decision: withEffectiveStatus(record),
+        };
+      }
+      if (status === 'cancelled') {
+        return {
+          ok: false,
+          error: 'invalid_request',
+          message: '决策已取消',
+          decision: record,
+        };
+      }
+
+      const hasOption = input.optionId !== undefined && input.optionId !== null;
+      const hasCustom = input.custom !== undefined && input.custom !== null;
+      if (hasOption === hasCustom) {
+        throw new DecisionError(
+          'invalid_request',
+          '必须且只能提供 optionId 或 custom',
+          record,
+        );
+      }
+
+      if (status === 'answered') {
+        if (sameAnswer(record, input)) {
+          return { ok: true, decision: record, notified: false };
+        }
+        return {
+          ok: false,
+          error: 'already_answered',
+          message: '决策已在另一处回答',
+          decision: record,
+        };
+      }
+
+      let answer: DecisionAnswer;
+      if (hasOption) {
+        const option = record.options.find((item) => item.id === input.optionId);
+        if (!option) {
+          return {
+            ok: false,
+            error: 'invalid_option',
+            message: `未知选项：${String(input.optionId)}`,
+            decision: record,
+          };
+        }
+        answer = { option_id: option.id, text: option.label, custom: null };
+      } else {
+        if (!record.allow_custom) {
+          return {
+            ok: false,
+            error: 'invalid_option',
+            message: '该决策不允许自由文本',
+            decision: record,
+          };
+        }
+        const custom = typeof input.custom === 'string' ? input.custom : '';
+        if (!custom.trim()) {
+          return {
+            ok: false,
+            error: 'invalid_option',
+            message: '自由文本不能为空',
+            decision: record,
+          };
+        }
+        answer = { option_id: null, text: custom, custom };
+      }
+
+      const updated: DecisionRecord = {
+        ...record,
+        status: 'answered',
+        answer,
+        answered_via: input.via,
+        answered_by:
+          input.by ??
+          (input.via === 'console' ? 'local:console' : 'local:session'),
+        answered_at: utcNow(),
+      };
+      writeJsonAtomic(decisionPath(runDir, id), updated);
+      emitEvent(runDir, 'decision_resolved', {
+        phase: updated.phase,
+        agent: updated.agent,
+        status: 'answered',
+        message: answer.text,
+        decision_id: updated.decision_id,
+        kind: updated.kind,
+        via: input.via,
+      });
+      wrote = true;
+      return { ok: true, decision: updated, notified: false };
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) {
+      return {
+        ok: false,
+        error: 'locked',
+        message: `等待运行锁超时：${runDir}`,
+      };
+    }
+    if (error instanceof DecisionError) {
+      return {
+        ok: false,
+        error: error.code,
+        message: error.message,
+        decision: error.decision,
+      };
+    }
+    throw error;
+  }
+
+  if (result.ok && wrote && input.via === 'console' && input.noNotify !== true) {
+    result = {
+      ...result,
+      notified: notifyClaudeCodeSession(result.decision as DecisionRecord),
+    };
+  }
+  return result;
 }

@@ -6,7 +6,9 @@ import { test } from 'node:test';
 import { readEvents } from '../audit.js';
 import {
   DecisionError,
+  answerDecision,
   askDecision,
+  buildDecisionNotification,
   cancelDecision,
   consumeDecision,
   decisionPath,
@@ -171,4 +173,108 @@ test('unknown decision id throws unknown_decision', async (t) => {
     (error: unknown) =>
       error instanceof DecisionError && error.code === 'unknown_decision',
   );
+});
+
+test('option answer derives text and is idempotent', async (t) => {
+  const runDir = await makeRun(t);
+  const decision = askDecision(runDir, {
+    phase: 'A1', kind: 'choose', question: '选一个',
+    options: [{ id: '7d', label: '7 天' }, { id: '15d', label: '15 天' }],
+  });
+  const first = answerDecision(runDir, decision.decision_id, {
+    optionId: '7d', via: 'cli',
+  });
+  assert.equal(first.ok, true);
+  assert.deepEqual(first.decision?.answer, {
+    option_id: '7d', text: '7 天', custom: null,
+  });
+  assert.equal(first.decision?.answered_via, 'cli');
+  const retry = answerDecision(runDir, decision.decision_id, {
+    optionId: '7d', via: 'console',
+  });
+  assert.equal(retry.ok, true);
+  const conflict = answerDecision(runDir, decision.decision_id, {
+    optionId: '15d', via: 'console',
+  });
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.error, 'already_answered');
+  assert.equal(conflict.decision?.answer?.option_id, '7d');
+});
+
+test('custom answers require allow_custom', async (t) => {
+  const runDir = await makeRun(t);
+  const strict = askDecision(runDir, {
+    phase: 'A1', kind: 'clarify', question: 'Q',
+    options: [{ id: 'yes', label: '是' }],
+  });
+  const denied = answerDecision(runDir, strict.decision_id, {
+    custom: '其他', via: 'cli',
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.error, 'invalid_option');
+
+  const free = askDecision(runDir, {
+    phase: 'A1', kind: 'clarify', question: 'Q2', allowCustom: true,
+  });
+  const accepted = answerDecision(runDir, free.decision_id, {
+    custom: '7 天', via: 'console',
+  });
+  assert.equal(accepted.ok, true);
+  assert.deepEqual(accepted.decision?.answer, {
+    option_id: null, text: '7 天', custom: '7 天',
+  });
+});
+
+test('expired decisions cannot be answered', async (t) => {
+  const runDir = await makeRun(t);
+  const decision = askDecision(runDir, {
+    phase: 'A1', kind: 'confirm', question: '继续？',
+    options: [{ id: 'yes', label: '是' }, { id: 'no', label: '否' }],
+    expiresAt: '2000-01-01T00:00:00Z',
+  });
+  const result = answerDecision(runDir, decision.decision_id, {
+    optionId: 'yes', via: 'cli',
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'expired');
+});
+
+test('notification text names the decision and answer', async (t) => {
+  const runDir = await makeRun(t);
+  const decision = askDecision(runDir, {
+    phase: 'A1', kind: 'clarify', question: 'Q', allowCustom: true,
+  });
+  const result = answerDecision(runDir, decision.decision_id, {
+    custom: '7 天', via: 'console',
+  });
+  assert.equal(result.ok, true);
+  const text = buildDecisionNotification(result.decision as never);
+  assert.ok(text.includes(decision.decision_id));
+  assert.ok(text.includes('7 天'));
+  assert.ok(text.includes('RUN-1'));
+});
+
+test('missing socket env means notified false', async (t) => {
+  const runDir = await makeRun(t);
+  const decision = askDecision(runDir, {
+    phase: 'A1', kind: 'clarify', question: 'Q', allowCustom: true,
+  });
+  const result = answerDecision(runDir, decision.decision_id, {
+    custom: 'x', via: 'console',
+  });
+  assert.equal(result.notified, false);
+});
+
+test('consume records when the session reads an answered decision', async (t) => {
+  const runDir = await makeRun(t);
+  const decision = askDecision(runDir, {
+    phase: 'A1', kind: 'clarify', question: 'Q',
+    options: [{ id: 'yes', label: '是' }],
+  });
+  const answered = answerDecision(runDir, decision.decision_id, {
+    optionId: 'yes', via: 'cli',
+  });
+  assert.equal(answered.ok, true);
+  const consumed = consumeDecision(runDir, decision.decision_id, 'session');
+  assert.ok(consumed.consumed_at);
 });

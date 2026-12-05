@@ -5,6 +5,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+delete process.env.CLAUDE_CODE_MESSAGING_SOCKET;
+delete process.env.CLAUDE_CODE_MESSAGING_TOKEN;
+delete process.env.ATD_DECISION_NOTIFY;
+
 const execFileAsync = promisify(execFile);
 
 /** 仓库根目录（tests/ 上退三级）。 */
