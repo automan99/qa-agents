@@ -1453,6 +1453,7 @@ git commit -m "docs: document HITL review workflow"
   - `contract_version` 实际为 1.17（分支当时已是 1.16，不是计划写的 1.14）。
   - Task 5 的 reopen 测试夹具按设计 §5.5 保持未修复条目内容不变。
   - `check-gate` 通过时绕过 HITL 的缺口在实施后补修（`3928da2`）。
-- 独立复审结论：F1–F6 全部关闭，无重要遗留；仅剩 4 条低风险观察
-  （未注册的 legacy workflow 旧指令、`review_not_active` 未进设计错误码清单、
-  `updatePhase`/`recordGate` 未共用 `.lifecycle.lock`、mark/unmark 未校验 active 轮）。
+- 独立复审结论：F1–F6 全部关闭，无重要遗留。4 条低风险观察已在后续修复：
+  legacy workflow 旧指令（`ef2818c`）、`review_not_active` 设计/控制台映射
+  （`25fe215` / `5f16c7b`）、phase/gate 锁与 mark/unmark active 轮校验
+  （`25fe215`）。
