@@ -97,6 +97,36 @@ describe('ProductPage', () => {
     expect(screen.queryByText('TC-RF-001')).not.toBeInTheDocument();
   });
 
+  it('opens a case detail from the list', async () => {
+    server.use(
+      http.get('/api/product/overview', () => HttpResponse.json(overview)),
+      http.get('/api/product/cases', () =>
+        HttpResponse.json({ items: cases, warnings: [] }),
+      ),
+      http.get('/api/product/case', () =>
+        HttpResponse.json({
+          ...cases[0],
+          requirement: '交易/订单退款',
+          preconditions: ['订单已支付'],
+          steps: [{ action: '调用退款接口', expected: '退款申请创建成功' }],
+          postconditions: [],
+          testData: [],
+          requirementIds: [],
+          testPointIds: [],
+          designMethod: null,
+          demandId: null,
+          extensionFields: {},
+          raw: '- case_code: TC-RF-001\n',
+          script: null,
+        }),
+      ),
+    );
+    renderWithProviders(<ProductPage />, { route: '/product' });
+    fireEvent.click(await screen.findByRole('button', { name: /订单退款/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'TC-RF-001' }));
+    expect(await screen.findByText('订单已支付')).toBeInTheDocument();
+  });
+
   it('renders an empty product state', async () => {
     server.use(
       http.get('/api/product/overview', () =>

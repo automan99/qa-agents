@@ -12,6 +12,7 @@ import { PageHeader } from '../../ui/PageHeader';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
 import { copyText } from './copy';
+import { ProductCaseDetail } from './ProductCaseDetail';
 import { ProductCaseList } from './ProductCaseList';
 import { ProductCaseTree } from './ProductCaseTree';
 import { buildProductTree, type ProductTreeNode } from './tree';
@@ -28,6 +29,12 @@ function modulePathFromNode(node: ProductTreeNode): string | null {
   }
   const prefix = `mod:${node.requirementId}/`;
   return node.id.startsWith(prefix) ? node.id.slice(prefix.length) : null;
+}
+
+function requirementForFile(file: string, casesDir: string): string {
+  const prefix = `${casesDir}/`;
+  const rest = file.startsWith(prefix) ? file.slice(prefix.length) : file;
+  return rest.split('/').slice(0, -1).join('/');
 }
 
 export function ProductPage() {
@@ -73,6 +80,13 @@ export function ProductPage() {
         item.modulePath.startsWith(`${modulePath}/`),
     );
   }, [casesQuery.data, modulePath]);
+
+  const selectedSummary =
+    selectedCase === null
+      ? null
+      : (visibleCases.find((item) => item.id === selectedCase) ??
+        casesQuery.data?.items.find((item) => item.id === selectedCase) ??
+        null);
 
   function update(next: Record<string, string | undefined>) {
     const merged = new URLSearchParams(params);
@@ -189,10 +203,23 @@ export function ProductPage() {
             </Card>
             <Card>
               {selectedCase !== null ? (
-                <EmptyState
-                  title="用例详情"
-                  description="用例详情将在下一步接入。"
-                />
+                casesQuery.isPending ? (
+                  <Spinner label="加载用例" />
+                ) : selectedSummary === null ? (
+                  <EmptyState
+                    title="用例不存在"
+                    description="请返回列表重新选择。"
+                  />
+                ) : (
+                  <ProductCaseDetail
+                    requirement={requirementForFile(
+                      selectedSummary.file,
+                      overview.productDirs.cases,
+                    )}
+                    summary={selectedSummary}
+                    onBack={() => update({ case: undefined })}
+                  />
+                )
               ) : casesQuery.isPending ? (
                 <Spinner label="加载用例" />
               ) : casesQuery.isError ? (
