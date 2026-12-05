@@ -542,6 +542,7 @@ export interface RequirementDetail extends RequirementSummary {
 export interface ProductOverview {
   productRoot: string;
   pluginRoot: string;
+  productDirs: ProductDirsView;
   branch: string | null;
   lastCommit: CommitSummary | null;
   gitAvailable: boolean;

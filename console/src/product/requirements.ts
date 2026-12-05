@@ -184,6 +184,7 @@ export async function productOverview(
   return {
     productRoot: config.productRoot,
     pluginRoot: config.pluginRoot,
+    productDirs: config.productDirs,
     branch: branch.branch,
     lastCommit,
     gitAvailable: branch.available,

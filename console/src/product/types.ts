@@ -1,3 +1,5 @@
+import type { ProductDirs } from '../config.js';
+
 export interface CommitSummary {
   sha: string;
   shortSha: string;
@@ -106,6 +108,7 @@ export interface RequirementDetail extends RequirementSummary {
 export interface ProductOverview {
   productRoot: string;
   pluginRoot: string;
+  productDirs: ProductDirs;
   branch: string | null;
   lastCommit: CommitSummary | null;
   gitAvailable: boolean;
