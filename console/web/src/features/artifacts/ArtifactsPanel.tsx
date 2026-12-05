@@ -15,6 +15,11 @@ import { TestPointsView } from './TestPointsView';
 import { TestCasesView } from './TestCasesView';
 import { WorkflowPlanView } from './WorkflowPlanView';
 import { ImportReportView, LegacyMappingView } from './ImportReportView';
+import { ExecutionReportView } from './ExecutionReportView';
+import { PreflightReportView } from './PreflightReportView';
+import { FlakeReportView } from './FlakeReportView';
+import { AutomationReviewView } from './AutomationReviewView';
+import { AutomationChangeView } from './AutomationChangeView';
 import { apiErrorMessage } from './format';
 
 export interface ArtifactsPanelProps {
@@ -54,6 +59,16 @@ function ArtifactRenderer({
       return <ImportReportView projectId={projectId} runId={runId} />;
     case 'legacy_mapping':
       return <LegacyMappingView projectId={projectId} runId={runId} />;
+    case 'preflight_report':
+      return <PreflightReportView projectId={projectId} runId={runId} />;
+    case 'execution_report':
+      return <ExecutionReportView projectId={projectId} runId={runId} />;
+    case 'flake_report':
+      return <FlakeReportView projectId={projectId} runId={runId} />;
+    case 'automation_review':
+      return <AutomationReviewView projectId={projectId} runId={runId} />;
+    case 'automation_change':
+      return <AutomationChangeView projectId={projectId} runId={runId} />;
     default:
       return (
         <EmptyState
