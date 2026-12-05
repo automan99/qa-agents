@@ -306,6 +306,11 @@ export type RuleSaveResult =
 
 export interface SettingsView {
   root: string;
+  pluginRoot: string;
+  productRoot: string;
+  productDirs: ProductDirsView;
+  rulesRoot: string;
+  rulesOverlay: string;
   allowedRoots: string[];
   nodeBin: string;
   host: string;

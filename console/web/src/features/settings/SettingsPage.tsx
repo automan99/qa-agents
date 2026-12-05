@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { getSettings } from '../../api/endpoints';
+import { getProductOverview, getSettings } from '../../api/endpoints';
 import { Badge } from '../../ui/Badge';
 import { Card } from '../../ui/Card';
 import { ErrorState } from '../../ui/ErrorState';
@@ -12,77 +12,173 @@ function errorMessage(error: unknown): string {
     : '加载控制台设置失败';
 }
 
+function formatTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleString('zh-CN', { hour12: false });
+}
+
+function Field({
+  label,
+  value,
+  mono = true,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <div>
+      <dt className="text-xs text-[var(--text-muted)]">{label}</dt>
+      <dd
+        className={`mt-0.5 break-all text-sm ${mono ? 'font-mono' : ''}`}
+      >
+        {value || '—'}
+      </dd>
+    </div>
+  );
+}
+
 export function SettingsPage() {
-  const { data, isPending, error, refetch } = useQuery({
+  const settings = useQuery({
     queryKey: ['settings'],
     queryFn: getSettings,
   });
+  const overview = useQuery({
+    queryKey: ['product-overview'],
+    queryFn: getProductOverview,
+  });
+
+  if (settings.isPending) {
+    return <Spinner />;
+  }
+  if (settings.isError) {
+    return (
+      <ErrorState
+        message={errorMessage(settings.error)}
+        retry={() => {
+          void settings.refetch();
+        }}
+      />
+    );
+  }
+  const data = settings.data;
+  if (!data) {
+    return null;
+  }
+  const git = overview.data;
 
   return (
-    <div>
+    <div className="flex flex-col gap-4">
       <PageHeader
         title="设置"
         description="控制台后端配置。访问令牌只显示配置状态，不会展示具体值。"
       />
 
-      {isPending ? <Spinner /> : null}
+      <Card title="工作区">
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <Field label="产品根" value={data.productRoot} />
+          <Field label=".atd 运行目录" value={data.root} />
+          <Field label="插件根" value={data.pluginRoot} />
+          <Field label="规则根" value={data.rulesRoot} />
+          <Field label="规则覆盖层" value={data.rulesOverlay} />
+          <div className="sm:col-span-2">
+            <dt className="text-xs text-[var(--text-muted)]">产品目录</dt>
+            <dd className="mt-1 flex flex-wrap gap-1.5">
+              {Object.entries(data.productDirs).map(([key, dir]) => (
+                <Badge key={key}>{dir}/</Badge>
+              ))}
+            </dd>
+          </div>
+        </dl>
+      </Card>
 
-      {error ? (
-        <ErrorState message={errorMessage(error)} retry={() => void refetch()} />
-      ) : null}
-
-      {data ? (
-        <Card title="控制台配置">
-          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <Card title="git">
+        {overview.isPending ? (
+          <Spinner label="加载 git 状态" />
+        ) : git ? (
+          <dl className="grid gap-4 sm:grid-cols-3">
             <div>
-              <dt className="text-xs text-[var(--text-muted)]">根目录</dt>
-              <dd className="mt-0.5 break-all font-mono text-sm">
-                {data.root || '—'}
+              <dt className="text-xs text-[var(--text-muted)]">分支</dt>
+              <dd className="mt-0.5 text-sm">
+                {git.gitAvailable ? git.branch ?? '未知' : '不可用'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-[var(--text-muted)]">最近提交</dt>
+              <dd className="mt-0.5 break-all text-sm">
+                {git.lastCommit
+                  ? `${git.lastCommit.shortSha} · ${git.lastCommit.subject} · ${formatTime(git.lastCommit.at)}`
+                  : '—'}
               </dd>
             </div>
             <div>
               <dt className="text-xs text-[var(--text-muted)]">
-                允许的根目录
+                未提交文件
               </dt>
               <dd className="mt-0.5 text-sm">
-                {data.allowedRoots.length === 0 ? (
-                  '—'
-                ) : (
-                  <ul className="space-y-0.5">
-                    {data.allowedRoots.map((root) => (
-                      <li key={root} className="break-all font-mono">
-                        {root}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-[var(--text-muted)]">
-                Node 运行时
-              </dt>
-              <dd className="mt-0.5 break-all font-mono text-sm">
-                {data.nodeBin || '—'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-[var(--text-muted)]">监听地址</dt>
-              <dd className="mt-0.5 font-mono text-sm">
-                {data.host}:{data.port}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-[var(--text-muted)]">访问令牌</dt>
-              <dd className="mt-0.5 text-sm">
-                <Badge tone={data.tokenSet ? 'success' : 'warning'}>
-                  {data.tokenSet ? '已配置' : '未配置'}
-                </Badge>
+                {git.gitAvailable ? git.uncommittedCount : '不可用'}
               </dd>
             </div>
           </dl>
-        </Card>
-      ) : null}
+        ) : (
+          <ErrorState
+            message={errorMessage(overview.error)}
+            retry={() => {
+              void overview.refetch();
+            }}
+          />
+        )}
+      </Card>
+
+      <Card title="本地访问">
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="监听地址"
+            value={`${data.host}:${data.port}`}
+            mono={false}
+          />
+          <Field label="Node 运行时" value={data.nodeBin} />
+          <div>
+            <dt className="text-xs text-[var(--text-muted)]">访问令牌</dt>
+            <dd className="mt-0.5 text-sm">
+              <Badge tone={data.tokenSet ? 'success' : 'warning'}>
+                {data.tokenSet ? '已配置' : '未配置'}
+              </Badge>
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[var(--text-muted)]">
+              允许的根目录
+            </dt>
+            <dd className="mt-0.5 text-sm">
+              {data.allowedRoots.length === 0 ? (
+                '—'
+              ) : (
+                <ul className="space-y-0.5">
+                  {data.allowedRoots.map((root) => (
+                    <li key={root} className="break-all font-mono">
+                      {root}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </dd>
+          </div>
+        </dl>
+      </Card>
+
+      <Card title="诊断">
+        <ul className="flex flex-col gap-2 text-[13px]">
+          <li>
+            产品根：
+            {git ? (git.gitAvailable ? '正常' : 'git 不可用或产品根不是仓库') : '未知'}
+          </li>
+          <li>插件根：{data.pluginRoot ? '正常' : '缺失'}</li>
+          <li>规则根：{data.rulesRoot ? '正常' : '缺失'}</li>
+        </ul>
+      </Card>
     </div>
   );
 }

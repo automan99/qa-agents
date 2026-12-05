@@ -6,12 +6,52 @@ import { renderWithProviders } from '../../test/render';
 import { SettingsPage } from './index';
 
 const SETTINGS = {
-  root: '/home/user/atd-repo',
+  root: '/home/user/atd-repo/.atd',
+  productRoot: '/home/user/atd-repo',
+  pluginRoot: '/opt/atd-plugin',
+  productDirs: {
+    cases: 'cases',
+    specs: 'specs',
+    keywords: 'keywords',
+    resources: 'resources',
+  },
+  rulesRoot: '/opt/atd-plugin/rules',
+  rulesOverlay: '/home/user/atd-repo/rules',
   allowedRoots: ['/home/user/atd-repo', '/home/user/atd-cases'],
   nodeBin: '/usr/local/bin/node',
   host: '127.0.0.1',
   port: 5174,
   tokenSet: true,
+};
+
+const OVERVIEW = {
+  productRoot: '/home/user/atd-repo',
+  pluginRoot: '/opt/atd-plugin',
+  productDirs: {
+    cases: 'cases',
+    specs: 'specs',
+    keywords: 'keywords',
+    resources: 'resources',
+  },
+  branch: 'main',
+  lastCommit: {
+    sha: 'a137f9c2abcdef0123456789abcdef0123456789',
+    shortSha: 'a137f9c2',
+    at: '2026-12-05T10:20:00Z',
+    subject: 'import cases',
+  },
+  gitAvailable: true,
+  uncommittedCount: 0,
+  counts: {
+    requirements: 0,
+    cases: 0,
+    scripts: 0,
+    designFiles: 0,
+    keywordFiles: 0,
+    resourceFiles: 0,
+  },
+  requirements: [],
+  warnings: [],
 };
 
 function useSettings(payload: typeof SETTINGS) {
@@ -21,6 +61,9 @@ function useSettings(payload: typeof SETTINGS) {
 describe('SettingsPage', () => {
   beforeEach(() => {
     window.localStorage.setItem('atd-token', 'super-secret-token');
+    server.use(
+      http.get('/api/product/overview', () => HttpResponse.json(OVERVIEW)),
+    );
   });
 
   it('shows configuration values and the token status text', async () => {
@@ -31,10 +74,33 @@ describe('SettingsPage', () => {
     expect(
       (await screen.findAllByText('/home/user/atd-repo')).length,
     ).toBeGreaterThan(0);
+    expect(screen.getByText('/opt/atd-plugin')).toBeInTheDocument();
     expect(screen.getByText('/home/user/atd-cases')).toBeInTheDocument();
     expect(screen.getByText('/usr/local/bin/node')).toBeInTheDocument();
     expect(screen.getByText('127.0.0.1:5174')).toBeInTheDocument();
     expect(screen.getByText('已配置')).toBeInTheDocument();
+    expect(screen.getByText('cases/')).toBeInTheDocument();
+    expect(screen.getByText('specs/')).toBeInTheDocument();
+    expect(screen.getByText('main')).toBeInTheDocument();
+    expect(screen.getByText(/import cases/)).toBeInTheDocument();
+  });
+
+  it('shows git unavailable when the overview reports it', async () => {
+    useSettings(SETTINGS);
+    server.use(
+      http.get('/api/product/overview', () =>
+        HttpResponse.json({
+          ...OVERVIEW,
+          branch: null,
+          lastCommit: null,
+          gitAvailable: false,
+        }),
+      ),
+    );
+
+    renderWithProviders(<SettingsPage />);
+
+    expect((await screen.findAllByText('不可用')).length).toBeGreaterThan(0);
   });
 
   it('never renders the token value', async () => {
