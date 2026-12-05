@@ -1,6 +1,6 @@
 import { Route, Routes } from 'react-router-dom';
 import { GuidePage } from '../features/guide';
-import { ProductPage } from '../features/product';
+import { ProductPage, RequirementPage } from '../features/product';
 import { RunDetailPage, RunListPage } from '../features/run';
 import { RulesPage } from '../features/rules';
 import {
@@ -27,6 +27,7 @@ export function AppRoutes() {
       <Route path="/runs" element={<RunListPage />} />
       <Route path="/runs/:projectId/:runId/*" element={<RunDetailPage />} />
       <Route path="/product" element={<ProductPage />} />
+      <Route path="/product/requirement" element={<RequirementPage />} />
       <Route path="/artifacts" element={<ArtifactLibraryPage />} />
       <Route path="/agents" element={<AgentsCatalogPage />} />
       <Route path="/skills" element={<SkillsCatalogPage />} />

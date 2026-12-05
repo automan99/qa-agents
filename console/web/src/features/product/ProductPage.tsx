@@ -12,6 +12,7 @@ import { PageHeader } from '../../ui/PageHeader';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
 import { copyText } from './copy';
+import { HealthTab } from './HealthTab';
 import { ProductCaseDetail } from './ProductCaseDetail';
 import { ProductCaseList } from './ProductCaseList';
 import { ProductCaseTree } from './ProductCaseTree';
@@ -181,10 +182,7 @@ export function ProductPage() {
 
       <div className="mt-4 min-w-0">
         {tab === 'health' ? (
-          <EmptyState
-            title="需求健康即将上线"
-            description="下一步接入需求健康视图。"
-          />
+          <HealthTab overview={overview} />
         ) : overview.requirements.length === 0 ? (
           <EmptyState
             title="产品根没有可浏览的正式产物"
