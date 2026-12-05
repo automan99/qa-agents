@@ -3,6 +3,7 @@ import type {
   AgentView,
   ArtifactEntry,
   CapabilitiesView,
+  DecisionRecord,
   RequirementView,
   RuleSaveRequest,
   RuleSaveResult,
@@ -34,6 +35,29 @@ export function getRun(
   runId: string,
 ): Promise<RunStatus & { runDir: string }> {
   return apiGet(runPath(projectId, runId));
+}
+
+export function getDecisions(
+  projectId: string,
+  runId: string,
+  status?: string,
+): Promise<{ items: DecisionRecord[]; errors: string[] }> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : '';
+  return apiGet(`${runPath(projectId, runId)}/decisions${query}`);
+}
+
+export function answerDecision(
+  projectId: string,
+  runId: string,
+  decisionId: string,
+  body: { option_id?: string; custom?: string },
+): Promise<{ ok: true; decision: DecisionRecord }> {
+  return apiPost(
+    `${runPath(projectId, runId)}/decisions/${encodeURIComponent(
+      decisionId,
+    )}/answer`,
+    body,
+  );
 }
 
 export function getAgents(

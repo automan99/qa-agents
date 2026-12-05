@@ -1,3 +1,3 @@
 export { GuidePage } from './GuidePage';
-export { PipelineCard } from './PipelineCard';
-export { FlowDiagram } from './FlowDiagram';
+export { PipelineTrack } from './PipelineTrack';
+export { GateStrip } from './GateStrip';

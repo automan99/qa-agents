@@ -10,9 +10,23 @@ import { readAgents } from './capabilities';
 import type { AgentSummary } from './capabilities';
 
 const COLUMNS = [
-  { key: 'id', header: 'ID' },
+  {
+    key: 'id',
+    header: 'ID',
+    render: (agent: AgentSummary) => (
+      <span className="whitespace-nowrap font-mono text-[11px]">
+        {agent.id}
+      </span>
+    ),
+  },
   { key: 'name', header: '名称' },
-  { key: 'role', header: '角色' },
+  {
+    key: 'role',
+    header: '角色',
+    render: (agent: AgentSummary) => (
+      <span className="whitespace-nowrap text-[12.5px]">{agent.role}</span>
+    ),
+  },
   {
     key: 'skills',
     header: '技能',

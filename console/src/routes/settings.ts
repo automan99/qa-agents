@@ -11,7 +11,7 @@ export async function settingsRoutes(
     allowedRoots: process.env.ATD_ALLOWED_ROOTS
       ? process.env.ATD_ALLOWED_ROOTS.split(delimiter).filter(Boolean)
       : [],
-    pythonBin: config.pythonBin,
+    nodeBin: config.nodeBin,
     host: config.host,
     port: config.port,
     tokenSet: config.token.length > 0,

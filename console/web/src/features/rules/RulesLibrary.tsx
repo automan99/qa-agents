@@ -34,6 +34,25 @@ function matchesSearch(rule: RuleView, search: string): boolean {
   );
 }
 
+function sourceLabel(rule: RuleView): string {
+  if (rule.source === 'shipped') {
+    return rule.editable === false && rule.type !== 'mandatory'
+      ? '内置（已覆盖）'
+      : '内置';
+  }
+  if (rule.source === 'overlay') {
+    return '项目覆盖';
+  }
+  return '—';
+}
+
+function readOnlyReason(rule: RuleView): string {
+  if (rule.type === 'mandatory') {
+    return '内置强制规则只读；请修改规则源或提出受控例外';
+  }
+  return '该内置规则已有项目覆盖；请编辑项目覆盖行';
+}
+
 export function RulesLibrary({ onEdit }: RulesLibraryProps) {
   const { data, isPending, error, refetch } = useQuery({
     queryKey: ['rules'],
@@ -102,8 +121,20 @@ export function RulesLibrary({ onEdit }: RulesLibraryProps) {
   }
 
   const columns: DataTableColumn<RuleView>[] = [
-    { key: 'id', header: 'ID' },
-    { key: 'name', header: '名称' },
+    {
+      key: 'id',
+      header: 'ID',
+      render: (rule) => (
+        <span className="whitespace-nowrap font-mono text-[11px]">
+          {rule.id}
+        </span>
+      ),
+    },
+    {
+      key: 'name',
+      header: '名称',
+      render: (rule) => <span className="text-[12.5px]">{rule.name}</span>,
+    },
     {
       key: 'scope',
       header: '范围',
@@ -114,9 +145,17 @@ export function RulesLibrary({ onEdit }: RulesLibraryProps) {
     {
       key: 'type',
       header: '类型',
-      render: (rule) => typeLabel(rule.type),
+      render: (rule) => (
+        <span className="whitespace-nowrap text-[12.5px]">
+          {typeLabel(rule.type)}
+        </span>
+      ),
     },
-    { key: 'priority', header: '优先级' },
+    {
+      key: 'priority',
+      header: '优先级',
+      render: (rule) => <span className="tabular-nums">{rule.priority}</span>,
+    },
     {
       key: 'enabled',
       header: '状态',
@@ -127,23 +166,45 @@ export function RulesLibrary({ onEdit }: RulesLibraryProps) {
           <Badge tone="neutral">停用</Badge>
         ),
     },
-    { key: 'file', header: '文件' },
+    {
+      key: 'source',
+      header: '来源',
+      render: (rule) => (
+        <Badge tone={rule.source === 'shipped' ? 'neutral' : 'accent'}>
+          {sourceLabel(rule)}
+        </Badge>
+      ),
+    },
+    {
+      key: 'file',
+      header: '文件',
+      render: (rule) => (
+        <span className="whitespace-nowrap font-mono text-[10.5px] text-[var(--text-muted)]">
+          {rule.file}
+        </span>
+      ),
+    },
   ];
 
   if (onEdit) {
     columns.push({
       key: 'actions',
       header: '操作',
-      render: (rule) => (
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => onEdit(rule)}
-          aria-label={`编辑规则 ${rule.id}`}
-        >
-          编辑
-        </Button>
-      ),
+      render: (rule) => {
+        const readOnly = rule.editable === false;
+        return (
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={readOnly}
+            title={readOnly ? readOnlyReason(rule) : undefined}
+            onClick={() => onEdit(rule)}
+            aria-label={`编辑规则 ${rule.id}`}
+          >
+            编辑
+          </Button>
+        );
+      },
     });
   }
 
@@ -244,7 +305,7 @@ export function RulesLibrary({ onEdit }: RulesLibraryProps) {
       <DataTable<RuleView>
         columns={columns}
         rows={filtered}
-        getKey={(rule) => rule.id}
+        getKey={(rule) => `${rule.source ?? 'unknown'}:${rule.scope}:${rule.id}`}
         empty={<EmptyState title="没有匹配的规则" />}
       />
     </div>

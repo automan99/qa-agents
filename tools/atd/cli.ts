@@ -1,0 +1,2750 @@
+/** ATD 确定性工具平面的命令行接口（TypeScript 版，对照 cli.py 迁移）。 */
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { loadRunArtifacts } from './artifacts.js';
+import { appendEvent } from './audit.js';
+import { compareBaselines, publishBaseline } from './baseline.js';
+import { buildRunCard, loadConsoleInfo, renderRunCard } from './card.js';
+import { buildChangePlan } from './change_plan.js';
+import { buildChangeSet, buildChangeSetFromCases } from './change_set.js';
+import {
+  loadJson,
+  pyJsonDumps,
+  repoRoot,
+  sha256Text,
+  utcNow,
+  ValueError,
+  writeJsonAtomic,
+  writeTextAtomic,
+} from './common.js';
+import {
+  buildLedger,
+  collectExclusions,
+  deriveObligations,
+  isDict,
+  loadCatalog as loadCoverageCatalog,
+  loadCoverageContext,
+  mergeReviewerObligations,
+  mergeRiskObligations,
+  pyOr,
+  pyRepr,
+  pyStr,
+  pyTruthy,
+  sanitizeReviewInput,
+  sourceArtifactHashes,
+} from './coverage.js';
+import {
+  DecisionError,
+  answerDecision,
+  askDecision,
+  cancelDecision,
+  consumeDecision,
+  getDecision,
+  listDecisions,
+  type DecisionKind,
+  type DecisionOption,
+  type DecisionStatus,
+} from './decisions.js';
+import { buildDocumentDiffIr } from './doc_diff.js';
+import { buildDocumentIr, buildInterfaceIr, extractText } from './documents.js';
+import { evaluate_run } from './evaluate.js';
+import { EVENT_KINDS, emitEvent } from './events.js';
+import { checkGate } from './gate.js';
+import { buildImpactIr } from './impact.js';
+import { mergeIncrementalCases } from './incremental_merge.js';
+import { initRun } from './init_run.js';
+import {
+  LEDGER_KEY_ENV,
+  recoverLifecycle,
+  sealArtifact,
+  STATUSES,
+  transitionArtifactInRun,
+  verifyLifecycle,
+} from './lifecycle.js';
+import { merge_case_irs } from './merge.js';
+import {
+  buildMethodSelection,
+  loadCatalog as loadMethodsCatalog,
+} from './methods.js';
+import { migrate_run } from './migrate.js';
+import { validateModelOutput } from './model_output.js';
+import { buildModulePlan, groupTestPoints } from './modules.js';
+import { updateModule } from './progress.js';
+import { loadPatterns, patternsFromEnv, redactText } from './redaction.js';
+import { render_document } from './render.js';
+import { verifyUnaffected } from './regression.js';
+import {
+  checkRuleCompliance,
+  loadRuleLayersMulti,
+  resolveRuleConflicts,
+  SCOPES,
+  selectRulesLayered,
+  validateRules,
+} from './rules.js';
+import { recordGate, updatePhase } from './run_state.js';
+import { buildPlan, loadDag } from './scheduler.js';
+import { allowedRoots, checkPath, enforceArgs } from './security.js';
+import { buildRunStatus } from './status.js';
+import { build_traceability } from './traceability.js';
+import { schemaForArtifact, validateArtifact } from './validate.js';
+import { collect_waivers, create_waiver, verify_waiver } from './waiver.js';
+
+type Obj = Record<string, any>;
+type Args = Record<string, any>;
+
+export const ROOT = repoRoot();
+export const SCHEMAS_DIR = join(ROOT, 'schemas');
+
+const ANCILLARY_WITHOUT_TYPE = new Set([
+  'module-groups.json',
+  'module-plan.json',
+  'module-progress.json',
+  'change-plan.json',
+  'assembly-narrative.json',
+]);
+
+const GATE_PHASES: Record<string, string> = {
+  G1: 'A1',
+  G2: 'A3',
+  G3: 'A5',
+  G4: 'A8',
+  G5: 'A9',
+  'C-G4': 'C6',
+};
+
+function errText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+function getOr<T>(record: Obj, key: string, fallback: T): any | T {
+  return key in record ? record[key] : fallback;
+}
+
+function isFile(path: string): boolean {
+  try {
+    return existsSync(path) && statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return existsSync(path) && statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** 等价 `sorted(dir.glob("*.json"))`。 */
+function jsonFiles(dir: string): string[] {
+  if (!isDirectory(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => name.endsWith('.json'))
+    .sort()
+    .map((name) => join(dir, name));
+}
+
+/** Python `json.dumps(..., ensure_ascii=False, sort_keys=True)`。 */
+function pySortedJson(value: unknown): string {
+  return pyJsonDumps(value, { sortKeys: true });
+}
+
+function pct(value: unknown): string {
+  return `${(Number(value) * 100).toFixed(1)}%`;
+}
+
+function expandUser(value: string): string {
+  if (value === '~') return homedir();
+  if (value.startsWith('~/') || value.startsWith('~\\')) {
+    return resolve(homedir(), value.slice(2));
+  }
+  return value;
+}
+
+function _load_artifacts(runDir: string): Record<string, Record<string, unknown>> {
+  return loadRunArtifacts(runDir);
+}
+
+/** 覆盖义务只从来源 IR 生成，不复用旧的覆盖台账/处置/豁免产物。 */
+function _coverage_source_artifacts(artifacts: Obj): Obj {
+  const evidenceTypes = new Set(['test_point_ir', 'test_case_ir']);
+  const result: Obj = {};
+  for (const [key, value] of Object.entries(artifacts)) {
+    if (key.startsWith('coverage_') || key.startsWith('review')) continue;
+    if (evidenceTypes.has(key)) continue;
+    result[key] = value;
+  }
+  return result;
+}
+
+function _build_coverage_artifact(
+  run: Obj,
+  ledger: Obj,
+  existing: unknown,
+  generatedAt: string,
+): Obj {
+  const envelope: Obj = isDict(existing) ? existing : {};
+  const runId = pyStr(pyOr(run['run_id'], 'RUN'));
+  const artifact: Obj = { ...(isDict(ledger) ? ledger : {}) };
+  artifact['artifact_id'] = pyOr(envelope['artifact_id'], `COB-IR-${runId}`);
+  artifact['artifact_type'] = 'coverage_obligation_ir';
+  artifact['schema_version'] = '1.0';
+  artifact['project_id'] = pyStr(pyOr(run['project_id'], 'UNKNOWN'));
+  artifact['task_id'] = pyStr(pyOr(run['task_id'], runId));
+  artifact['source_refs'] = pyOr(envelope['source_refs'], [
+    {
+      document: 'coverage-catalog',
+      version: pyStr(pyOr(ledger['catalog_version'], 'unknown')),
+    },
+  ]);
+  artifact['created_by'] = pyOr(envelope['created_by'], 'atd-tool-plane');
+  artifact['created_at'] = pyOr(envelope['created_at'], generatedAt);
+  artifact['version'] = pyOr(envelope['version'], 1);
+  artifact['status'] = pyOr(envelope['status'], 'draft');
+  artifact['quality_status'] = pyOr(envelope['quality_status'], 'pending');
+  artifact['lineage'] = pyOr(envelope['lineage'], []);
+  artifact['supersedes'] = pyOr(envelope['supersedes'], null);
+  sealArtifact(artifact);
+  return artifact;
+}
+
+function _cmd_derive_obligations(args: Args): number {
+  const runDir = String(args.run_dir);
+  const artifacts = _load_artifacts(runDir);
+  const sourceArtifacts = _coverage_source_artifacts(artifacts);
+  const catalogPath = args.catalog
+    ? String(args.catalog)
+    : join(ROOT, 'coverage', 'catalog.yaml');
+  let catalog: Obj;
+  try {
+    catalog = loadCoverageCatalog(catalogPath);
+  } catch (error) {
+    console.error(`derive-obligations：${errText(error)}`);
+    return 1;
+  }
+
+  const obligations = deriveObligations(sourceArtifacts, catalog);
+  const generatedAt = _run_created_at(runDir);
+  const ledger = buildLedger(obligations, sourceArtifacts, {
+    catalog_version: pyStr(pyOr(catalog['catalog_version'], 'unknown')),
+    generated_at: generatedAt,
+    exclusions: collectExclusions(sourceArtifacts),
+  });
+  const existing = artifacts['coverage_obligation_ir'];
+  const artifact = _build_coverage_artifact(
+    _load_run_json(runDir),
+    ledger,
+    existing,
+    generatedAt,
+  );
+  const output = args.out
+    ? String(args.out)
+    : join(runDir, 'artifacts', 'coverage-obligation-ir.json');
+  writeJsonAtomic(output, artifact);
+  console.log(pyJsonDumps(artifact['summary'], { indent: 2 }));
+  return 0;
+}
+
+/** 变更流水线的覆盖义务重验证：必要时从基线引入台账，然后重新调和。 */
+function _cmd_revalidate_coverage(args: Args): number {
+  const runDir = String(args.run_dir);
+  const artifacts = _load_artifacts(runDir);
+  if (!isDict(artifacts['coverage_obligation_ir'])) {
+    const baselineDir = args.baseline_dir ? String(args.baseline_dir) : null;
+    const source =
+      baselineDir !== null
+        ? join(baselineDir, 'artifacts', 'coverage-obligation-ir.json')
+        : null;
+    if (source !== null && isFile(source)) {
+      const data = loadJson(source);
+      writeJsonAtomic(
+        join(runDir, 'artifacts', 'coverage-obligation-ir.json'),
+        data,
+      );
+      console.error(`已从基线引入覆盖义务台账：${source}`);
+    } else {
+      console.error(
+        'revalidate-coverage：变更运行没有覆盖义务台账，' +
+          '且基线未提供 coverage-obligation-ir.json',
+      );
+      return 1;
+    }
+  }
+  return _cmd_check_coverage({
+    run_dir: runDir,
+    json: pyOr(args.json, false),
+    catalog: null,
+    allow_uncovered: pyOr(args.allow_uncovered, false),
+  });
+}
+
+function _cmd_merge_risk_obligations(args: Args): number {
+  const runDir = String(args.run_dir);
+  const artifacts = _load_artifacts(runDir);
+  const existing = artifacts['coverage_obligation_ir'];
+  if (!isDict(existing)) {
+    console.error(
+      'merge-risk-obligations：未找到覆盖义务台账；请先运行 derive-obligations',
+    );
+    return 1;
+  }
+  const catalogPath = args.catalog
+    ? String(args.catalog)
+    : join(ROOT, 'coverage', 'catalog.yaml');
+  let catalog: Obj;
+  try {
+    catalog = loadCoverageCatalog(catalogPath);
+  } catch (error) {
+    console.error(`merge-risk-obligations：${errText(error)}`);
+    return 1;
+  }
+
+  const [merged, stats] = mergeRiskObligations(existing, artifacts, catalog);
+  const artifact = _build_coverage_artifact(
+    _load_run_json(runDir),
+    merged,
+    existing,
+    _run_created_at(runDir),
+  );
+  writeJsonAtomic(
+    join(runDir, 'artifacts', 'coverage-obligation-ir.json'),
+    artifact,
+  );
+  appendEvent(runDir, {
+    event: 'risk_obligations_merged',
+    phase: 'A7.5',
+    added: stats['added'],
+    raised: (stats['raised'] as unknown[]).length,
+    total: stats['total'],
+  });
+  console.log(
+    pyJsonDumps(
+      {
+        added: stats['added'],
+        raised: stats['raised'],
+        total: stats['total'],
+        summary: pyOr(artifact['summary'], {}),
+      },
+      { indent: 2 },
+    ),
+  );
+  return 0;
+}
+
+function _cmd_check_coverage(args: Args): number {
+  const runDir = String(args.run_dir);
+  const artifacts = _load_artifacts(runDir);
+  const existing = artifacts['coverage_obligation_ir'];
+  if (!isDict(existing)) {
+    console.error('check-coverage：未找到覆盖义务台账；请先运行 derive-obligations');
+    return 1;
+  }
+
+  // 豁免必须在工具平面验签后应用；缺少密钥时 fail closed。
+  const key = process.env[LEDGER_KEY_ENV];
+  const rawWaivers = collect_waivers(artifacts);
+  if (rawWaivers.length > 0 && !key) {
+    console.error(
+      `check-coverage：存在豁免但未设置 ${LEDGER_KEY_ENV}，无法验证签名`,
+    );
+    return 1;
+  }
+  const verifiedWaivers: Obj[] = [];
+  for (let index = 0; index < rawWaivers.length; index += 1) {
+    const row = rawWaivers[index];
+    const label = pyStr(
+      pyOr(
+        row['waiver_id'],
+        pyOr(row['obligation_id'], `<waiver-${index}>`),
+      ),
+    );
+    const errors = verify_waiver(row, existing, { key });
+    if (errors.length > 0) {
+      console.error(
+        `check-coverage：${label} 豁免校验失败：` + errors.join('；'),
+      );
+      return 1;
+    }
+    verifiedWaivers.push(row);
+  }
+
+  let sourceArtifacts = _coverage_source_artifacts(artifacts);
+  const recorded = existing['source_artifact_hashes'];
+  if (isDict(recorded) && Object.keys(recorded).length > 0) {
+    const filtered: Obj = {};
+    for (const [sourceKey, value] of Object.entries(sourceArtifacts)) {
+      if (sourceKey in recorded) filtered[sourceKey] = value;
+    }
+    sourceArtifacts = filtered;
+  }
+  const sourceHashes = sourceArtifactHashes(sourceArtifacts);
+  const context = loadCoverageContext(artifacts, {
+    verified_waivers: verifiedWaivers,
+    source_hashes: sourceHashes,
+  });
+  const artifact = _build_coverage_artifact(
+    _load_run_json(runDir),
+    context['ledger'] as Obj,
+    existing,
+    _run_created_at(runDir),
+  );
+  writeJsonAtomic(
+    join(runDir, 'artifacts', 'coverage-obligation-ir.json'),
+    artifact,
+  );
+
+  const summary = artifact['summary'] as Obj;
+  const metrics = context['metrics'] as Obj;
+  if (args.json) {
+    console.log(
+      pyJsonDumps(
+        {
+          summary,
+          metrics,
+          gaps: context['gaps'],
+        },
+        { indent: 2 },
+      ),
+    );
+  } else {
+    console.log(
+      '覆盖义务：' +
+        `总数 ${summary['total']}，` +
+        `已覆盖 ${summary['covered']}，` +
+        `点级覆盖 ${summary['point_covered']}，` +
+        `待确认 ${summary['pending']}，` +
+        `N/A ${summary['not_applicable']}，` +
+        `豁免 ${summary['waived']}，` +
+        `未覆盖 ${summary['uncovered']}，` +
+        `失效 ${summary['stale']}`,
+    );
+    console.log(
+      '覆盖指标：' +
+        `L2 点级 ${pct(metrics['point_obligation_coverage'])}，` +
+        `用例证据 ${pct(metrics['obligation_evidence_coverage'])}，` +
+        '处置完整度 ' +
+        `${pct(metrics['obligation_disposition_completeness'])}，` +
+        `L3 风险加权 ${pct(metrics['risk_coverage_weighted'])}，` +
+        `L4 组合 ${pct(metrics['tuple_coverage'])}`,
+    );
+    console.log(`覆盖缺口：${(context['gaps'] as unknown[]).length} 条`);
+  }
+
+  let blocking = Number(pyOr(summary['stale'], 0));
+  if (!pyTruthy(args.allow_uncovered)) {
+    blocking += Number(pyOr(summary['uncovered'], 0));
+  } else if (blocking) {
+    console.error(
+      `check-coverage：预设计模式（--allow-uncovered）下 ` +
+        `${pyOr(summary['uncovered'], 0)} 条未覆盖义务按预期保留`,
+    );
+  }
+  return blocking ? 1 : 0;
+}
+
+/** 归一化 approve-waiver 输入：单条请求或 requests/waivers 列表。 */
+function _waiver_requests(data: unknown): Obj[] {
+  if (Array.isArray(data)) return data.filter(isDict) as Obj[];
+  if (!isDict(data)) {
+    throw new ValueError('豁免输入必须是对象或对象列表');
+  }
+  for (const key of ['requests', 'waivers']) {
+    const value = data[key];
+    if (Array.isArray(value)) return value.filter(isDict) as Obj[];
+  }
+  if (isDict(data['waiver'])) return [data['waiver'] as Obj];
+  if (pyTruthy(data['obligation_id'])) return [data];
+  throw new ValueError('豁免输入缺少 obligation_id 或 requests/waivers 列表');
+}
+
+function _cmd_approve_waiver(args: Args): number {
+  const runDir = String(args.run_dir);
+  // 密钥只能来自操作员进程环境；代理环境不得注入，也不接受任何代理参数。
+  const key = process.env[LEDGER_KEY_ENV];
+  if (!key) {
+    console.error(
+      `approve-waiver：未设置 ${LEDGER_KEY_ENV}，拒绝在代理环境生成豁免`,
+    );
+    return 1;
+  }
+
+  const artifacts = _load_artifacts(runDir);
+  const ledger = artifacts['coverage_obligation_ir'];
+  if (!isDict(ledger)) {
+    console.error('approve-waiver：未找到覆盖义务台账；请先运行 derive-obligations');
+    return 1;
+  }
+  let requests: Obj[];
+  try {
+    requests = _waiver_requests(loadJson(String(args.input)));
+  } catch (error) {
+    console.error(`approve-waiver：${errText(error)}`);
+    return 1;
+  }
+
+  const now = utcNow();
+  let waivers: Obj[];
+  try {
+    waivers = requests.map((request) =>
+      create_waiver(request, ledger, { key, now }),
+    );
+  } catch (error) {
+    console.error(`approve-waiver：${errText(error)}`);
+    return 1;
+  }
+  if (waivers.length === 0) {
+    console.error('approve-waiver：输入不含任何豁免请求');
+    return 1;
+  }
+
+  const run = _load_run_json(runDir);
+  const runId = pyStr(pyOr(run['run_id'], 'RUN'));
+  const operator =
+    process.env.USER || process.env.USERNAME || 'operator';
+
+  const existingArtifact = artifacts['coverage_waiver'];
+  const existingWaivers: Obj[] = isDict(existingArtifact)
+    ? ((existingArtifact['waivers'] as unknown[]) ?? []).filter(
+        (row): row is Obj => isDict(row) && Boolean(row['waiver_id']),
+      )
+    : [];
+  const newIds = waivers.map((waiver) => waiver['waiver_id']);
+  if (new Set(newIds).size !== newIds.length) {
+    console.error('approve-waiver：请求中存在重复 waiver_id');
+    return 1;
+  }
+  const existingIds = new Set(existingWaivers.map((row) => row['waiver_id']));
+  const duplicates = [...new Set(newIds)]
+    .filter((id) => existingIds.has(id))
+    .sort();
+  if (duplicates.length > 0) {
+    console.error(
+      `approve-waiver：waiver_id 已存在，拒绝覆盖：${pyRepr(duplicates)}`,
+    );
+    return 1;
+  }
+  const combined = [...existingWaivers, ...waivers];
+  let previousVersion = 0;
+  if (isDict(existingArtifact)) {
+    const candidate = existingArtifact['version'];
+    if (typeof candidate === 'number' && Number.isInteger(candidate)) {
+      previousVersion = candidate;
+    }
+  }
+
+  const artifact: Obj = isDict(existingArtifact) ? { ...existingArtifact } : {};
+  artifact['artifact_id'] = pyOr(artifact['artifact_id'], `COV-WVR-${runId}`);
+  artifact['artifact_type'] = 'coverage_waiver';
+  artifact['schema_version'] = '1.0';
+  artifact['project_id'] = pyStr(pyOr(run['project_id'], 'UNKNOWN'));
+  artifact['task_id'] = pyStr(pyOr(run['task_id'], runId));
+  artifact['source_refs'] = [
+    {
+      document: 'coverage-waiver',
+      waiver_ids: combined.map((waiver) => waiver['waiver_id']),
+    },
+  ];
+  artifact['created_by'] = pyOr(artifact['created_by'], operator);
+  artifact['created_at'] = pyOr(artifact['created_at'], now);
+  artifact['version'] = Math.max(previousVersion, 0) + 1;
+  artifact['status'] = pyOr(artifact['status'], 'draft');
+  artifact['quality_status'] = pyOr(artifact['quality_status'], 'pending');
+  artifact['lineage'] = pyOr(artifact['lineage'], []);
+  artifact['supersedes'] = pyOr(artifact['supersedes'], null);
+  artifact['waivers'] = combined;
+  sealArtifact(artifact);
+  const output = args.out
+    ? String(args.out)
+    : join(runDir, 'artifacts', 'coverage-waiver.json');
+  writeJsonAtomic(output, artifact);
+  appendEvent(runDir, {
+    event: 'waiver_approved',
+    phase: 'operator',
+    waiver_ids: newIds,
+    operator,
+    // v1 只以 OS 用户 + HMAC key ID 标识批准人；不接角色注册表。
+    identity_enforcement: 'os_user_and_key_only',
+    role_registry_enforced: false,
+  });
+  console.log(pyJsonDumps({ waivers: newIds, total: combined.length }));
+  return 0;
+}
+
+function _cmd_review_obligations(args: Args): number {
+  const runDir = String(args.run_dir);
+  const artifacts = _load_artifacts(runDir);
+  const ledger = artifacts['coverage_obligation_ir'];
+  if (!isDict(ledger)) {
+    console.error(
+      'review-obligations：未找到覆盖义务台账；请先运行 derive-obligations',
+    );
+    return 1;
+  }
+  let reviewObligations: Obj;
+  try {
+    reviewObligations = loadJson(String(args.input));
+  } catch (error) {
+    console.error(`review-obligations：${errText(error)}`);
+    return 1;
+  }
+  if (!Array.isArray(reviewObligations['obligations'])) {
+    console.error('review-obligations：输入缺少 obligations 列表');
+    return 1;
+  }
+
+  const before = new Set<string>();
+  for (const row of (ledger['obligations'] as unknown[]) ?? []) {
+    if (isDict(row) && pyTruthy(row['obligation_id'])) {
+      before.add(pyStr(row['obligation_id']));
+    }
+  }
+  const merged = mergeReviewerObligations(ledger, reviewObligations);
+  const after = new Set<string>();
+  for (const row of (merged['obligations'] as unknown[]) ?? []) {
+    if (isDict(row) && pyTruthy(row['obligation_id'])) {
+      after.add(pyStr(row['obligation_id']));
+    }
+  }
+  sealArtifact(merged);
+  writeJsonAtomic(
+    join(runDir, 'artifacts', 'coverage-obligation-ir.json'),
+    merged,
+  );
+  const run = _load_run_json(runDir);
+  const mergedAt = utcNow();
+  const reviewArtifact: Obj = { ...reviewObligations };
+  reviewArtifact['artifact_id'] = pyOr(
+    reviewArtifact['artifact_id'],
+    `REV-OBL-${pyOr(run['run_id'], 'RUN')}`,
+  );
+  reviewArtifact['artifact_type'] = 'review_obligations';
+  reviewArtifact['schema_version'] = pyOr(
+    reviewArtifact['schema_version'],
+    '1.0',
+  );
+  reviewArtifact['project_id'] = pyOr(
+    reviewArtifact['project_id'],
+    pyStr(pyOr(run['project_id'], 'UNKNOWN')),
+  );
+  reviewArtifact['task_id'] = pyOr(
+    reviewArtifact['task_id'],
+    pyStr(pyOr(run['task_id'], pyOr(run['run_id'], 'UNKNOWN'))),
+  );
+  reviewArtifact['source_refs'] = pyOr(reviewArtifact['source_refs'], [
+    { document: 'review-obligations' },
+  ]);
+  reviewArtifact['created_by'] = pyOr(
+    reviewArtifact['created_by'],
+    'independent-reviewer',
+  );
+  reviewArtifact['created_at'] = pyOr(
+    reviewArtifact['created_at'],
+    pyStr(pyOr(run['created_at'], mergedAt)),
+  );
+  reviewArtifact['version'] = pyOr(reviewArtifact['version'], 1);
+  reviewArtifact['status'] = pyOr(reviewArtifact['status'], 'draft');
+  reviewArtifact['quality_status'] = pyOr(
+    reviewArtifact['quality_status'],
+    'pending',
+  );
+  reviewArtifact['lineage'] = pyOr(reviewArtifact['lineage'], []);
+  reviewArtifact['supersedes'] = pyOr(reviewArtifact['supersedes'], null);
+  reviewArtifact['merged_at'] = mergedAt;
+  reviewArtifact['merge_audit'] = 'review_obligations_merged';
+  reviewArtifact['merged_obligation_count'] = after.size;
+  sealArtifact(reviewArtifact);
+  writeJsonAtomic(
+    join(runDir, 'artifacts', 'review-obligations.json'),
+    reviewArtifact,
+  );
+  const appendedEvent = appendEvent(runDir, {
+    event: 'review_obligations_merged',
+    phase: 'A5.5',
+    reviewer_obligations: (reviewObligations['obligations'] as unknown[]).length,
+    added: after.size - before.size,
+    total: after.size,
+  });
+  console.log(
+    pyJsonDumps({
+      added: after.size - before.size,
+      total: after.size,
+      event: appendedEvent['event'],
+    }),
+  );
+  return 0;
+}
+
+function _cmd_sanitize_review_input(args: Args): number {
+  const runDir = String(args.run_dir);
+  const outputDir = args.out
+    ? String(args.out)
+    : join(runDir, 'review-input');
+  const catalogPath = args.catalog
+    ? String(args.catalog)
+    : join(ROOT, 'coverage', 'catalog.yaml');
+  let manifest: Obj;
+  try {
+    manifest = sanitizeReviewInput(runDir, outputDir, catalogPath);
+  } catch (error) {
+    console.error(`sanitize-review-input：${errText(error)}`);
+    return 1;
+  }
+
+  const run = _load_run_json(runDir);
+  const runId = pyStr(pyOr(run['run_id'], 'RUN'));
+  const artifact: Obj = {
+    artifact_id: `REVIEW-INPUT-${runId}`,
+    artifact_type: 'review_input_manifest',
+    schema_version: '1.0',
+    project_id: pyStr(pyOr(run['project_id'], 'UNKNOWN')),
+    task_id: pyStr(pyOr(run['task_id'], runId)),
+    source_refs: [{ document: 'review-input', path: outputDir }],
+    created_by: 'atd-tool-plane',
+    created_at: pyStr(pyOr(run['created_at'], '1970-01-01T00:00:00Z')),
+    version: 1,
+    status: 'draft',
+    quality_status: 'pending',
+    lineage: [],
+    supersedes: null,
+    ...manifest,
+  };
+  sealArtifact(artifact);
+  writeJsonAtomic(
+    join(runDir, 'artifacts', 'review-input-manifest.json'),
+    artifact,
+  );
+  console.log(
+    pyJsonDumps({
+      files: ((manifest['files'] as unknown[]) ?? []).length,
+      excluded: ((manifest['excluded_files'] as unknown[]) ?? []).length,
+    }),
+  );
+  return 0;
+}
+
+function _load_run_json(runDir: string): Obj {
+  const runPath = join(runDir, 'run.json');
+  return existsSync(runPath) ? loadJson(runPath) : {};
+}
+
+/** 为门禁/规则读取 run.json；缺失返回 null，损坏返回显式错误。 */
+function _load_run_metadata(runDir: string): [Obj | null, string | null] {
+  const runPath = join(runDir, 'run.json');
+  if (!existsSync(runPath)) {
+    return [null, null];
+  }
+  let data: unknown;
+  try {
+    data = loadJson(runPath);
+  } catch (error) {
+    return [null, `run.json：JSON 无效（${errText(error)}）`];
+  }
+  if (!isDict(data)) {
+    // 合法 JSON 但不是对象：拒绝继续评估（fail closed）。
+    return [null, 'run.json：顶层必须是对象'];
+  }
+  return [data, null];
+}
+
+/** 加载产物并注入 run.json；run.json 损坏时拒绝继续评估。 */
+export function _artifacts_with_run_metadata(
+  runDir: string,
+): [Obj | null, string | null] {
+  const artifacts: Obj = _load_artifacts(runDir);
+  const [run, error] = _load_run_metadata(runDir);
+  if (error !== null) {
+    return [null, error];
+  }
+  if (run !== null) {
+    // 空对象也是“已声明无 profile”，仍需注入以表明 run.json 在场。
+    artifacts['run'] = run;
+  }
+  return [artifacts, null];
+}
+
+function _run_created_at(runDir: string): string {
+  const createdAt = _load_run_json(runDir)['created_at'];
+  if (typeof createdAt === 'string' && createdAt) {
+    return createdAt;
+  }
+  // 固定回退值保证重复生成得到字节稳定的台账与 waiver digest。
+  return '1970-01-01T00:00:00Z';
+}
+
+function _cmd_init_run(args: Args): number {
+  const runDir = initRun(
+    String(args.root),
+    String(args.project),
+    args.run_id === undefined ? null : String(args.run_id),
+    (args.doc as string[]).map((doc) => String(doc)),
+    String(args.dag),
+  );
+  console.log(runDir);
+  return 0;
+}
+
+function _cmd_validate(args: Args): number {
+  const errors: string[] = [];
+  const targets: Array<[string, string]> = [];
+
+  if (args.artifact) {
+    const artifactPath = String(args.artifact);
+    let data: Obj;
+    try {
+      data = loadJson(artifactPath);
+    } catch (error) {
+      console.error(`${artifactPath}：JSON 无效（${errText(error)}）`);
+      return 1;
+    }
+    let schemaPath: string;
+    try {
+      schemaPath = args.schema
+        ? String(args.schema)
+        : schemaForArtifact(pyStr(pyOr(data['artifact_type'], '')), SCHEMAS_DIR);
+    } catch (error) {
+      console.error(`${artifactPath}：${errText(error)}`);
+      return 1;
+    }
+    targets.push([artifactPath, schemaPath]);
+  } else if (args.run_dir) {
+    const runDir = String(args.run_dir);
+    for (const path of jsonFiles(join(runDir, 'artifacts'))) {
+      let data: Obj;
+      try {
+        data = loadJson(path);
+      } catch (error) {
+        errors.push(`${path}：JSON 无效（${errText(error)}）`);
+        continue;
+      }
+      const artifactType = data['artifact_type'];
+      if (!artifactType) {
+        if (ANCILLARY_WITHOUT_TYPE.has(basename(path))) continue;
+        errors.push(`${path}：缺少 artifact_type`);
+        continue;
+      }
+      let schemaPath: string;
+      try {
+        schemaPath = schemaForArtifact(pyStr(artifactType), SCHEMAS_DIR);
+      } catch (error) {
+        errors.push(`${path}：${errText(error)}`);
+        continue;
+      }
+      targets.push([path, schemaPath]);
+    }
+  } else {
+    console.error('validate 需要 --artifact 或 --run-dir');
+    return 2;
+  }
+
+  for (const [path, schemaPath] of targets) {
+    let data: Obj;
+    try {
+      data = loadJson(path);
+    } catch (error) {
+      errors.push(`${path}：JSON 无效（${errText(error)}）`);
+      continue;
+    }
+    for (const error of validateArtifact(data, schemaPath, SCHEMAS_DIR)) {
+      errors.push(`${path}：${error}`);
+    }
+  }
+
+  if (errors.length > 0) {
+    for (const error of errors) console.log(error);
+    return 1;
+  }
+  console.log(`已校验 ${targets.length} 个产物`);
+  return 0;
+}
+
+function _cmd_build_traceability(args: Args): number {
+  const runDir = String(args.run_dir);
+  const artifacts = _load_artifacts(runDir);
+  const result = build_traceability(artifacts);
+  writeJsonAtomic(join(runDir, 'artifacts', 'traceability.json'), result);
+  const coverage = result['coverage'] as Obj;
+  console.log(
+    '可追溯性：需求 ' +
+      `${coverage['requirements']['covered']}/${coverage['requirements']['total']}，` +
+      '测试点 ' +
+      `${coverage['test_points']['covered']}/${coverage['test_points']['total']}`,
+  );
+  return 0;
+}
+
+function _cmd_check_gate(args: Args): number {
+  const runDir = String(args.run_dir);
+  const [artifacts, runError] = _artifacts_with_run_metadata(runDir);
+  if (runError !== null) {
+    console.error(runError);
+    return 1;
+  }
+  const result = checkGate(String(args.gate), artifacts as Obj);
+  writeJsonAtomic(join(runDir, 'gates', `${result['gate']}.json`), result);
+  recordGate(runDir, String(result['gate']), String(result['status']));
+  emitEvent(runDir, 'gate_evaluated', {
+    phase: GATE_PHASES[String(result['gate'])] ?? String(result['gate']),
+    status: String(result['status']),
+    message: `${result['gate']} ${result['status']}`,
+  });
+  const phase = GATE_PHASES[String(result['gate'])];
+  if (phase) {
+    const phaseStatus = result['status'] === 'pass' ? 'passed' : 'failed';
+    updatePhase(runDir, phase, phaseStatus);
+    emitEvent(runDir, 'phase_finished', {
+      phase,
+      status: phaseStatus,
+      message: `${result['gate']} ${result['status']}`,
+    });
+  }
+  console.log(pyJsonDumps(result, { indent: 2 }));
+  return result['status'] === 'pass' ? 0 : 1;
+}
+
+function _cmd_emit_event(args: Args): number {
+  const record = emitEvent(String(args.run_dir), String(args.event), {
+    phase: String(args.phase),
+    agent: args.agent,
+    module: args.module,
+    status: args.status,
+    message: args.message,
+    artifact: args.artifact,
+  });
+  console.log(pyJsonDumps(record, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_update_phase(args: Args): number {
+  const runDir = String(args.run_dir);
+  const run = updatePhase(runDir, String(args.phase), String(args.status));
+  if (args.status === 'running') {
+    emitEvent(runDir, 'phase_started', {
+      phase: String(args.phase),
+      agent: args.agent,
+    });
+  } else if (['passed', 'failed', 'skipped'].includes(String(args.status))) {
+    emitEvent(runDir, 'phase_finished', {
+      phase: String(args.phase),
+      agent: args.agent,
+      status: String(args.status),
+    });
+  }
+  console.log(
+    pyJsonDumps((run['phases'] as Obj)[String(args.phase)], { indent: 2 }),
+  );
+  return 0;
+}
+
+function _cmd_update_module(args: Args): number {
+  const entry = updateModule(
+    String(args.run_dir),
+    String(args.phase),
+    String(args.module),
+    String(args.status),
+    { agent: args.agent },
+  );
+  console.log(pyJsonDumps(entry, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_run_status(args: Args): number {
+  const status = buildRunStatus(String(args.run_dir));
+  if (args.json) {
+    console.log(pyJsonDumps(status, { indent: 2 }));
+  } else {
+    const phase = pyOr(status['current_phase'], 'no active phase');
+    const progress = status['progress'] as Obj;
+    console.log(
+      `${status['run_id']}: ${phase} · ` +
+        `modules ${progress['finished_modules']}/${progress['total_modules']} · ` +
+        `pending ${(status['pending_decisions'] as unknown[]).length}`,
+    );
+  }
+  return 0;
+}
+
+function _cmd_run_card(args: Args): number {
+  const runDir = String(args.run_dir);
+  const card = buildRunCard(runDir, loadConsoleInfo(runDir));
+  if (args.json) {
+    console.log(pyJsonDumps(card, { indent: 2 }));
+  } else {
+    console.log(renderRunCard(card));
+  }
+  return 0;
+}
+
+function _cmd_render_doc(args: Args): number {
+  const runDir = String(args.run_dir);
+  const artifacts = _load_artifacts(runDir);
+  const narrativePath = join(runDir, 'artifacts', 'assembly-narrative.json');
+  const narrative = existsSync(narrativePath) ? loadJson(narrativePath) : null;
+  const document = render_document(artifacts, narrative);
+  const output = join(runDir, 'final', 'acceptance-test-design.md');
+  writeTextAtomic(output, document);
+  console.log(output);
+  return 0;
+}
+
+function _cmd_plan(args: Args): number {
+  const runDir = String(args.run_dir);
+  const run = loadJson(join(runDir, 'run.json'));
+  const completed = new Set<string>();
+  const phases = getOr(run, 'phases', {}) as Obj;
+  for (const [phase, info] of Object.entries(phases)) {
+    if (
+      isDict(info) &&
+      ['passed', 'completed'].includes(String(info['status']))
+    ) {
+      completed.add(phase);
+    }
+  }
+  let moduleGroups: Obj | null = null;
+  const modulePath = join(runDir, 'artifacts', 'module-groups.json');
+  if (existsSync(modulePath)) {
+    moduleGroups = loadJson(modulePath);
+  }
+  const dag = loadDag(join(ROOT, 'orchestration', 'dag', 'first-design.yaml'));
+  const plan = buildPlan(
+    dag,
+    completed,
+    Number(args.max_parallel),
+    moduleGroups,
+  );
+  writeJsonAtomic(join(runDir, 'plan.json'), plan);
+  console.log(pyJsonDumps(plan, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_group_modules(args: Args): number {
+  const runDir = String(args.run_dir);
+  const artifacts = _load_artifacts(runDir);
+  const artifact = pyOr(artifacts['test_point_ir'], {}) as Obj;
+  const points = isDict(artifact)
+    ? ((artifact['test_points'] as unknown[]) ?? [])
+    : [];
+  const groups = groupTestPoints(points);
+  writeJsonAtomic(join(runDir, 'artifacts', 'module-groups.json'), groups);
+  writeJsonAtomic(
+    join(runDir, 'artifacts', 'module-plan.json'),
+    buildModulePlan(points),
+  );
+  console.log(pyJsonDumps(groups, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_merge_cases(args: Args): number {
+  const runDir = String(args.run_dir);
+  const run = loadJson(join(runDir, 'run.json'));
+  const casesDir = join(runDir, 'artifacts', 'cases');
+  let files: string[];
+  if (isDirectory(casesDir)) {
+    files = jsonFiles(casesDir);
+  } else {
+    const canonical = join(runDir, 'artifacts', 'test-case-ir.json');
+    files = existsSync(canonical) ? [canonical] : [];
+  }
+
+  if (files.length === 0) {
+    console.error('merge-cases：未找到用例产物');
+    return 1;
+  }
+
+  const artifacts: Obj[] = [];
+  for (const path of files) {
+    let data: Obj;
+    try {
+      data = loadJson(path);
+    } catch (error) {
+      console.error(`merge-cases：无效的 ${path}：${errText(error)}`);
+      return 1;
+    }
+    const schemaPath = schemaForArtifact('test_case_ir', SCHEMAS_DIR);
+    const errors = validateArtifact(data, schemaPath, SCHEMAS_DIR);
+    if (errors.length > 0) {
+      console.error(`merge-cases：无效的 ${path}：`);
+      for (const error of errors) console.error(`  ${error}`);
+      return 1;
+    }
+    artifacts.push(data);
+  }
+
+  const [merged, errors] = merge_case_irs(artifacts);
+  if (errors.length > 0) {
+    for (const error of errors) console.error(error);
+    return 1;
+  }
+
+  const cases = (merged['test_cases'] as unknown[]) ?? [];
+  let sourceRefs: unknown[] = [];
+  for (const testCase of cases) {
+    if (isDict(testCase) && Array.isArray(testCase['source_refs'])) {
+      sourceRefs.push(...testCase['source_refs']);
+    }
+  }
+  if (sourceRefs.length === 0) {
+    sourceRefs = [{ document: 'merged-case-artifacts' }];
+  }
+
+  const artifact: Obj = {
+    artifact_id: 'TC-IR-MERGED',
+    artifact_type: 'test_case_ir',
+    schema_version: '1.0',
+    project_id: getOr(run, 'project_id', 'UNKNOWN'),
+    task_id: getOr(run, 'task_id', getOr(run, 'run_id', 'UNKNOWN')),
+    source_refs: sourceRefs,
+    created_by: 'atd-tool-plane',
+    created_at: utcNow(),
+    version: 1,
+    content_hash: sha256Text(pySortedJson(merged)),
+    status: 'draft',
+    quality_status: 'pending',
+    lineage: [],
+    supersedes: null,
+    test_cases: cases,
+  };
+  sealArtifact(artifact);
+  writeJsonAtomic(join(runDir, 'artifacts', 'test-case-ir.json'), artifact);
+  console.log(`已合并 ${cases.length} 个用例`);
+  return 0;
+}
+
+function _cmd_change_set(args: Args): number {
+  const base = loadJson(String(args.base)) as Obj;
+  const candidate = loadJson(String(args.candidate)) as Obj;
+  const impact = loadJson(String(args.impact));
+  const result = buildChangeSet(
+    base,
+    candidate,
+    impact,
+    String(args.base_version),
+    String(args.target_version),
+  );
+
+  if (args.run_dir) {
+    const runDir = String(args.run_dir);
+    const run = loadJson(join(runDir, 'run.json'));
+    const changeSetId = `CS-${getOr(run, 'run_id', 'RUN')}`;
+    const artifact: Obj = {
+      artifact_id: changeSetId,
+      artifact_type: 'change_set',
+      schema_version: '1.0',
+      project_id: getOr(run, 'project_id', 'UNKNOWN'),
+      task_id: getOr(run, 'task_id', getOr(run, 'run_id', 'UNKNOWN')),
+      source_refs: [{ document: 'change-set' }],
+      created_by: 'atd-tool-plane',
+      created_at: utcNow(),
+      version: 1,
+      content_hash: sha256Text(pySortedJson(result)),
+      status: 'draft',
+      quality_status: 'pending',
+      lineage: [],
+      supersedes: null,
+      change_set_id: changeSetId,
+      base_version: result['base_version'],
+      target_version: result['target_version'],
+      changes: result['changes'],
+      review_status: result['review_status'],
+    };
+    sealArtifact(artifact);
+    writeJsonAtomic(String(args.out), artifact);
+    console.log(pyJsonDumps(artifact, { indent: 2 }));
+    return 0;
+  }
+
+  writeJsonAtomic(String(args.out), result);
+  console.log(pyJsonDumps(result, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_change_set_from_run(args: Args): number {
+  const runDir = String(args.run_dir);
+  const baselinePath = join(
+    String(args.baseline_dir),
+    'artifacts',
+    'test-case-ir.json',
+  );
+  const candidatePath = join(runDir, 'artifacts', 'test-case-ir.json');
+  if (!existsSync(baselinePath)) {
+    console.error(`change-set-from-run：找不到基线用例产物： ${baselinePath}`);
+    return 1;
+  }
+  if (!existsSync(candidatePath)) {
+    console.error(
+      'change-set-from-run：找不到合并后的用例产物；请先运行 merge-incremental',
+    );
+    return 1;
+  }
+
+  const baseline = loadJson(baselinePath);
+  const candidate = loadJson(candidatePath);
+  const impact = loadJson(String(args.impact));
+  const result = buildChangeSetFromCases(
+    (baseline['test_cases'] as Obj[]) ?? [],
+    (candidate['test_cases'] as Obj[]) ?? [],
+    impact,
+    String(args.base_version),
+    String(args.target_version),
+  );
+
+  const run = loadJson(join(runDir, 'run.json'));
+  const changeSetId = `CS-${getOr(run, 'run_id', 'RUN')}`;
+  const artifact: Obj = {
+    artifact_id: changeSetId,
+    artifact_type: 'change_set',
+    schema_version: '1.0',
+    project_id: getOr(run, 'project_id', 'UNKNOWN'),
+    task_id: getOr(run, 'task_id', getOr(run, 'run_id', 'UNKNOWN')),
+    source_refs: [{ document: 'merged-case-ir' }],
+    created_by: 'atd-tool-plane',
+    created_at: utcNow(),
+    version: 1,
+    content_hash: sha256Text(pySortedJson(result)),
+    status: 'draft',
+    quality_status: 'pending',
+    lineage: [],
+    supersedes: null,
+    change_set_id: changeSetId,
+    base_version: result['base_version'],
+    target_version: result['target_version'],
+    changes: result['changes'],
+    review_status: result['review_status'],
+  };
+  sealArtifact(artifact);
+  writeJsonAtomic(String(args.out), artifact);
+  console.log(pyJsonDumps(artifact, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_change_plan(args: Args): number {
+  const runDir = String(args.run_dir);
+  const impact = loadJson(String(args.impact));
+  const artifacts = _load_artifacts(runDir);
+  const plan = buildChangePlan(impact, artifacts);
+  writeJsonAtomic(String(args.out), plan);
+  console.log(pyJsonDumps(plan, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_merge_incremental(args: Args): number {
+  const runDir = String(args.run_dir);
+  const baselinePath = join(
+    String(args.baseline_dir),
+    'artifacts',
+    'test-case-ir.json',
+  );
+  if (!existsSync(baselinePath)) {
+    console.error(`merge-incremental：找不到基线用例产物： ${baselinePath}`);
+    return 1;
+  }
+
+  const baseline = loadJson(baselinePath);
+  let baselineCases = baseline['test_cases'];
+  if (!Array.isArray(baselineCases)) baselineCases = [];
+
+  const changed: Obj[] = [];
+  const incrementalDir = join(runDir, 'artifacts', 'incremental');
+  if (isDirectory(incrementalDir)) {
+    for (const path of jsonFiles(incrementalDir)) {
+      let data: Obj;
+      try {
+        data = loadJson(path);
+      } catch (error) {
+        console.error(`merge-incremental：无效的 ${path}：${errText(error)}`);
+        return 1;
+      }
+      const cases = data['test_cases'];
+      if (Array.isArray(cases)) {
+        changed.push(...(cases as Obj[]));
+      }
+    }
+  }
+
+  const [merged, errors] = mergeIncrementalCases(
+    baselineCases as Obj[],
+    changed,
+  );
+  if (errors.length > 0) {
+    for (const error of errors) console.error(error);
+    return 1;
+  }
+
+  const run = loadJson(join(runDir, 'run.json'));
+  let sourceRefs: unknown[] = [];
+  for (const testCase of merged) {
+    if (isDict(testCase) && Array.isArray(testCase['source_refs'])) {
+      sourceRefs.push(...testCase['source_refs']);
+    }
+  }
+  if (sourceRefs.length === 0) {
+    sourceRefs = [{ document: 'incremental-merge' }];
+  }
+
+  let baseVersion = getOr(baseline, 'version', 1);
+  if (typeof baseVersion !== 'number' || !Number.isInteger(baseVersion)) {
+    baseVersion = 1;
+  }
+  const baseArtifactId = baseline['artifact_id'];
+  const lineage = [...((baseline['lineage'] as unknown[]) ?? [])];
+  if (pyTruthy(baseArtifactId)) {
+    lineage.push(baseArtifactId);
+  }
+
+  const artifact: Obj = {
+    artifact_id: 'TC-IR-INCREMENTAL',
+    artifact_type: 'test_case_ir',
+    schema_version: '1.0',
+    project_id: getOr(run, 'project_id', 'UNKNOWN'),
+    task_id: getOr(run, 'task_id', getOr(run, 'run_id', 'UNKNOWN')),
+    source_refs: sourceRefs,
+    created_by: 'atd-tool-plane',
+    created_at: utcNow(),
+    version: (baseVersion as number) + 1,
+    content_hash: sha256Text(pySortedJson({ test_cases: merged })),
+    status: 'draft',
+    quality_status: 'pending',
+    lineage,
+    supersedes: baseArtifactId ?? null,
+    test_cases: merged,
+  };
+  sealArtifact(artifact);
+  writeJsonAtomic(join(runDir, 'artifacts', 'test-case-ir.json'), artifact);
+  console.log(`已合并 ${merged.length} 个用例`);
+  return 0;
+}
+
+function _cmd_publish_baseline(args: Args): number {
+  const runDir = String(args.run_dir);
+  const runPath = join(runDir, 'run.json');
+  if (!existsSync(runPath)) {
+    console.error('publish-baseline：缺少 run.json，无法校验必需的门禁');
+    return 1;
+  }
+  const run = loadJson(runPath);
+  const gate = run['dag'] === 'change' ? 'C-G4' : 'G5';
+  let result: string;
+  try {
+    result = publishBaseline(
+      runDir,
+      String(args.baseline_dir),
+      gate,
+    );
+  } catch (error) {
+    console.error(`publish-baseline：${errText(error)}`);
+    return 1;
+  }
+  console.log(result);
+  return 0;
+}
+
+function _cmd_compare_baseline(args: Args): number {
+  const result = compareBaselines(String(args.old), String(args.new));
+  console.log(pyJsonDumps(result, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_doc_diff(args: Args): number {
+  let oldText: string;
+  let newText: string;
+  try {
+    [oldText] = extractText(String(args.old));
+    [newText] = extractText(String(args.new));
+  } catch (error) {
+    console.error(`doc-diff：${errText(error)}`);
+    return 1;
+  }
+  let run: Obj = {};
+  if (args.run_dir) {
+    run = loadJson(join(String(args.run_dir), 'run.json'));
+  }
+  const artifact = buildDocumentDiffIr(
+    oldText,
+    newText,
+    String(args.document_id),
+    String(args.old_version),
+    String(args.new_version),
+    getOr(run, 'project_id', 'UNKNOWN'),
+    getOr(run, 'task_id', getOr(run, 'run_id', 'UNKNOWN')),
+    getOr(run, 'created_at', '1970-01-01T00:00:00Z'),
+  );
+  sealArtifact(artifact);
+  writeJsonAtomic(String(args.out), artifact);
+  console.log(pyJsonDumps(artifact, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_impact(args: Args): number {
+  const runDir = String(args.run_dir);
+  const changeIr = loadJson(String(args.change));
+  const runPath = join(runDir, 'run.json');
+  const run = existsSync(runPath) ? loadJson(runPath) : {};
+  const traceabilityPath = join(runDir, 'artifacts', 'traceability.json');
+  let traceability: Obj;
+  if (existsSync(traceabilityPath)) {
+    traceability = loadJson(traceabilityPath);
+  } else {
+    traceability = build_traceability(loadRunArtifacts(runDir));
+  }
+  const assets = loadRunArtifacts(runDir);
+  const artifact = buildImpactIr(
+    changeIr,
+    traceability,
+    assets,
+    getOr(run, 'project_id', 'UNKNOWN'),
+    getOr(run, 'task_id', getOr(run, 'run_id', 'UNKNOWN')),
+    getOr(run, 'created_at', '1970-01-01T00:00:00Z'),
+  );
+  sealArtifact(artifact);
+  writeJsonAtomic(String(args.out), artifact);
+  console.log(pyJsonDumps(artifact, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_verify_regression(args: Args): number {
+  const runDir = String(args.run_dir);
+  const baselinePath = join(
+    String(args.baseline_dir),
+    'artifacts',
+    'test-case-ir.json',
+  );
+  const mergedPath = join(runDir, 'artifacts', 'test-case-ir.json');
+  if (!existsSync(baselinePath) || !existsSync(mergedPath)) {
+    console.error(
+      'verify-regression：需要基线用例产物和合并后的用例产物',
+    );
+    return 1;
+  }
+  const baseline = loadJson(baselinePath);
+  const merged = loadJson(mergedPath);
+  const changeSet = loadJson(String(args.change_set));
+  const result = verifyUnaffected(
+    (baseline['test_cases'] as Obj[]) ?? [],
+    (merged['test_cases'] as Obj[]) ?? [],
+    changeSet,
+  );
+  const run = loadJson(join(runDir, 'run.json'));
+  const artifact: Obj = {
+    artifact_id: 'UAV-1',
+    artifact_type: 'unaffected_verification',
+    schema_version: '1.0',
+    project_id: getOr(run, 'project_id', 'UNKNOWN'),
+    task_id: getOr(run, 'task_id', getOr(run, 'run_id', 'UNKNOWN')),
+    source_refs: [{ document: 'baseline-case-ir' }],
+    created_by: 'atd-tool-plane',
+    created_at: utcNow(),
+    version: 1,
+    content_hash: sha256Text(pySortedJson(result)),
+    status: 'draft',
+    quality_status: 'pending',
+    lineage: [],
+    supersedes: null,
+    verification_status: result['status'],
+    checked: result['checked'],
+    unexpected: result['unexpected'],
+  };
+  sealArtifact(artifact);
+  writeJsonAtomic(String(args.out), artifact);
+  console.log(pyJsonDumps(artifact, { indent: 2 }));
+  return result['status'] === 'pass' ? 0 : 1;
+}
+
+function _cmd_select_methods(args: Args): number {
+  const runDir = String(args.run_dir);
+  const artifacts = _load_artifacts(runDir);
+  const requirements = isDict(artifacts['requirement_ir'])
+    ? ((artifacts['requirement_ir']['requirements'] as unknown[]) ?? [])
+    : [];
+  const experiences = isDict(artifacts['experience_context'])
+    ? ((artifacts['experience_context']['experiences'] as unknown[]) ?? [])
+    : [];
+  const catalogPath = args.catalog
+    ? String(args.catalog)
+    : join(ROOT, 'methods', 'catalog.json');
+  const catalog = loadMethodsCatalog(catalogPath);
+  const runPath = join(runDir, 'run.json');
+  const run = existsSync(runPath) ? loadJson(runPath) : {};
+  const artifact = buildMethodSelection(
+    requirements as Obj[],
+    catalog,
+    experiences.length > 0,
+    getOr(run, 'project_id', 'UNKNOWN'),
+    getOr(run, 'task_id', getOr(run, 'run_id', 'UNKNOWN')),
+    getOr(run, 'created_at', '1970-01-01T00:00:00Z'),
+  );
+  const output = args.out
+    ? String(args.out)
+    : join(runDir, 'artifacts', 'method-selection.json');
+  writeJsonAtomic(output, artifact);
+  console.log(pyJsonDumps(artifact, { indent: 2 }));
+  return 0;
+}
+
+function _write_conflict_report(path: string | null, conflicts: string[]): void {
+  if (!path) return;
+  writeJsonAtomic(path, {
+    status: conflicts.length > 0 ? 'fail' : 'pass',
+    conflicts,
+  });
+}
+
+function _rule_roots(args: Args): string[] {
+  const values = (args.rules_root as string[] | undefined) ?? ['rules'];
+  return values.map((value) => String(value));
+}
+
+function _cmd_select_rules(args: Args): number {
+  const [rules, layerErrors] = loadRuleLayersMulti(_rule_roots(args));
+  if (layerErrors.length > 0) {
+    for (const error of layerErrors) console.error(error);
+    _write_conflict_report(
+      args.report ? String(args.report) : null,
+      layerErrors,
+    );
+    return 1;
+  }
+  const errors = validateRules(rules);
+  if (errors.length > 0) {
+    for (const error of errors) console.error(error);
+    _write_conflict_report(args.report ? String(args.report) : null, errors);
+    return 1;
+  }
+  const [effective, conflicts] = resolveRuleConflicts(rules);
+  if (conflicts.length > 0) {
+    for (const conflict of conflicts) console.error(conflict);
+    _write_conflict_report(
+      args.report ? String(args.report) : null,
+      conflicts,
+    );
+    return 1;
+  }
+  const scopes = (args.scope as string[] | undefined) ?? [...SCOPES];
+  const facts = args.facts ? new Set(args.facts as string[]) : null;
+  const [selected] = selectRulesLayered(effective, scopes, facts);
+  _write_conflict_report(args.report ? String(args.report) : null, []);
+  if (args.out) {
+    writeJsonAtomic(String(args.out), selected);
+  }
+  console.log(pyJsonDumps(selected, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_check_rules(args: Args): number {
+  const runDir = String(args.run_dir);
+  const [rules, layerErrors] = loadRuleLayersMulti(_rule_roots(args));
+  if (layerErrors.length > 0) {
+    for (const error of layerErrors) console.error(error);
+    return 1;
+  }
+  const validationErrors = validateRules(rules);
+  if (validationErrors.length > 0) {
+    for (const error of validationErrors) console.error(error);
+    return 1;
+  }
+  const [effective, conflicts] = resolveRuleConflicts(rules);
+  if (conflicts.length > 0) {
+    for (const conflict of conflicts) console.error(conflict);
+    writeJsonAtomic(join(runDir, 'gates', 'rule-conflicts.json'), {
+      status: 'fail',
+      conflicts,
+    });
+    return 1;
+  }
+  const scopes = (args.scope as string[] | undefined) ?? [...SCOPES];
+  const facts = args.facts ? new Set(args.facts as string[]) : null;
+  const [selected] = selectRulesLayered(effective, scopes, facts);
+  const [artifacts, runError] = _artifacts_with_run_metadata(runDir);
+  if (runError !== null) {
+    console.error(runError);
+    return 1;
+  }
+  const errors: string[] = [];
+  for (const rule of selected) {
+    errors.push(...checkRuleCompliance(rule, artifacts));
+  }
+  const result = {
+    status: errors.length === 0 ? 'pass' : 'fail',
+    errors,
+  };
+  writeJsonAtomic(join(runDir, 'gates', 'rules.json'), result);
+  console.log(pyJsonDumps(result, { indent: 2 }));
+  return errors.length === 0 ? 0 : 1;
+}
+
+function _cmd_parse_docs(args: Args): number {
+  const runDir = String(args.run_dir);
+  const runPath = join(runDir, 'run.json');
+  const run = existsSync(runPath) ? loadJson(runPath) : {};
+  const path = String(args.doc);
+  let dataFormat = String(args.format);
+  if (dataFormat === 'auto') {
+    const suffix = extname(path).toLowerCase();
+    if (['.yaml', '.yml', '.json'].includes(suffix)) {
+      const text = readFileSync(path, 'utf8');
+      dataFormat = text.toLowerCase().includes('openapi') ? 'openapi' : 'text';
+    } else if (suffix === '.md') {
+      dataFormat = 'markdown';
+    } else if (['.pdf', '.docx', '.xlsx'].includes(suffix)) {
+      dataFormat = suffix.slice(1);
+    } else {
+      dataFormat = 'text';
+    }
+  }
+
+  const redactMode = args.redact === 'auto' ? 'secrets' : String(args.redact);
+  let redactionPatterns;
+  try {
+    redactionPatterns = args.redaction_patterns
+      ? loadPatterns(String(args.redaction_patterns))
+      : patternsFromEnv();
+  } catch (error) {
+    console.error(`parse-docs：${errText(error)}`);
+    return 1;
+  }
+  let artifact: Obj;
+  let defaultName: string;
+  try {
+    if (dataFormat === 'openapi') {
+      artifact = buildInterfaceIr(
+        path,
+        String(args.document_id),
+        String(args.version),
+        getOr(run, 'project_id', 'UNKNOWN'),
+        getOr(run, 'task_id', getOr(run, 'run_id', 'UNKNOWN')),
+        getOr(run, 'created_at', '1970-01-01T00:00:00Z'),
+        redactMode,
+        redactionPatterns,
+      );
+      defaultName = 'interface-ir.json';
+    } else {
+      artifact = buildDocumentIr(
+        path,
+        String(args.document_id),
+        String(args.version),
+        getOr(run, 'project_id', 'UNKNOWN'),
+        getOr(run, 'task_id', getOr(run, 'run_id', 'UNKNOWN')),
+        getOr(run, 'created_at', '1970-01-01T00:00:00Z'),
+        null,
+        redactMode,
+        redactionPatterns,
+      );
+      defaultName = 'document-ir.json';
+    }
+  } catch (error) {
+    console.error(`parse-docs：${errText(error)}`);
+    return 1;
+  }
+
+  if (args.block_on_redactions && pyTruthy(artifact['redactions'])) {
+    console.error(
+      pyJsonDumps({
+        status: 'blocked',
+        reason: '检测到敏感值',
+        redactions: artifact['redactions'],
+      }),
+    );
+    return 1;
+  }
+
+  const output = args.out
+    ? String(args.out)
+    : join(runDir, 'artifacts', defaultName);
+  writeJsonAtomic(output, artifact);
+  console.log(pyJsonDumps(artifact, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_eval(args: Args): number {
+  const runDir = String(args.run_dir);
+  const thresholds = loadJson(String(args.thresholds));
+  const result = evaluate_run(runDir, thresholds);
+  writeJsonAtomic(join(runDir, 'final', 'eval-report.json'), result);
+  console.log(pyJsonDumps(result, { indent: 2 }));
+  return result['status'] === 'pass' ? 0 : 1;
+}
+
+function _cmd_selftest(_args: Args): number {
+  console.log('ATD 工具平面状态正常');
+  console.log(`根目录：${ROOT}`);
+  console.log(`schema 目录：${SCHEMAS_DIR}`);
+  console.log('运行测试：npm run test:atd');
+  return 0;
+}
+
+function _cmd_security_check(args: Args): number {
+  const errors = checkPath(String(args.path), 'path');
+  const result = {
+    allowed: errors.length === 0,
+    path: resolve(expandUser(String(args.path))),
+    roots: allowedRoots().map((root) => String(root)),
+    errors,
+  };
+  console.log(pyJsonDumps(result, { indent: 2 }));
+  return errors.length === 0 ? 0 : 1;
+}
+
+function _cmd_redact(args: Args): number {
+  const text = readFileSync(String(args.doc), 'utf8');
+  let patterns;
+  try {
+    patterns = args.patterns
+      ? loadPatterns(String(args.patterns))
+      : patternsFromEnv();
+  } catch (error) {
+    console.error(`redact: ${errText(error)}`);
+    return 1;
+  }
+  const [redacted, findings] = redactText(
+    text,
+    String(args.mode),
+    patterns,
+  );
+  if (args.block_on_redactions && findings.length > 0) {
+    console.error(
+      pyJsonDumps({
+        status: 'blocked',
+        reason: '检测到敏感值',
+        findings,
+      }),
+    );
+    return 1;
+  }
+  if (args.out) {
+    writeTextAtomic(String(args.out), redacted);
+  }
+  console.log(
+    pyJsonDumps(
+      {
+        redacted: findings.length > 0,
+        findings,
+        output: args.out ? String(args.out) : null,
+      },
+      { indent: 2 },
+    ),
+  );
+  return 0;
+}
+
+function _cmd_transition_artifact(args: Args): number {
+  let artifact: Obj;
+  try {
+    artifact = transitionArtifactInRun(
+      String(args.run_dir),
+      String(args.artifact),
+      String(args.to),
+      args.quality_status === undefined ? null : String(args.quality_status),
+    );
+  } catch (error) {
+    console.error(`transition-artifact：${errText(error)}`);
+    return 1;
+  }
+  console.log(pyJsonDumps(artifact, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_verify_lifecycle(args: Args): number {
+  const result = verifyLifecycle(String(args.run_dir), {
+    strict: Boolean(args.strict),
+    baselineDir: args.baseline_dir ? String(args.baseline_dir) : null,
+  });
+  console.log(pyJsonDumps(result, { indent: 2 }));
+  return result['status'] === 'pass' ? 0 : 1;
+}
+
+function _cmd_validate_model_output(args: Args): number {
+  const result = validateModelOutput(
+    String(args.file),
+    args.artifact_type === undefined ? null : String(args.artifact_type),
+  );
+  console.log(pyJsonDumps(result, { indent: 2 }));
+  return result['status'] === 'pass' ? 0 : 1;
+}
+
+function _cmd_recover_lifecycle(args: Args): number {
+  const runDir = String(args.run_dir);
+  const recovered = recoverLifecycle(runDir);
+  console.log(
+    pyJsonDumps(
+      {
+        run_dir: runDir,
+        recovered,
+      },
+      { indent: 2 },
+    ),
+  );
+  return 0;
+}
+
+function _cmd_migrate_run(args: Args): number {
+  const result = migrate_run(String(args.run_dir), Boolean(args.apply));
+  console.log(pyJsonDumps(result, { indent: 2 }));
+  return result['status'] === 'pass' ? 0 : 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* argparse 复刻                                                       */
+/* ------------------------------------------------------------------ */
+
+interface CliOption {
+  name: string;
+  dest: string;
+  kind: 'value' | 'int' | 'flag';
+  aliases?: string[];
+  required?: boolean;
+  choices?: string[];
+  default?: unknown;
+  append?: boolean;
+}
+
+interface CliCommand {
+  name: string;
+  help: string;
+  options: CliOption[];
+  run: (args: Args) => number;
+}
+
+function opt(name: string, extra: Partial<CliOption> = {}): CliOption {
+  return {
+    name,
+    dest: extra.dest ?? name.replace(/-/g, '_'),
+    kind: extra.kind ?? 'value',
+    ...extra,
+  };
+}
+
+function parseDecisionOptions(values: unknown): DecisionOption[] {
+  if (values === undefined || values === null) return [];
+  if (!Array.isArray(values)) {
+    throw new ValueError('--option 必须是字符串');
+  }
+  return values.map((raw) => {
+    const value = String(raw);
+    const equals = value.indexOf('=');
+    if (equals <= 0) {
+      throw new ValueError(`--option 需要 id=label[:description]：${value}`);
+    }
+    const id = value.slice(0, equals);
+    const rest = value.slice(equals + 1);
+    const colon = rest.indexOf(':');
+    return colon === -1
+      ? { id, label: rest }
+      : {
+          id,
+          label: rest.slice(0, colon),
+          description: rest.slice(colon + 1),
+        };
+  });
+}
+
+function parseSourceRefs(values: unknown): Array<Record<string, unknown>> {
+  if (values === undefined || values === null) return [];
+  if (!Array.isArray(values)) {
+    throw new ValueError('--source-ref 必须是 JSON 对象');
+  }
+  return values.map((raw) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(String(raw));
+    } catch {
+      throw new ValueError(`--source-ref 不是合法 JSON：${String(raw)}`);
+    }
+    if (!isDict(parsed)) {
+      throw new ValueError('--source-ref 必须是 JSON 对象');
+    }
+    return parsed;
+  });
+}
+
+function decisionErrorOutput(error: unknown, json: boolean): number {
+  if (error instanceof DecisionError) {
+    if (json) {
+      console.log(
+        pyJsonDumps(
+          {
+            ok: false,
+            error: error.code,
+            message: error.message,
+            ...(error.decision ? { decision: error.decision } : {}),
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.error(error.message);
+    }
+    return 1;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  if (json) {
+    console.log(
+      pyJsonDumps({ ok: false, error: 'io_error', message }, { indent: 2 }),
+    );
+  } else {
+    console.error(message);
+  }
+  return 1;
+}
+
+function _cmd_ask_decision(args: Args): number {
+  try {
+    const decision = askDecision(String(args.run_dir), {
+      id: args.id ? String(args.id) : undefined,
+      phase: String(args.phase),
+      agent: args.agent ? String(args.agent) : null,
+      kind: String(args.kind) as DecisionKind,
+      question: String(args.question),
+      context: args.context ? String(args.context) : null,
+      options: parseDecisionOptions(args.option),
+      allowCustom: args.allow_custom === true,
+      blocking: args.blocking === true ? true : undefined,
+      dedupeKey: args.dedupe_key ? String(args.dedupe_key) : null,
+      sourceRefs: parseSourceRefs(args.source_ref),
+      expiresAt: args.expires_at ? String(args.expires_at) : null,
+    });
+    if (args.json) {
+      console.log(pyJsonDumps(decision, { indent: 2 }));
+    } else {
+      console.log(`决策已创建：${decision.decision_id}`);
+      console.log(decision.question);
+    }
+    return 0;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_answer_decision(args: Args): number {
+  try {
+    const result = answerDecision(String(args.run_dir), String(args.id), {
+      optionId: args.option_id !== undefined ? String(args.option_id) : null,
+      custom: args.custom !== undefined ? String(args.custom) : null,
+      via: String(args.via) as 'cli' | 'console',
+      by: args.by ? String(args.by) : null,
+      noNotify: args.no_notify === true,
+    });
+    if (args.json) {
+      console.log(pyJsonDumps(result, { indent: 2 }));
+    } else if (result.ok) {
+      console.log(`决策已回答：${result.decision?.decision_id ?? ''}`);
+    } else {
+      console.error(result.message ?? result.error ?? '回答失败');
+    }
+    return result.ok ? 0 : 1;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_get_decision(args: Args): number {
+  try {
+    const decision = getDecision(String(args.run_dir), String(args.id));
+    if (args.json) {
+      console.log(pyJsonDumps(decision, { indent: 2 }));
+    } else {
+      console.log(`${decision.decision_id}: ${decision.status}`);
+    }
+    return 0;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_list_decisions(args: Args): number {
+  try {
+    const status = args.status
+      ? (String(args.status) as DecisionStatus | 'all')
+      : undefined;
+    const result = listDecisions(String(args.run_dir), { status });
+    if (args.json) {
+      console.log(pyJsonDumps(result, { indent: 2 }));
+    } else {
+      for (const item of result.items) {
+        console.log(`${item.decision_id} ${item.status} ${item.question}`);
+      }
+      for (const error of result.errors) {
+        console.error(error);
+      }
+    }
+    return 0;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_consume_decision(args: Args): number {
+  try {
+    const decision = consumeDecision(
+      String(args.run_dir),
+      String(args.id),
+      args.by ? String(args.by) : null,
+    );
+    if (args.json) {
+      console.log(pyJsonDumps(decision, { indent: 2 }));
+    } else {
+      console.log(`已消费：${decision.decision_id}`);
+    }
+    return 0;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_cancel_decision(args: Args): number {
+  try {
+    const decision = cancelDecision(
+      String(args.run_dir),
+      String(args.id),
+      args.reason ? String(args.reason) : null,
+    );
+    if (args.json) {
+      console.log(pyJsonDumps(decision, { indent: 2 }));
+    } else {
+      console.log(`已取消：${decision.decision_id}`);
+    }
+    return 0;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
+const EVENT_CHOICES = [...EVENT_KINDS].sort();
+
+const COMMANDS: CliCommand[] = [
+  {
+    name: 'init-run',
+    help: '创建运行目录',
+    run: _cmd_init_run,
+    options: [
+      opt('root', { default: '.atd' }),
+      opt('project', { required: true }),
+      opt('run-id'),
+      opt('doc', { append: true, required: true }),
+      opt('dag', { choices: ['first-design', 'change'], default: 'first-design' }),
+    ],
+  },
+  {
+    name: 'validate',
+    help: '校验产物',
+    run: _cmd_validate,
+    options: [opt('artifact'), opt('schema'), opt('run-dir')],
+  },
+  {
+    name: 'build-traceability',
+    help: '构建可追溯性图',
+    run: _cmd_build_traceability,
+    options: [opt('run-dir', { required: true })],
+  },
+  {
+    name: 'check-gate',
+    help: '运行质量门禁',
+    run: _cmd_check_gate,
+    options: [
+      opt('gate', {
+        required: true,
+        choices: ['G1', 'G2', 'G3', 'G4', 'G5', 'C-G1', 'C-G4'],
+      }),
+      opt('run-dir', { required: true }),
+    ],
+  },
+  {
+    name: 'render-doc',
+    help: '渲染设计文档',
+    run: _cmd_render_doc,
+    options: [opt('run-dir', { required: true })],
+  },
+  {
+    name: 'derive-obligations',
+    help: '从来源 IR 生成覆盖义务台账',
+    run: _cmd_derive_obligations,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('catalog'),
+      opt('out'),
+    ],
+  },
+  {
+    name: 'merge-risk-obligations',
+    help: 'A7 后合并 Risk IR，抬升风险层并补充高风险义务',
+    run: _cmd_merge_risk_obligations,
+    options: [opt('run-dir', { required: true }), opt('catalog')],
+  },
+  {
+    name: 'check-coverage',
+    help: '调和覆盖义务并计算覆盖指标',
+    run: _cmd_check_coverage,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('json', { kind: 'flag' }),
+      opt('allow-uncovered', {
+        kind: 'flag',
+        aliases: ['pre-design'],
+        dest: 'allow_uncovered',
+      }),
+    ],
+  },
+  {
+    name: 'revalidate-coverage',
+    help: '变更流水线：从基线引入台账后重验证覆盖义务',
+    run: _cmd_revalidate_coverage,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('baseline-dir'),
+      opt('json', { kind: 'flag' }),
+      opt('allow-uncovered', {
+        kind: 'flag',
+        aliases: ['pre-design'],
+        dest: 'allow_uncovered',
+      }),
+    ],
+  },
+  {
+    name: 'approve-waiver',
+    help: '在独立操作员进程签署覆盖豁免（需要 ATD_LEDGER_KEY）',
+    run: _cmd_approve_waiver,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('input', { required: true }),
+      opt('out'),
+    ],
+  },
+  {
+    name: 'review-obligations',
+    help: '把评审员独立推导的义务并入台账',
+    run: _cmd_review_obligations,
+    options: [opt('run-dir', { required: true }), opt('input', { required: true })],
+  },
+  {
+    name: 'sanitize-review-input',
+    help: '生成独立评审的净化输入目录与清单',
+    run: _cmd_sanitize_review_input,
+    options: [opt('run-dir', { required: true }), opt('out'), opt('catalog')],
+  },
+  {
+    name: 'plan',
+    help: '计算下一批 DAG 任务',
+    run: _cmd_plan,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('max-parallel', { kind: 'int', default: 4 }),
+    ],
+  },
+  {
+    name: 'update-phase',
+    help: '记录阶段状态迁移',
+    run: _cmd_update_phase,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('phase', { required: true }),
+      opt('status', {
+        required: true,
+        choices: ['pending', 'running', 'passed', 'failed', 'skipped'],
+      }),
+      opt('agent'),
+    ],
+  },
+  {
+    name: 'update-module',
+    help: '记录模块进度',
+    run: _cmd_update_module,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('phase', { required: true }),
+      opt('module', { required: true }),
+      opt('status', { required: true, choices: ['running', 'passed', 'failed'] }),
+      opt('agent'),
+    ],
+  },
+  {
+    name: 'emit-event',
+    help: '追加结构化进度事件',
+    run: _cmd_emit_event,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('event', { required: true, choices: EVENT_CHOICES }),
+      opt('phase', { required: true }),
+      opt('agent'),
+      opt('module'),
+      opt('status'),
+      opt('message'),
+      opt('artifact'),
+    ],
+  },
+  {
+    name: 'run-status',
+    help: '输出运行进度摘要',
+    run: _cmd_run_status,
+    options: [opt('run-dir', { required: true }), opt('json', { kind: 'flag' })],
+  },
+  {
+    name: 'run-card',
+    help: '输出对话进度卡',
+    run: _cmd_run_card,
+    options: [opt('run-dir', { required: true }), opt('json', { kind: 'flag' })],
+  },
+  {
+    name: 'ask-decision',
+    help: '创建一条人工决策记录',
+    run: _cmd_ask_decision,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id'),
+      opt('phase', { required: true }),
+      opt('kind', {
+        required: true,
+        choices: ['clarify', 'choose', 'confirm'],
+      }),
+      opt('question', { required: true }),
+      opt('context'),
+      opt('option', { append: true }),
+      opt('allow-custom', { kind: 'flag' }),
+      opt('blocking', { kind: 'flag' }),
+      opt('expires-at'),
+      opt('source-ref', { append: true }),
+      opt('dedupe-key'),
+      opt('agent'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'answer-decision',
+    help: '回答一条决策（先答先赢）',
+    run: _cmd_answer_decision,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('option-id'),
+      opt('custom'),
+      opt('via', { required: true, choices: ['cli', 'console'] }),
+      opt('by'),
+      opt('json', { kind: 'flag' }),
+      opt('no-notify', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'get-decision',
+    help: '读取一条决策',
+    run: _cmd_get_decision,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'list-decisions',
+    help: '列出决策',
+    run: _cmd_list_decisions,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('status', {
+        choices: ['open', 'answered', 'expired', 'cancelled', 'all'],
+      }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'consume-decision',
+    help: '标记一条已回答决策已被读取',
+    run: _cmd_consume_decision,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('by'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'cancel-decision',
+    help: '取消一条 open/expired 决策',
+    run: _cmd_cancel_decision,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('reason'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'group-modules',
+    help: '按模块对测试点分组',
+    run: _cmd_group_modules,
+    options: [opt('run-dir', { required: true })],
+  },
+  {
+    name: 'merge-cases',
+    help: '合并各模块的用例产物',
+    run: _cmd_merge_cases,
+    options: [opt('run-dir', { required: true })],
+  },
+  {
+    name: 'change-set',
+    help: '根据基线/候选映射构建变更集',
+    run: _cmd_change_set,
+    options: [
+      opt('base', { required: true }),
+      opt('candidate', { required: true }),
+      opt('impact', { required: true }),
+      opt('out', { required: true }),
+      opt('run-dir'),
+      opt('base-version', { default: 'V1' }),
+      opt('target-version', { default: 'V2' }),
+    ],
+  },
+  {
+    name: 'merge-incremental',
+    help: '把基线用例与增量变更合并',
+    run: _cmd_merge_incremental,
+    options: [
+      opt('baseline-dir', { required: true }),
+      opt('run-dir', { required: true }),
+    ],
+  },
+  {
+    name: 'change-set-from-run',
+    help: '根据基线和合并后的用例构建变更集',
+    run: _cmd_change_set_from_run,
+    options: [
+      opt('baseline-dir', { required: true }),
+      opt('run-dir', { required: true }),
+      opt('impact', { required: true }),
+      opt('out', { required: true }),
+      opt('base-version', { default: 'V1' }),
+      opt('target-version', { default: 'V2' }),
+    ],
+  },
+  {
+    name: 'change-plan',
+    help: '把受影响资产按模块组织成工作项',
+    run: _cmd_change_plan,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('impact', { required: true }),
+      opt('out', { required: true }),
+    ],
+  },
+  {
+    name: 'doc-diff',
+    help: '构建确定性文档差异 IR',
+    run: _cmd_doc_diff,
+    options: [
+      opt('old', { required: true }),
+      opt('new', { required: true }),
+      opt('out', { required: true }),
+      opt('document-id', { required: true }),
+      opt('old-version', { required: true }),
+      opt('new-version', { required: true }),
+      opt('run-dir'),
+    ],
+  },
+  {
+    name: 'impact',
+    help: '构建确定性影响 IR',
+    run: _cmd_impact,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('change', { required: true }),
+      opt('out', { required: true }),
+    ],
+  },
+  {
+    name: 'verify-regression',
+    help: '验证未受影响的用例保持不变',
+    run: _cmd_verify_regression,
+    options: [
+      opt('baseline-dir', { required: true }),
+      opt('run-dir', { required: true }),
+      opt('change-set', { required: true }),
+      opt('out', { required: true }),
+    ],
+  },
+  {
+    name: 'parse-docs',
+    help: '构建 Document IR 或 Interface IR',
+    run: _cmd_parse_docs,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('doc', { required: true }),
+      opt('document-id', { required: true }),
+      opt('version', { required: true }),
+      opt('format', {
+        choices: ['auto', 'markdown', 'text', 'openapi', 'pdf', 'docx', 'xlsx'],
+        default: 'auto',
+      }),
+      opt('redact', {
+        choices: ['auto', 'none', 'secrets', 'pii', 'all'],
+        default: 'auto',
+      }),
+      opt('redaction-patterns'),
+      opt('block-on-redactions', { kind: 'flag' }),
+      opt('out'),
+    ],
+  },
+  {
+    name: 'select-rules',
+    help: '选择适用规则',
+    run: _cmd_select_rules,
+    options: [
+      opt('rules-root', { append: true }),
+      opt('scope', { append: true }),
+      opt('facts', { append: true }),
+      opt('report'),
+      opt('out'),
+    ],
+  },
+  {
+    name: 'select-methods',
+    help: '根据需求信号选择测试设计方法',
+    run: _cmd_select_methods,
+    options: [opt('run-dir', { required: true }), opt('catalog'), opt('out')],
+  },
+  {
+    name: 'check-rules',
+    help: '运行可机器检查的规则校验',
+    run: _cmd_check_rules,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('rules-root', { append: true }),
+      opt('scope', { append: true }),
+      opt('facts', { append: true }),
+    ],
+  },
+  {
+    name: 'publish-baseline',
+    help: '发布不可变基线',
+    run: _cmd_publish_baseline,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('baseline-dir', { required: true }),
+    ],
+  },
+  {
+    name: 'compare-baseline',
+    help: '比较两个基线',
+    run: _cmd_compare_baseline,
+    options: [opt('old', { required: true }), opt('new', { required: true })],
+  },
+  {
+    name: 'eval',
+    help: '按质量阈值评估运行结果',
+    run: _cmd_eval,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('thresholds', { required: true }),
+    ],
+  },
+  {
+    name: 'security-check',
+    help: '检查路径是否在 ATD_ALLOWED_ROOTS 内',
+    run: _cmd_security_check,
+    options: [opt('path', { required: true })],
+  },
+  {
+    name: 'redact',
+    help: '对文本文档中的 secrets 或 PII 脱敏',
+    run: _cmd_redact,
+    options: [
+      opt('doc', { required: true }),
+      opt('out'),
+      opt('mode', { choices: ['none', 'secrets', 'pii', 'all'], default: 'secrets' }),
+      opt('patterns'),
+      opt('block-on-redactions', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'transition-artifact',
+    help: '执行一次合法的产物生命周期迁移',
+    run: _cmd_transition_artifact,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('artifact', { required: true }),
+      opt('to', { required: true, choices: [...STATUSES] }),
+      opt('quality-status', { choices: ['pending', 'passed', 'failed'] }),
+    ],
+  },
+  {
+    name: 'verify-lifecycle',
+    help: '校验哈希、状态和不可变性',
+    run: _cmd_verify_lifecycle,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('baseline-dir'),
+      opt('strict', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'validate-model-output',
+    help: '把一份模型/代理 JSON 响应校验为草稿产物',
+    run: _cmd_validate_model_output,
+    options: [opt('file', { required: true }), opt('artifact-type')],
+  },
+  {
+    name: 'recover-lifecycle',
+    help: '在运行锁下完成未决的生命周期事务',
+    run: _cmd_recover_lifecycle,
+    options: [opt('run-dir', { required: true })],
+  },
+  {
+    name: 'migrate-run',
+    help: '封存旧式产物哈希，并补齐缺失的生命周期台账条目',
+    run: _cmd_migrate_run,
+    options: [opt('run-dir', { required: true }), opt('apply', { kind: 'flag' })],
+  },
+  {
+    name: 'selftest',
+    help: '打印工具平面状态',
+    run: _cmd_selftest,
+    options: [],
+  },
+];
+
+const COMMAND_NAMES = COMMANDS.map((command) => command.name);
+
+function topUsage(): string {
+  return `usage: atd [-h] {${COMMAND_NAMES.join(',')}} ...`;
+}
+
+function optionUsage(option: CliOption): string {
+  const flag = `--${option.name}`;
+  if (option.kind === 'flag') return `[${flag}]`;
+  const metavar = option.choices
+    ? `{${option.choices.join(',')}}`
+    : option.dest.toUpperCase();
+  if (option.required) return `${flag} ${metavar}`;
+  return `[${flag} ${metavar}]`;
+}
+
+function commandUsage(command: CliCommand): string {
+  const parts = command.options.map(optionUsage);
+  return `usage: atd ${command.name} [-h] ${parts.join(' ')}`.trimEnd();
+}
+
+function topHelp(): string {
+  const lines = [
+    topUsage(),
+    '',
+    'ATD 确定性工具平面',
+    '',
+    'positional arguments:',
+    `  {${COMMAND_NAMES.join(',')}}`,
+  ];
+  for (const command of COMMANDS) {
+    lines.push(`    ${command.name.padEnd(24)}${command.help}`);
+  }
+  lines.push(
+    '',
+    'options:',
+    '  -h, --help              show this help message and exit',
+  );
+  return lines.join('\n') + '\n';
+}
+
+function commandHelp(command: CliCommand): string {
+  const lines = [
+    commandUsage(command),
+    '',
+    command.help,
+    '',
+    'options:',
+    '  -h, --help              show this help message and exit',
+  ];
+  for (const option of command.options) {
+    const flag = `--${option.name}`;
+    const aliases = (option.aliases ?? []).map((alias) => `--${alias}`);
+    const names = [flag, ...aliases].join(', ');
+    lines.push(`  ${names}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
+function cliError(message: string, command?: CliCommand): void {
+  process.stderr.write(
+    (command ? commandUsage(command) : topUsage()) + '\n',
+  );
+  process.stderr.write(
+    `${command ? `atd ${command.name}` : 'atd'}: error: ${message}\n`,
+  );
+}
+
+interface ParseOutcome {
+  code: number;
+  args: Args | null;
+}
+
+function parseCommand(
+  command: CliCommand,
+  rest: string[],
+): ParseOutcome {
+  const args: Args = { command: command.name, func: command.run };
+
+  for (const option of command.options) {
+    if ('default' in option) {
+      args[option.dest] = option.default;
+    }
+  }
+
+  const byName = new Map<string, CliOption>();
+  for (const option of command.options) {
+    byName.set(`--${option.name}`, option);
+    for (const alias of option.aliases ?? []) {
+      byName.set(`--${alias}`, option);
+    }
+  }
+
+  const positional: string[] = [];
+  let index = 0;
+  while (index < rest.length) {
+    const token = rest[index];
+    if (token === '--') {
+      positional.push(...rest.slice(index + 1));
+      break;
+    }
+    if (!token.startsWith('-') || token === '-') {
+      positional.push(token);
+      index += 1;
+      continue;
+    }
+
+    let nameToken = token;
+    let inlineValue: string | undefined;
+    const equals = token.indexOf('=');
+    if (equals > 0) {
+      nameToken = token.slice(0, equals);
+      inlineValue = token.slice(equals + 1);
+    }
+
+    const option = byName.get(nameToken);
+    if (!option) {
+      cliError(`unrecognized arguments: ${rest.slice(index).join(' ')}`);
+      return { code: 2, args: null };
+    }
+
+    if (option.kind === 'flag') {
+      if (inlineValue !== undefined) {
+        cliError(
+          `argument ${nameToken}: ignored explicit argument '${inlineValue}'`,
+          command,
+        );
+        return { code: 2, args: null };
+      }
+      args[option.dest] = true;
+      index += 1;
+      continue;
+    }
+
+    let value: string;
+    if (inlineValue !== undefined) {
+      value = inlineValue;
+      index += 1;
+    } else {
+      if (index + 1 >= rest.length) {
+        cliError(`argument ${nameToken}: expected one argument`, command);
+        return { code: 2, args: null };
+      }
+      value = rest[index + 1];
+      index += 2;
+    }
+
+    if (option.kind === 'int') {
+      if (!/^[+-]?\d+$/.test(value)) {
+        cliError(
+          `argument ${nameToken}: invalid int value: '${value}'`,
+          command,
+        );
+        return { code: 2, args: null };
+      }
+      value = String(Number(value));
+    }
+
+    if (option.choices && !option.choices.includes(value)) {
+      const choices = option.choices.join(', ');
+      cliError(
+        `argument ${nameToken}: invalid choice: '${value}' (choose from ${choices})`,
+        command,
+      );
+      return { code: 2, args: null };
+    }
+
+    if (option.append) {
+      if (!Array.isArray(args[option.dest])) args[option.dest] = [];
+      (args[option.dest] as string[]).push(value);
+    } else {
+      args[option.dest] = value;
+    }
+  }
+
+  if (positional.length > 0) {
+    cliError(`unrecognized arguments: ${positional.join(' ')}`);
+    return { code: 2, args: null };
+  }
+
+  const missing = command.options
+    .filter((option) => option.required && args[option.dest] === undefined)
+    .map((option) => `--${option.name}`);
+  if (missing.length > 0) {
+    cliError(
+      `the following arguments are required: ${missing.join(', ')}`,
+      command,
+    );
+    return { code: 2, args: null };
+  }
+
+  return { code: 0, args };
+}
+
+function parseArgv(argv: string[]): ParseOutcome {
+  if (argv.length === 0) {
+    cliError('the following arguments are required: command');
+    return { code: 2, args: null };
+  }
+
+  const first = argv[0];
+  if (first === '-h' || first === '--help') {
+    process.stdout.write(topHelp());
+    return { code: 0, args: null };
+  }
+  if (first.startsWith('-')) {
+    cliError(`unrecognized arguments: ${first}`);
+    return { code: 2, args: null };
+  }
+
+  const command = COMMANDS.find((item) => item.name === first);
+  if (!command) {
+    const choices = COMMAND_NAMES.join(', ');
+    cliError(
+      `argument command: invalid choice: '${first}' (choose from ${choices})`,
+    );
+    return { code: 2, args: null };
+  }
+
+  const rest = argv.slice(1);
+  if (rest.includes('-h') || rest.includes('--help')) {
+    process.stdout.write(commandHelp(command));
+    return { code: 0, args: null };
+  }
+
+  return parseCommand(command, rest);
+}
+
+export function main(argv: string[] | null = null): number {
+  const tokens = argv ?? process.argv.slice(2);
+  const parsed = parseArgv(tokens);
+  if (parsed.args === null) {
+    return parsed.code;
+  }
+  const args = parsed.args;
+  const errors = enforceArgs(args);
+  if (errors.length > 0) {
+    for (const error of errors) console.error(error);
+    return 1;
+  }
+  return args.func(args);
+}
+
+const invokedPath = process.argv[1] ? resolve(process.argv[1]) : '';
+if (invokedPath && invokedPath === fileURLToPath(import.meta.url)) {
+  process.exitCode = main(process.argv.slice(2));
+}

@@ -47,15 +47,15 @@ export function DataTable<T>({
   }
 
   return (
-    <div className="overflow-x-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
-      <table className="w-full text-sm">
-        <thead className="bg-[var(--surface-muted)] text-left text-xs text-[var(--text-muted)]">
+    <div className="overflow-x-auto overflow-y-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+      <table className="w-full text-[13px]">
+        <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
           <tr>
             {columns.map((column) => (
               <th
                 key={column.key}
                 scope="col"
-                className="whitespace-nowrap px-3 py-2 font-medium"
+                className="whitespace-nowrap px-4 py-3 font-medium tracking-[0.02em]"
               >
                 {column.header}
               </th>
@@ -66,10 +66,10 @@ export function DataTable<T>({
           {rows.map((row) => (
             <tr
               key={getKey(row)}
-              className="border-t border-[var(--border)] align-top"
+              className="border-t border-[var(--border)] align-top transition-colors hover:bg-[var(--surface-2)]"
             >
               {columns.map((column) => (
-                <td key={column.key} className="px-3 py-2">
+                <td key={column.key} className="px-4 py-3.5">
                   {column.render
                     ? column.render(row)
                     : formatCell(row, column.key)}

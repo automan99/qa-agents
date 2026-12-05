@@ -70,7 +70,7 @@ export function RunListPage() {
               render: (run) => (
                 <Link
                   to={runDetailPath(run)}
-                  className="font-medium text-[var(--accent)] hover:underline"
+                  className="whitespace-nowrap font-mono text-[11.5px] font-medium text-[var(--accent)] hover:underline"
                 >
                   {run.runId}
                 </Link>

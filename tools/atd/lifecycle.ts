@@ -1,0 +1,637 @@
+/** 产物生命周期迁移、内容封存和不可变性校验。 */
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import {
+  existsSync,
+  readdirSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+
+import {
+  canonicalJson,
+  deepCopyPreservingNumbers,
+  isDict,
+  loadJson,
+  pyRepr,
+  pyStr,
+  repoRoot,
+  sha256File,
+  sha256Text,
+  utcNow,
+  ValueError,
+  writeJsonAtomic,
+} from './common.js';
+import { runLock } from './locking.js';
+import { schemaForArtifact, validateArtifact } from './validate.js';
+
+export const ENVELOPE_FIELDS = new Set([
+  'artifact_id',
+  'artifact_type',
+  'schema_version',
+  'project_id',
+  'task_id',
+  'source_refs',
+  'created_by',
+  'created_at',
+  'version',
+  'content_hash',
+  'status',
+  'quality_status',
+  'lineage',
+  'supersedes',
+]);
+
+export const STATUSES = [
+  'draft',
+  'validating',
+  'review_pending',
+  'approved',
+  'published',
+  'superseded',
+  'deprecated',
+];
+
+export const TRANSITIONS: Record<string, Set<string>> = {
+  draft: new Set(['validating']),
+  validating: new Set(['review_pending']),
+  review_pending: new Set(['approved']),
+  approved: new Set(['published']),
+  published: new Set(['superseded', 'deprecated']),
+  superseded: new Set(),
+  deprecated: new Set(),
+};
+
+export const ANCILLARY_FILES = new Set([
+  'module-groups.json',
+  'module-plan.json',
+  'module-progress.json',
+  'change-plan.json',
+  'assembly-narrative.json',
+  'rule-conflicts.json',
+]);
+
+export const SCHEMAS_DIR = join(repoRoot(), 'schemas');
+export const TRANSACTION_FILE = '.lifecycle-tx.json';
+export const LEDGER_KEY_ENV = 'ATD_LEDGER_KEY';
+
+type Dict = Record<string, unknown>;
+
+function getOrNull(record: Dict, key: string): unknown {
+  return key in record ? record[key] : null;
+}
+
+function pyTruthy(value: unknown): boolean {
+  if (value === null || value === undefined || value === false) return false;
+  if (value === 0 || value === '') return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (isDict(value)) return Object.keys(value).length > 0;
+  return true;
+}
+
+function valueOr<T>(record: Dict, key: string, fallback: T): unknown | T {
+  return key in record ? record[key] : fallback;
+}
+
+function ledgerValue(entries: unknown, key: string): string {
+  const payload = canonicalJson(entries);
+  return createHmac('sha256', key).update(payload, 'utf8').digest('hex');
+}
+
+function signLedger(run: Dict): Dict {
+  const key = process.env[LEDGER_KEY_ENV];
+  if (key) {
+    run['artifacts_signature'] = {
+      algorithm: 'hmac-sha256',
+      value: ledgerValue(valueOr(run, 'artifacts', []), key),
+    };
+  }
+  return run;
+}
+
+function verifyLedgerSignature(run: Dict): string[] {
+  const signature = valueOr(run, 'artifacts_signature', null);
+  const key = process.env[LEDGER_KEY_ENV];
+  if (key) {
+    const artifacts = valueOr(run, 'artifacts', null);
+    if (!pyTruthy(artifacts)) return [];
+    if (!isDict(signature) || signature['algorithm'] !== 'hmac-sha256') {
+      return ['缺少台账签名（已设置 ATD_LEDGER_KEY）'];
+    }
+    const expected = ledgerValue(valueOr(run, 'artifacts', []), key);
+    const stored = pyStr(signature['value'] ?? '');
+    if (!safeCompare(stored, expected)) {
+      return ['台账签名不匹配'];
+    }
+  } else if (signature !== null) {
+    return ['台账已签名，但未设置 ATD_LEDGER_KEY'];
+  }
+  return [];
+}
+
+function safeCompare(a: string, b: string): boolean {
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
+  if (left.length !== right.length) return false;
+  return timingSafeEqual(left, right);
+}
+
+export function payloadOf(artifact: Dict): Dict {
+  const payload = deepCopyPreservingNumbers(artifact) as Dict;
+  for (const key of ENVELOPE_FIELDS) {
+    delete payload[key];
+  }
+  return payload;
+}
+
+export function computeContentHash(artifact: Dict): string {
+  return sha256Text(canonicalJson(payloadOf(artifact)));
+}
+
+export function sealArtifact<T extends Dict>(artifact: T): T {
+  (artifact as Dict)['content_hash'] = computeContentHash(artifact);
+  return artifact;
+}
+
+export function verifyContentHash(artifact: Dict): string[] {
+  const expected = computeContentHash(artifact);
+  const actual = valueOr(artifact, 'content_hash', null);
+  if (actual !== expected) {
+    const artifactId = valueOr(artifact, 'artifact_id', '<unknown>');
+    return [
+      `${pyStr(artifactId)}：content_hash 不匹配` +
+        `（存储值 ${pyRepr(actual)}，期望值 ${pyRepr(expected)}）`,
+    ];
+  }
+  return [];
+}
+
+export function validateTransition(current: string, target: string): string[] {
+  if (!(current in TRANSITIONS)) {
+    return [`未知的当前状态：${pyRepr(current)}`];
+  }
+  if (!STATUSES.includes(target)) {
+    return [`未知的目标状态：${pyRepr(target)}`];
+  }
+  if (!TRANSITIONS[current].has(target)) {
+    return [`非法状态迁移：${current} -> ${target}`];
+  }
+  return [];
+}
+
+export function transitionArtifact(
+  artifact: Dict,
+  target: string,
+  qualityStatus?: string | null,
+): Dict {
+  const current = pyStr(valueOr(artifact, 'status', null));
+  const errors = validateTransition(current, target);
+  if (errors.length > 0) {
+    throw new ValueError(errors.join('; '));
+  }
+
+  const result = deepCopyPreservingNumbers(artifact) as Dict;
+  if (target === 'validating') {
+    const artifactType = pyStr(valueOr(result, 'artifact_type', ''));
+    const schemaErrors = validateArtifact(
+      result,
+      schemaForArtifact(artifactType, SCHEMAS_DIR),
+      SCHEMAS_DIR,
+    );
+    if (schemaErrors.length > 0) {
+      throw new ValueError('产物未通过 schema 校验：' + schemaErrors.join('; '));
+    }
+    sealArtifact(result);
+  }
+
+  if (target === 'review_pending' || target === 'approved' || target === 'published') {
+    const hashErrors = verifyContentHash(result);
+    if (hashErrors.length > 0) {
+      throw new ValueError(hashErrors.join('; '));
+    }
+  }
+
+  if (target === 'approved') {
+    const quality = qualityStatus || valueOr(result, 'quality_status', null);
+    if (quality !== 'passed') {
+      throw new ValueError(
+        "批准要求 quality_status 为 'passed'，" + `实际为 ${pyRepr(quality)}`,
+      );
+    }
+    result['quality_status'] = 'passed';
+  } else if (qualityStatus !== undefined && qualityStatus !== null) {
+    result['quality_status'] = qualityStatus;
+  }
+
+  result['status'] = target;
+  return result;
+}
+
+function gateForRun(run: Dict): string {
+  return run['dag'] === 'change' ? 'C-G4' : 'G5';
+}
+
+function approvalGateForRun(run: Dict): string {
+  return run['dag'] === 'change' ? 'C-G4' : 'G4';
+}
+
+function gatePassed(runDir: string, run: Dict, gate?: string): boolean {
+  const targetGate = gate || gateForRun(run);
+  const gates = valueOr(run, 'gates', null);
+  const recorded = isDict(gates) ? gates[targetGate] : undefined;
+  if (recorded === 'pass') return true;
+  const path = join(runDir, 'gates', `${targetGate}.json`);
+  if (!existsSync(path)) return false;
+  return loadJson(path)['status'] === 'pass';
+}
+
+function jsonFiles(directory: string): string[] {
+  if (!existsSync(directory) || !statSync(directory).isDirectory()) return [];
+  return readdirSync(directory)
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => join(directory, name))
+    .sort();
+}
+
+function containsItem(haystack: unknown, needle: string): boolean {
+  if (Array.isArray(haystack)) {
+    return haystack.some((item) => item === needle);
+  }
+  if (typeof haystack === 'string') return haystack.includes(needle);
+  return false;
+}
+
+function reviewEvidenceErrors(
+  runDir: string,
+  run: Dict,
+  artifactId?: string,
+): string[] {
+  const artifactsDir = join(runDir, 'artifacts');
+  const errors: string[] = [];
+  const changeRun = run['dag'] === 'change';
+  const expectedType = changeRun ? 'regression_report' : 'review_report';
+  let reports: Array<{ path: string; data: Dict }> = [];
+
+  for (const path of jsonFiles(artifactsDir)) {
+    let data: Dict;
+    try {
+      data = loadJson(path);
+    } catch {
+      continue;
+    }
+    if (data['artifact_type'] === expectedType) {
+      reports.push({ path, data });
+    }
+  }
+
+  if (!changeRun && artifactId) {
+    const targeted = reports.filter(({ data }) =>
+      containsItem(valueOr(data, 'target_artifacts', []), artifactId),
+    );
+    if (targeted.length > 0) {
+      reports = targeted;
+    }
+  }
+
+  for (const { path, data } of reports) {
+    const name = path.slice(path.lastIndexOf(sep) + 1);
+    if (data['verdict'] !== 'pass') {
+      errors.push(`${name}：结论为 ${pyRepr(valueOr(data, 'verdict', null))}，不是 'pass'`);
+    }
+    if (changeRun) {
+      if (data['review_status'] !== 'COMPLETE') {
+        errors.push(`${name}：review_status 不是 COMPLETE`);
+      }
+      if (!pyTruthy(valueOr(data, 'unaffected_assets_verified', null))) {
+        errors.push(`${name}：未验证未受影响资产保持不变`);
+      }
+      if (pyTruthy(valueOr(data, 'regressions', null))) {
+        errors.push(`${name}：存在回归项`);
+      }
+    } else {
+      if (data['review_status'] !== 'complete') {
+        errors.push(`${name}：review_status 不是 complete`);
+      }
+      if (pyTruthy(valueOr(data, 'blockers', null))) {
+        errors.push(`${name}：存在阻塞项`);
+      }
+    }
+  }
+
+  if (reports.length === 0) {
+    const labels: Record<string, string> = {
+      review_report: '评审报告',
+      regression_report: '回归报告',
+    };
+    const label = labels[expectedType] ?? expectedType;
+    errors.push(`批准缺少${label}`);
+  }
+  return errors;
+}
+
+function updateLedger(run: Dict, artifact: Dict, relativePath: string): void {
+  const entry: Dict = {
+    artifact_id: getOrNull(artifact, 'artifact_id'),
+    path: relativePath,
+    version: getOrNull(artifact, 'version'),
+    status: getOrNull(artifact, 'status'),
+    content_hash: getOrNull(artifact, 'content_hash'),
+    updated_at: utcNow(),
+  };
+  const existing = valueOr(run, 'artifacts', []);
+  const ledger = (Array.isArray(existing) ? existing : []).filter((item) => {
+    if (!isDict(item)) return false;
+    return (
+      item['artifact_id'] !== entry['artifact_id'] &&
+      item['path'] !== relativePath
+    );
+  });
+  ledger.push(entry);
+  run['artifacts'] = ledger;
+  signLedger(run);
+}
+
+function isInside(parent: string, child: string): boolean {
+  const relative = child.slice(parent.length);
+  if (!child.startsWith(parent)) return false;
+  if (child === parent) return true;
+  return relative.startsWith(sep) || relative.startsWith('/');
+}
+
+function recoverLifecycleLocked(runDir: string): string[] {
+  const txPath = join(runDir, TRANSACTION_FILE);
+  if (!existsSync(txPath)) return [];
+  let tx: Dict;
+  try {
+    tx = loadJson(txPath);
+  } catch {
+    removeIfExists(txPath);
+    return [];
+  }
+
+  const recovered: string[] = [];
+  try {
+    const relative = pyStr(valueOr(tx, 'artifact_path', ''));
+    const artifactPath = resolve(join(runDir, relative));
+    if (!isInside(resolve(runDir), artifactPath)) {
+      throw new ValueError('路径越界');
+    }
+    if (statSync(artifactPath).isFile()) {
+      const data = loadJson(artifactPath);
+      if (
+        data['artifact_id'] === tx['artifact_id'] &&
+        data['content_hash'] === tx['content_hash']
+      ) {
+        const run = loadJson(join(runDir, 'run.json'));
+        updateLedger(run, data, relative);
+        run['updated_at'] = utcNow();
+        writeJsonAtomic(join(runDir, 'run.json'), run);
+        recovered.push(relative);
+      }
+    }
+  } catch {
+    /* 忽略无法恢复的事务 */
+  } finally {
+    removeIfExists(txPath);
+  }
+  return recovered;
+}
+
+function removeIfExists(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
+export function recoverLifecycle(runDir: string): string[] {
+  return runLock(runDir, () => recoverLifecycleLocked(runDir));
+}
+
+export function transitionArtifactInRun(
+  runDir: string,
+  artifactPath: string,
+  target: string,
+  qualityStatus?: string | null,
+): Dict {
+  const resolvedRunDir = resolve(runDir);
+  const resolvedArtifact = resolve(artifactPath);
+  if (!isInside(resolvedRunDir, resolvedArtifact)) {
+    throw new ValueError(`产物不在运行目录内：${resolvedArtifact}`);
+  }
+  if (!existsSync(resolvedArtifact) || !statSync(resolvedArtifact).isFile()) {
+    throw Object.assign(new Error(resolvedArtifact), { code: 'ENOENT' });
+  }
+  const relative = relativePosix(resolvedRunDir, resolvedArtifact);
+
+  return runLock(resolvedRunDir, () => {
+    recoverLifecycleLocked(resolvedRunDir);
+    const run = loadJson(join(resolvedRunDir, 'run.json'));
+    const artifact = loadJson(resolvedArtifact);
+
+    if (target === 'approved' && !gatePassed(resolvedRunDir, run, approvalGateForRun(run))) {
+      throw new ValueError(
+        '无法批准：评审门禁 ' + `${approvalGateForRun(run)} 尚未通过`,
+      );
+    }
+    if (target === 'approved') {
+      const rawId = valueOr(artifact, 'artifact_id', null);
+      const artifactId =
+        rawId === null || rawId === undefined ? undefined : pyStr(rawId);
+      const reviewErrors = reviewEvidenceErrors(
+        resolvedRunDir,
+        run,
+        artifactId,
+      );
+      if (reviewErrors.length > 0) {
+        throw new ValueError('无法批准：' + reviewErrors.join('; '));
+      }
+    }
+
+    if (target === 'published' && !gatePassed(resolvedRunDir, run)) {
+      throw new ValueError(
+        `无法发布：必需的门禁 ${gateForRun(run)} 尚未通过`,
+      );
+    }
+
+    const updated = transitionArtifact(artifact, target, qualityStatus);
+    writeJsonAtomic(join(resolvedRunDir, TRANSACTION_FILE), {
+      artifact_path: relative,
+      artifact_id: getOrNull(updated, 'artifact_id'),
+      content_hash: getOrNull(updated, 'content_hash'),
+    });
+    writeJsonAtomic(resolvedArtifact, updated);
+    updateLedger(run, updated, relative);
+    run['updated_at'] = utcNow();
+    writeJsonAtomic(join(resolvedRunDir, 'run.json'), run);
+    removeIfExists(join(resolvedRunDir, TRANSACTION_FILE));
+    return updated;
+  });
+}
+
+function relativePosix(parent: string, child: string): string {
+  let relative = child.slice(parent.length);
+  while (relative.startsWith('/') || relative.startsWith(sep)) {
+    relative = relative.slice(1);
+  }
+  return relative.split(sep).join('/');
+}
+
+export interface VerifyLifecycleOptions {
+  strict?: boolean;
+  baselineDir?: string | null;
+}
+
+function normalizeVerifyOptions(
+  strictOrOptions: boolean | VerifyLifecycleOptions | undefined,
+  baselineDir?: string | null,
+): VerifyLifecycleOptions {
+  if (typeof strictOrOptions === 'boolean') {
+    return { strict: strictOrOptions, baselineDir: baselineDir ?? null };
+  }
+  return strictOrOptions ?? {};
+}
+
+export function verifyLifecycle(
+  runDir: string,
+  strictOrOptions?: boolean | VerifyLifecycleOptions,
+  baselineDir?: string | null,
+): Dict {
+  const options = normalizeVerifyOptions(strictOrOptions, baselineDir);
+  const strict = options.strict ?? false;
+  const errors: string[] = [];
+  let checked = 0;
+
+  const ledger: Record<string, Dict> = {};
+  const runPath = join(runDir, 'run.json');
+  if (existsSync(runPath)) {
+    const run = loadJson(runPath);
+    errors.push(...verifyLedgerSignature(run));
+    const artifacts = valueOr(run, 'artifacts', []);
+    if (Array.isArray(artifacts)) {
+      for (const item of artifacts) {
+        if (isDict(item) && item['artifact_id']) {
+          ledger[pyStr(item['artifact_id'])] = item;
+        }
+      }
+    }
+  }
+
+  const artifactsDir = join(runDir, 'artifacts');
+  if (existsSync(artifactsDir) && statSync(artifactsDir).isDirectory()) {
+    for (const path of jsonFiles(artifactsDir)) {
+      const name = path.slice(path.lastIndexOf(sep) + 1);
+      if (ANCILLARY_FILES.has(name)) continue;
+      let data: Dict;
+      try {
+        data = loadJson(path);
+      } catch {
+        errors.push(`${name}：JSON 无效`);
+        continue;
+      }
+      const artifactType = valueOr(data, 'artifact_type', null);
+      if (!artifactType) continue;
+      checked += 1;
+      const status = valueOr(data, 'status', null);
+      if (!STATUSES.includes(pyStr(status)) || status === null) {
+        errors.push(`${name}：未知状态 ${pyRepr(status)}`);
+        continue;
+      }
+      if (status !== 'draft' || strict) {
+        for (const error of verifyContentHash(data)) {
+          errors.push(`${name}: ${error}`);
+        }
+      }
+      const artifactId = valueOr(data, 'artifact_id', null);
+      const entry = artifactId ? ledger[pyStr(artifactId)] : undefined;
+      if (status !== 'draft') {
+        if (entry === undefined) {
+          errors.push(`${name}：缺少生命周期记录：${pyRepr(artifactId)}`);
+        } else if (entry['content_hash'] !== data['content_hash']) {
+          errors.push(
+            `${name}：content_hash 与最近记录的生命周期值不一致`,
+          );
+        }
+      }
+    }
+  }
+
+  if (options.baselineDir !== undefined && options.baselineDir !== null) {
+    const baselineRoot = options.baselineDir;
+    const manifestPath = join(baselineRoot, 'manifest.json');
+    if (!existsSync(manifestPath) || !statSync(manifestPath).isFile()) {
+      errors.push(`缺少基线 manifest.json：${baselineRoot}`);
+    } else {
+      const manifest = loadJson(manifestPath);
+      const listed = new Set<string>();
+      const files = valueOr(manifest, 'files', []);
+      if (Array.isArray(files)) {
+        for (const entry of files) {
+          if (!isDict(entry) || !entry['path']) continue;
+          const relative = pyStr(entry['path']);
+          listed.add(relative);
+          const target = join(baselineRoot, relative);
+          if (!existsSync(target) || !statSync(target).isFile()) {
+            errors.push(`基线 manifest 引用了缺失文件：${relative}`);
+          } else if (entry['sha256'] !== sha256File(target)) {
+            errors.push(`基线 manifest 哈希不匹配：${relative}`);
+          }
+        }
+      }
+      for (const path of walkFiles(baselineRoot)) {
+        const name = path.slice(path.lastIndexOf(sep) + 1);
+        if (name === 'manifest.json') continue;
+        const relative = relativePosix(baselineRoot, path);
+        if (!listed.has(relative)) {
+          errors.push(`基线包含未列出的文件：${relative}`);
+        }
+      }
+    }
+
+    const baselineArtifacts = join(baselineRoot, 'artifacts');
+    if (existsSync(baselineArtifacts) && statSync(baselineArtifacts).isDirectory()) {
+      for (const path of jsonFiles(baselineArtifacts)) {
+        const name = path.slice(path.lastIndexOf(sep) + 1);
+        let data: Dict;
+        try {
+          data = loadJson(path);
+        } catch {
+          errors.push(`基线 ${name}：JSON 无效`);
+          continue;
+        }
+        if (!valueOr(data, 'artifact_type', null)) continue;
+        checked += 1;
+        for (const error of verifyContentHash(data)) {
+          errors.push(`基线 ${name}：${error}`);
+        }
+      }
+    }
+  }
+
+  return {
+    status: errors.length === 0 ? 'pass' : 'fail',
+    checked,
+    errors,
+  };
+}
+
+function walkFiles(root: string): string[] {
+  const results: string[] = [];
+  const stack = [root];
+  while (stack.length > 0) {
+    const current = stack.pop() as string;
+    let entries: import('node:fs').Dirent[];
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const full = join(current, entry.name);
+      if (entry.isDirectory()) stack.push(full);
+      else if (entry.isFile()) results.push(full);
+    }
+  }
+  return results.sort();
+}

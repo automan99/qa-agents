@@ -18,7 +18,7 @@
    - `atd-workflows` → `dsh-atd-test-design/workflow-tool.js`
 2. **对真实宿主包的插件 apply** —— 使用真实 `@deepseek-ai/dsh-tools` 调用
    `apply(ctx)` 成功，并注册：
-   - **30 个工具**（首个为 `atd_init_run`、`atd_parse_docs`……）
+   - **47 个工具**（当前 registry 数量；本文件 2026-12-04 的 apply 记录早于 `atd_console`，宿主级 apply 需重跑）
    - **59 个技能**
    - **2 个 hook**：`tools/pre-execute`、`tool/pre-execute`
    - **2 个工作流工具**（来自 `workflow-tool.js`，使用 stub
@@ -40,7 +40,7 @@
 
 ```bash
 npm install --prefix /tmp/atd-dsh-target @deepseek-ai/dsh@0.2.2-rc.5
-python3 build.py --target dsh --out /tmp/atd-dist-live
+node build.mjs --target dsh --out /tmp/atd-dist-live
 cp -a /tmp/atd-dist-live/dsh /tmp/atd-dsh-target/node_modules/dsh-atd-test-design
 
 mkdir -p /tmp/atd-dsh-home/profiles/atdtest

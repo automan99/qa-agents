@@ -21,7 +21,7 @@ argument-hint: <new-doc1.md> [new-doc2.md ...] --project NAME --baseline PATH
 ## 0. 初始化变更运行
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" init-run \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" init-run \
   --root .atd \
   --project "<project>" \
   --run-id "RUN-CHANGE-<timestamp>" \
@@ -37,13 +37,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" init-run \
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C1 --status running --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C1 --status running --agent tool-plane
 ```
 
 运行确定性 diff 工具。不要让代理编写 diff：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" doc-diff \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" doc-diff \
   --old "<baseline-source-doc>" \
   --new "<new-doc>" \
   --out "<run_dir>/artifacts/document-diff-ir.json" \
@@ -56,8 +56,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" doc-diff \
 `document-diff-agent` 可以出于可读性检查 diff，但不得重写 `document-diff-ir.json`。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C1 --status passed --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C1 --status passed --agent tool-plane
 ```
 
 ## C2 —— 语义变更分析
@@ -65,7 +65,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C2 --status running --agent change-analyzer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C2 --status running --agent change-analyzer
 ```
 
 用文档差异 IR、需求 IR、业务规则 IR 和
@@ -73,28 +73,44 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 它写出 `change-ir.json`。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C2 --status passed --agent change-analyzer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C2 --status passed --agent change-analyzer
 ```
 
-如果任何变更属于 `CONFLICT` 且 `requires_confirmation: true`，先记录待决策事件，再停止并请用户确认业务事实：
+如果任何变更属于 `CONFLICT` 且 `requires_confirmation: true`，先创建决策：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" emit-event --run-dir "<run_dir>" --event decision_required --phase C2 --agent change-analyzer --message "<冲突变更摘要>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" ask-decision \
+  --run-dir "<run_dir>" --phase C2 --agent change-analyzer \
+  --kind choose --question "<冲突变更摘要>" \
+  --option "accept=接受变更" --option "reject=拒绝变更" \
+  --allow-custom --source-ref '{"artifact":"change-ir.json","ref":"CHG-001"}' \
+  --dedupe-key "C2:change-ir:CHG-001" --json
 ```
+
+在对话里用文本列出问题与选项，等待用户回答。回答后记录：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" answer-decision \
+  --run-dir "<run_dir>" --id "<decision_id>" --option-id accept --via cli --json
+```
+
+如果返回 `already_answered`，使用返回的 `decision`；然后按答案更新
+`change-ir.json` 的确认字段，重跑 `check-gate C-G1`。在阶段边界运行
+`list-decisions --status open --json`。
 
 ## C3 —— 影响分析
 
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3 --status running --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C3 --status running --agent tool-plane
 ```
 
 在变更 IR 和可追溯性图上运行确定性 impact 工具：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" impact \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" impact \
   --run-dir "<run_dir>" \
   --change "<run_dir>/artifacts/change-ir.json" \
   --out "<run_dir>/artifacts/impact-ir.json"
@@ -103,8 +119,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" impact \
 `impact-analyzer` 可以检查结果是否遗漏间接影响，但不得重写 `impact-ir.json`。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3 --status passed --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C3 --status passed --agent tool-plane
 ```
 
 ## C3.5 —— 覆盖义务重验证
@@ -113,10 +129,10 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 台账，并重新调和受影响义务的证据状态（来源变化会标记 `stale`）。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3.5 --status running --agent tool-plane
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" revalidate-coverage \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C3.5 --status running --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" revalidate-coverage \
   --run-dir "<run_dir>" --baseline-dir "<baseline_dir>" --allow-uncovered
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3.5 --status passed --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C3.5 --status passed --agent tool-plane
 ```
 
 如果基线没有覆盖义务台账，C3.5 失败关闭，停止并报告，不得静默跳过覆盖检查。
@@ -128,13 +144,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C4 --status running --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C4 --status running --agent tool-plane
 ```
 
 按模块对 `impact-ir.json` 中的受影响资产分组。此步骤不构建变更集：增量用例尚不存在。把每个模块的受影响资产 ID 传给它对应的增量设计器。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C4 --status passed --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C4 --status passed --agent tool-plane
 ```
 
 ## C5 —— 增量设计
@@ -142,7 +158,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5 --status running --agent incremental-designer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C5 --status running --agent incremental-designer
 ```
 
 按模块对受影响资产分组。对每个受影响的模块，并行启动一个
@@ -159,21 +175,21 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 每个受影响模块启动前和完成后分别记录进度：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_dir>" --phase C5 --module "<module>" --status running --agent incremental-designer
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_dir>" --phase C5 --module "<module>" --status passed --agent incremental-designer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-module --run-dir "<run_dir>" --phase C5 --module "<module>" --status running --agent incremental-designer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-module --run-dir "<run_dir>" --phase C5 --module "<module>" --status passed --agent incremental-designer
 ```
 
 然后把基线用例与增量变更合并：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" merge-incremental \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" merge-incremental \
   --baseline-dir "<baseline_dir>" \
   --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" revalidate-coverage \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" revalidate-coverage \
   --run-dir "<run_dir>" --baseline-dir "<baseline_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5 --status passed --agent incremental-designer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" build-traceability --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C5 --status passed --agent incremental-designer
 ```
 
 ## C5B —— 构建变更集
@@ -181,19 +197,19 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5B --status running --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C5B --status running --agent tool-plane
 ```
 
 合并后的用例 IR 存在后，基于基线和合并后的用例构建变更集。这个顺序是强制的：在 C5 之前构建会把每个基线用例都标记为过时。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" change-set-from-run \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" change-set-from-run \
   --baseline-dir "<baseline_dir>" \
   --run-dir "<run_dir>" \
   --impact "<run_dir>/artifacts/impact-ir.json" \
   --out "<run_dir>/artifacts/change-set.json"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5B --status passed --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C5B --status passed --agent tool-plane
 ```
 
 ## C6 —— 回归评审（C-G4）
@@ -201,13 +217,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C6 --status running --agent regression-reviewer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C6 --status running --agent regression-reviewer
 ```
 
 在评审员之前运行确定性的未受影响用例校验：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" verify-regression \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" verify-regression \
   --baseline-dir "<baseline_dir>" \
   --run-dir "<run_dir>" \
   --change-set "<run_dir>/artifacts/change-set.json" \
@@ -220,9 +236,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" verify-regression \
 C6 是回归评审，需要读取变更相关产物；独立遗漏评审的 `review-input/` 净化流程只适用于设计流程 A8。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate C-G4 --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate C-G4 --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 ```
 
 如果 C-G4 失败，只把发现传给受影响的增量设计器并重新运行，然后重新评审。两轮后停止。
@@ -232,14 +248,14 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
 C-G4 通过后，封存并晋升合并后的用例产物：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" transition-artifact \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" transition-artifact \
   --run-dir "<run_dir>" --artifact "<run_dir>/artifacts/test-case-ir.json" --to validating
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" transition-artifact \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" transition-artifact \
   --run-dir "<run_dir>" --artifact "<run_dir>/artifacts/test-case-ir.json" --to review_pending
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" transition-artifact \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" transition-artifact \
   --run-dir "<run_dir>" --artifact "<run_dir>/artifacts/test-case-ir.json" \
   --to approved --quality-status passed
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" transition-artifact \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" transition-artifact \
   --run-dir "<run_dir>" --artifact "<run_dir>/artifacts/test-case-ir.json" --to published
 ```
 
@@ -248,12 +264,12 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" transition-artifact \
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C6B --status running --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C6B --status running --agent tool-plane
 ```
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" render-doc --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C6B --status passed --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" render-doc --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C6B --status passed --agent tool-plane
 ```
 
 ## C7 —— 发布新基线
@@ -261,20 +277,20 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C7 --status running --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C7 --status running --agent tool-plane
 ```
 
 校验生命周期完整性，然后发布。发布过程会封存每个产物，并拒绝未通过必需门禁的运行：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" verify-lifecycle --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" publish-baseline \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" verify-lifecycle --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" publish-baseline \
   --run-dir "<run_dir>" \
   --baseline-dir ".atd/projects/<project>/baselines/<new-baseline-id>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" verify-lifecycle \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" verify-lifecycle \
   --run-dir "<run_dir>" \
   --baseline-dir ".atd/projects/<project>/baselines/<new-baseline-id>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C7 --status passed --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C7 --status passed --agent tool-plane
 ```
 
 报告基线路径、变更集、受影响资产、回归结论以及任何未解决的冲突。

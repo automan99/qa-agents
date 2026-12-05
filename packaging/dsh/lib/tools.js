@@ -673,4 +673,188 @@ export const TOOL_SPECS = [
       return argv
     },
   },
+  {
+    name: 'atd_ask_decision',
+    description:
+      '创建一条人工决策记录；只有编排层可以调用。options 是换行分隔的 id=label[:description]。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      phase: { type: 'string', required: true },
+      kind: {
+        type: 'string',
+        required: true,
+        description: 'clarify、choose 或 confirm',
+      },
+      question: { type: 'string', required: true },
+      context: { type: 'string' },
+      options: {
+        type: 'string',
+        description: '换行分隔的 id=label[:description]',
+      },
+      allow_custom: { type: 'boolean' },
+      blocking: { type: 'boolean' },
+      expires_at: { type: 'string' },
+      source_refs: { type: 'string', description: '换行分隔的 JSON 对象' },
+      dedupe_key: { type: 'string' },
+      agent: { type: 'string' },
+      id: { type: 'string' },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'ask-decision',
+        '--run-dir',
+        args.run_dir,
+        '--phase',
+        args.phase,
+        '--kind',
+        args.kind,
+        '--question',
+        args.question,
+      ]
+      pushOptional(argv, '--context', args.context)
+      for (const option of lines(args.options)) argv.push('--option', option)
+      if (args.allow_custom === true) argv.push('--allow-custom')
+      if (args.blocking === true) argv.push('--blocking')
+      pushOptional(argv, '--expires-at', args.expires_at)
+      for (const ref of lines(args.source_refs)) argv.push('--source-ref', ref)
+      pushOptional(argv, '--dedupe-key', args.dedupe_key)
+      pushOptional(argv, '--agent', args.agent)
+      pushOptional(argv, '--id', args.id)
+      if (args.json === true) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_answer_decision',
+    description:
+      '记录人对一条决策的回答；只记录人的回答，代理不得自答。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      id: { type: 'string', required: true },
+      option_id: { type: 'string' },
+      custom: { type: 'string' },
+      via: {
+        type: 'string',
+        required: true,
+        description: 'cli 或 console',
+      },
+      by: { type: 'string' },
+      json: { type: 'boolean' },
+      no_notify: { type: 'boolean' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'answer-decision',
+        '--run-dir',
+        args.run_dir,
+        '--id',
+        args.id,
+        '--via',
+        args.via,
+      ]
+      pushOptional(argv, '--option-id', args.option_id)
+      pushOptional(argv, '--custom', args.custom)
+      pushOptional(argv, '--by', args.by)
+      if (args.json === true) argv.push('--json')
+      if (args.no_notify === true) argv.push('--no-notify')
+      return argv
+    },
+  },
+  {
+    name: 'atd_get_decision',
+    description: '读取一条决策记录。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      id: { type: 'string', required: true },
+      json: { type: 'boolean' },
+    },
+    buildArgs(args) {
+      const argv = ['get-decision', '--run-dir', args.run_dir, '--id', args.id]
+      if (args.json === true) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_list_decisions',
+    description: '列出运行中的决策；可按状态过滤。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      status: {
+        type: 'string',
+        description: 'open、answered、expired、cancelled 或 all',
+      },
+      json: { type: 'boolean' },
+    },
+    buildArgs(args) {
+      const argv = ['list-decisions', '--run-dir', args.run_dir]
+      pushOptional(argv, '--status', args.status)
+      if (args.json === true) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_consume_decision',
+    description: '标记一条已回答决策已被会话读取。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      id: { type: 'string', required: true },
+      by: { type: 'string' },
+      json: { type: 'boolean' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'consume-decision',
+        '--run-dir',
+        args.run_dir,
+        '--id',
+        args.id,
+      ]
+      pushOptional(argv, '--by', args.by)
+      if (args.json === true) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_cancel_decision',
+    description: '取消一条 open/expired 决策（编排层）。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      id: { type: 'string', required: true },
+      reason: { type: 'string' },
+      json: { type: 'boolean' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'cancel-decision',
+        '--run-dir',
+        args.run_dir,
+        '--id',
+        args.id,
+      ]
+      pushOptional(argv, '--reason', args.reason)
+      if (args.json === true) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_console',
+    transport: 'node',
+    description:
+      '启动、停止或查询 ATD 本地控制台。start 返回带 token 的本地 URL；' +
+      'stop 结束实例；status 只查询。控制台只读运行数据，规则编辑写入项目覆盖层。',
+    parameters: {
+      action: {
+        type: 'string',
+        required: true,
+        description: 'start、stop 或 status',
+      },
+      root: { type: 'string', description: '运行根目录，默认 .atd' },
+      port: { type: 'number', description: '可选端口；0 表示由系统分配' },
+      rules_root: {
+        type: 'string',
+        description: '可选的项目可写规则目录，默认 <root 的父目录>/rules',
+      },
+    },
+  },
 ]

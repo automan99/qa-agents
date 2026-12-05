@@ -3,187 +3,187 @@
   "tools": [
     {
       "name": "atd.init_run",
-      "argv": ["python3", "tools/atd/cli.py", "init-run"],
+      "argv": ["node", "tools/atd/cli.js", "init-run"],
       "inputs": ["project_id", "run_id?", "docs[]"],
       "outputs": ["run_directory"]
     },
     {
       "name": "atd.validate",
-      "argv": ["python3", "tools/atd/cli.py", "validate"],
+      "argv": ["node", "tools/atd/cli.js", "validate"],
       "inputs": ["artifact_path", "schema_path?", "run_dir?"],
       "outputs": ["validation_errors[]"]
     },
     {
       "name": "atd.build_traceability",
-      "argv": ["python3", "tools/atd/cli.py", "build-traceability"],
+      "argv": ["node", "tools/atd/cli.js", "build-traceability"],
       "inputs": ["run_dir"],
       "outputs": ["traceability.json"]
     },
     {
       "name": "atd.check_gate",
-      "argv": ["python3", "tools/atd/cli.py", "check-gate"],
+      "argv": ["node", "tools/atd/cli.js", "check-gate"],
       "inputs": ["gate", "run_dir"],
       "outputs": ["gate_result.json"]
     },
     {
       "name": "atd.render_doc",
-      "argv": ["python3", "tools/atd/cli.py", "render-doc"],
+      "argv": ["node", "tools/atd/cli.js", "render-doc"],
       "inputs": ["run_dir"],
       "outputs": ["final/acceptance-test-design.md"]
     },
     {
       "name": "atd.plan",
-      "argv": ["python3", "tools/atd/cli.py", "plan"],
+      "argv": ["node", "tools/atd/cli.js", "plan"],
       "inputs": ["run_dir", "max_parallel"],
       "outputs": ["plan.json"]
     },
     {
       "name": "atd.group_modules",
-      "argv": ["python3", "tools/atd/cli.py", "group-modules"],
+      "argv": ["node", "tools/atd/cli.js", "group-modules"],
       "inputs": ["run_dir"],
       "outputs": ["module-groups.json", "module-plan.json"]
     },
     {
       "name": "atd.merge_cases",
-      "argv": ["python3", "tools/atd/cli.py", "merge-cases"],
+      "argv": ["node", "tools/atd/cli.js", "merge-cases"],
       "inputs": ["run_dir"],
       "outputs": ["test-case-ir.json"]
     },
     {
       "name": "atd.update_phase",
-      "argv": ["python3", "tools/atd/cli.py", "update-phase"],
+      "argv": ["node", "tools/atd/cli.js", "update-phase"],
       "inputs": ["run_dir", "phase", "status", "agent?"],
       "outputs": ["run.json phase status"]
     },
     {
       "name": "atd.emit_event",
-      "argv": ["python3", "tools/atd/cli.py", "emit-event"],
+      "argv": ["node", "tools/atd/cli.js", "emit-event"],
       "inputs": ["run_dir", "event", "phase", "agent?", "module?", "status?", "message?", "artifact?"],
       "outputs": ["event_record"]
     },
     {
       "name": "atd.update_module",
-      "argv": ["python3", "tools/atd/cli.py", "update-module"],
+      "argv": ["node", "tools/atd/cli.js", "update-module"],
       "inputs": ["run_dir", "phase", "module", "status", "agent?"],
       "outputs": ["module-progress.json"]
     },
     {
       "name": "atd.run_status",
-      "argv": ["python3", "tools/atd/cli.py", "run-status"],
+      "argv": ["node", "tools/atd/cli.js", "run-status"],
       "inputs": ["run_dir"],
       "outputs": ["run_status"]
     },
     {
       "name": "atd.run_card",
-      "argv": ["python3", "tools/atd/cli.py", "run-card"],
+      "argv": ["node", "tools/atd/cli.js", "run-card"],
       "inputs": ["run_dir"],
       "outputs": ["run_card"]
     },
     {
       "name": "atd.doc_diff",
-      "argv": ["python3", "tools/atd/cli.py", "doc-diff"],
+      "argv": ["node", "tools/atd/cli.js", "doc-diff"],
       "inputs": ["old", "new", "document_id", "versions", "run_dir?"],
       "outputs": ["document-diff-ir.json"]
     },
     {
       "name": "atd.impact",
-      "argv": ["python3", "tools/atd/cli.py", "impact"],
+      "argv": ["node", "tools/atd/cli.js", "impact"],
       "inputs": ["run_dir", "change_ir"],
       "outputs": ["impact-ir.json"]
     },
     {
       "name": "atd.merge_incremental",
-      "argv": ["python3", "tools/atd/cli.py", "merge-incremental"],
+      "argv": ["node", "tools/atd/cli.js", "merge-incremental"],
       "inputs": ["baseline_dir", "run_dir"],
       "outputs": ["test-case-ir.json"]
     },
     {
       "name": "atd.change_set_from_run",
-      "argv": ["python3", "tools/atd/cli.py", "change-set-from-run"],
+      "argv": ["node", "tools/atd/cli.js", "change-set-from-run"],
       "inputs": ["baseline_dir", "run_dir", "impact"],
       "outputs": ["change-set.json"]
     },
     {
       "name": "atd.publish_baseline",
-      "argv": ["python3", "tools/atd/cli.py", "publish-baseline"],
+      "argv": ["node", "tools/atd/cli.js", "publish-baseline"],
       "inputs": ["run_dir", "baseline_dir"],
       "outputs": ["baseline manifest"]
     },
     {
       "name": "atd.compare_baseline",
-      "argv": ["python3", "tools/atd/cli.py", "compare-baseline"],
+      "argv": ["node", "tools/atd/cli.js", "compare-baseline"],
       "inputs": ["old", "new"],
       "outputs": ["baseline comparison"]
     },
     {
       "name": "atd.eval",
-      "argv": ["python3", "tools/atd/cli.py", "eval"],
+      "argv": ["node", "tools/atd/cli.js", "eval"],
       "inputs": ["run_dir", "thresholds"],
       "outputs": ["final/eval-report.json"]
     },
     {
       "name": "atd.parse_docs",
-      "argv": ["python3", "tools/atd/cli.py", "parse-docs"],
+      "argv": ["node", "tools/atd/cli.js", "parse-docs"],
       "inputs": ["run_dir", "doc", "document_id", "version", "format?", "redact?"],
       "outputs": ["document-ir.json or interface-ir.json"]
     },
     {
       "name": "atd.select_rules",
-      "argv": ["python3", "tools/atd/cli.py", "select-rules"],
+      "argv": ["node", "tools/atd/cli.js", "select-rules"],
       "inputs": ["rules_root", "scopes?", "facts?", "report?"],
       "outputs": ["selected rules", "conflict report"]
     },
     {
       "name": "atd.select_methods",
-      "argv": ["python3", "tools/atd/cli.py", "select-methods"],
+      "argv": ["node", "tools/atd/cli.js", "select-methods"],
       "inputs": ["run_dir", "catalog?"],
       "outputs": ["method-selection.json"]
     },
     {
       "name": "atd.check_rules",
-      "argv": ["python3", "tools/atd/cli.py", "check-rules"],
+      "argv": ["node", "tools/atd/cli.js", "check-rules"],
       "inputs": ["run_dir", "rules_root", "scopes?", "facts?"],
       "outputs": ["gates/rules.json", "gates/rule-conflicts.json"]
     },
     {
       "name": "atd.transition_artifact",
-      "argv": ["python3", "tools/atd/cli.py", "transition-artifact"],
+      "argv": ["node", "tools/atd/cli.js", "transition-artifact"],
       "inputs": ["run_dir", "artifact", "to", "quality_status?"],
       "outputs": ["updated artifact", "run.json lifecycle ledger"]
     },
     {
       "name": "atd.verify_lifecycle",
-      "argv": ["python3", "tools/atd/cli.py", "verify-lifecycle"],
+      "argv": ["node", "tools/atd/cli.js", "verify-lifecycle"],
       "inputs": ["run_dir", "baseline_dir?", "strict?"],
       "outputs": ["lifecycle verification report"]
     },
     {
       "name": "atd.recover_lifecycle",
-      "argv": ["python3", "tools/atd/cli.py", "recover-lifecycle"],
+      "argv": ["node", "tools/atd/cli.js", "recover-lifecycle"],
       "inputs": ["run_dir"],
       "outputs": ["recovered artifact paths"]
     },
     {
       "name": "atd.migrate_run",
-      "argv": ["python3", "tools/atd/cli.py", "migrate-run"],
+      "argv": ["node", "tools/atd/cli.js", "migrate-run"],
       "inputs": ["run_dir", "apply?"],
       "outputs": ["migration report"]
     },
     {
       "name": "atd.validate_model_output",
-      "argv": ["python3", "tools/atd/cli.py", "validate-model-output"],
+      "argv": ["node", "tools/atd/cli.js", "validate-model-output"],
       "inputs": ["file", "artifact_type?"],
       "outputs": ["model output validation report"]
     },
     {
       "name": "atd.redact",
-      "argv": ["python3", "tools/atd/cli.py", "redact"],
+      "argv": ["node", "tools/atd/cli.js", "redact"],
       "inputs": ["doc", "mode?", "out?"],
       "outputs": ["redacted text", "redaction findings"]
     },
     {
       "name": "atd.security_check",
-      "argv": ["python3", "tools/atd/cli.py", "security-check"],
+      "argv": ["node", "tools/atd/cli.js", "security-check"],
       "inputs": ["path"],
       "outputs": ["allowlist decision"]
     }

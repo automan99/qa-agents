@@ -13,11 +13,13 @@
 - M3 评估：设计与变更指标、黄金数据集清单（manifest）、阈值评估、统一格式的 JSONL 审计日志、经验加载与选择，以及只产出候选的经验挖掘器。
 - M4：支持 Markdown 与 OpenAPI 的 Document IR / Interface IR 解析；A1 读取结构化 IR；规则引擎负责加载/校验/作用域选择/机器检查；完整方法目录（功能、组合、数据、异常、DFX、探索性）以及为 A3 提供输入的确定性方法选择器。
 - M5：分层 Domain/Project/User 规则加载，带作用域目录校验和结构化的强制冲突报告；用标准库解析 PDF/DOCX/XLSX 并生成 Document IR；`ATD_ALLOWED_ROOTS` 路径允许列表、解析阶段对 secrets/PII 脱敏，以及 Claude Code/DSH 的 pre-tool-use 防护；强制产物按 `draft → validating → review_pending → approved → published` 流转，包含哈希封存和已发布产物不可变；28 篇文档的黄金语料及 CLI 端到端测试；以及录制的模型 prompt/JSON 契约测试。
-- M6：深度 OpenAPI Interface IR（components、本地 `$ref`、循环、请求体、响应 schema、operation 元数据）；黄金语料期望，外加 ORD-001 参考运行和 `run_golden_eval.py`；带文件锁、日志恢复和 `migrate-run` 的生命周期事务；对评审/回归报告做批准证据检查；自定义脱敏模式与 `--block-on-redactions`；显式拒绝旧式 `.doc/.xls`；DSH 能力检查则采用默认拒绝（fail closed）策略。
+- M6：深度 OpenAPI Interface IR（components、本地 `$ref`、循环、请求体、响应 schema、operation 元数据）；黄金语料期望，外加 ORD-001 参考运行和 `run_golden_eval.ts`；带文件锁、日志恢复和 `migrate-run` 的生命周期事务；对评审/回归报告做批准证据检查；自定义脱敏模式与 `--block-on-redactions`；显式拒绝旧式 `.doc/.xls`；DSH 能力检查则采用默认拒绝（fail closed）策略。
 - v2 覆盖义务与质量：受治理的覆盖项目录、确定性义务台账、处置/豁免、双推导独立评审、ISO/IEC/IEEE 29119-3 字段与 ISTQB 九项质量标准、风险分层出闸，以及供旧运行继续校验的 legacy profile。
 - Claude Code 同时打包 `/atd-test-design:design` 和 `/atd-test-design:change`。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
-  `dsh-tools 0.0.1-rc.1` 验证（30 个工具、59 个技能、2 个 hook、2 个工作流工具）；由模型驱动的 DSH 工作流运行和 pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
+  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 47 个工具、59 个技能、2 个 hook、2 个工作流工具（`atd_console`
+  加入后宿主级 `apply()` 需重跑，见 `evaluation/dsh-live-verification.md`）。由模型驱动的 DSH 工作流运行和
+  pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
 
 ## 目录布局
 
@@ -37,22 +39,22 @@ experience/               经验资产
 packaging/                宿主打包模板
 conformance/              夹具与不变量
 evaluation/               黄金数据集、阈值、评估框架
-build.py                  生成 dist/claude-code 和 dist/dsh
+build.mjs                 生成 dist/claude-code 和 dist/dsh（Node/esbuild）
 ```
 
 ## 环境要求
 
-- Python 3.11+
-- `jsonschema>=4.19`
-- `PyYAML>=6.0`
+- Node.js >= 20
+- 根目录执行 `npm ci` 安装工具平面依赖（`yaml`、`ajv`、`fflate`、`fast-xml-parser`、`xlsx`）
+- 开发与测试使用 `tsx`；发布产物由 `esbuild` 打包成单文件，不再需要 Python 运行时
 
 ## 资产格式
 
 JSON 用于机器契约和交换格式，YAML 用于人工维护、机器执行的配置，Markdown + frontmatter 用于叙述性内容。方法目录以 `methods/<group>/<id>/METHOD.md` 为源文件，`methods/catalog.json` 由源文件生成：
 
 ```bash
-python3 -m tools.atd.method_catalog          # 重新生成
-python3 -m tools.atd.method_catalog --check  # 校验是否同步
+node --import tsx tools/atd/method_catalog.ts          # 重新生成
+node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 ```
 
 详见 `docs/asset-formats.md`。
@@ -61,32 +63,43 @@ python3 -m tools.atd.method_catalog --check  # 校验是否同步
 
 - Markdown/文本 → 基于章节的 Document IR。
 - OpenAPI YAML/JSON → Interface IR，包含 operation 元数据、参数、请求体、响应详情/schema、`components.schemas`、本地 `$ref` 解析、循环标记和未解析的外部引用。
-- PDF → 文本：优先使用可选的 `pypdf`，其次 `pdftotext`，最后使用内置的字面量/十六进制 + FlateDecode 提取器。使用可选引擎处理加密 PDF 时，设置 `ATD_PDF_PASSWORD`；纯图片 PDF 会报告 `parse_warnings`（未实现 OCR）。
+- PDF → 文本：优先使用 `pdftotext`，否则使用内置的字面量/十六进制 + FlateDecode 提取器。加密 PDF 通过设置 `ATD_PDF_PASSWORD` 由 `pdftotext -upw` 解密；纯图片 PDF 会报告 `parse_warnings`（未实现 OCR）。
 - DOCX → 标题、段落、表格、页眉/页脚、脚注和尾注；XLSX → 工作表、共享字符串、单元格值、日期格式和公式索引（仅缓存值）。
-- `.xls` 使用可选的 `xlrd`；`.doc` 使用可选的 `antiword` 二进制。缺少它们时，CLI 会提示转换为 `.xlsx`/`.docx`。
+- 旧式 `.xls` → 由内置 SheetJS（`xlsx`）解析工作表、日期、布尔和数字值。
+- `.doc` 使用可选的 `antiword` 二进制。缺少它时，CLI 会提示转换为 `.docx`。
 - 二进制文档同样支持 `doc-diff`。
-- 可选引擎列在 `requirements-optional.txt` 中。
+- 无 Python 依赖；外部可选命令为 `pdftotext` 与 `antiword`。
 
 ## 构建
 
 ```bash
-python3 build.py --target all --out dist
+node build.mjs --target all --out dist
 ```
 
 ## 控制台
 
-控制台由 Node 构建并随插件打包。安装插件后运行 `/atd-test-design:console`，或手动：
+控制台由 Node 构建并随插件打包。Claude Code 安装插件后运行 `/atd-test-design:console`；DSH 调用
+`atd_console`（`action: start | stop | status`）。也可以手动：
 
 ```bash
-node console/dist/main.js --root .atd
+node console/dist/main.js --root .atd --rules-root ./rules
 ```
+
+控制台读取插件内置规则（只读）和项目可写覆盖层（默认 `<root 的父目录>/rules`，可用
+`--rules-root` 或 DSH `rules_root` 参数覆盖）。编辑内置规则时，控制台在覆盖层写入同 ID 的
+`project` 作用域规则，不修改内置文件；内置强制规则只读。
+
+运行数据只读；决策回答是受控例外：控制台通过工具面 `answer-decision` 写入人工回答，不写门禁、生命周期或产物。
+
+界面默认深色，右上角可切换浅色；主题 token 与字体在 `console/web/src/styles.css`。
 
 开发模式：`npm --prefix console run dev` 和 `npm --prefix console/web run dev`（Vite 代理 `/api` 到 `127.0.0.1:5174`）。实例信息写入 `.atd/console.json`（权限 0600），正常退出时删除。
 
 ## 测试
 
 ```bash
-python3 -m unittest discover -s tools/atd/tests -t . -v
+npm run test:atd
+npm --prefix console test
 ```
 
 ## Claude Code（M2）
@@ -116,12 +129,14 @@ dsh plugin --profile desktop add ./dist/dsh
 
 它声明 `dsh.bundle.patch`，通过 Cordis 注册 `atd_*` 工具和技能，并在宿主存在工作流引擎时暴露 `atd_run_design_workflow` / `atd_run_change_workflow`。宿主的 subagent/workflow 工具驱动角色执行；否则 `atd-pipeline` 技能回退为顺序执行各阶段。
 
+DSH 下的控制台由 `atd_console` 工具接线：`start` 启动本地实例并返回带 token 的 URL，`stop` 结束实例，`status` 查询状态。实例文件与 Claude Code 相同（`.atd/console.json`，0600）。
+
 参见 `packaging/dsh/README.md` 和 `packaging/dsh/OPEN-QUESTIONS.md`。
 
 ## 评估
 
 ```bash
-python3 tools/atd/cli.py eval \
+node --import tsx tools/atd/cli.ts eval \
   --run-dir .atd/projects/<project>/runs/<run> \
   --thresholds evaluation/thresholds.json
 ```
@@ -129,21 +144,21 @@ python3 tools/atd/cli.py eval \
 黄金清单位于 `evaluation/golden-dataset/manifest.yaml`；28 篇需求/变更语料、对应的确定性期望以及运行器如下：
 
 ```bash
-python3 evaluation/run_golden.py
+node --import tsx evaluation/run_golden.ts
 ```
 
 `evaluation/golden-dataset/reference/ORD-001/` 是一次完整参考运行（G1–G5 全部通过）。用它自评，或评估任何按 `<runs-root>/<sample-id>/artifacts/` 组织的模型运行目录：
 
 ```bash
-python3 evaluation/run_golden_eval.py \
+node --import tsx evaluation/run_golden_eval.ts \
   --runs-root evaluation/golden-dataset/reference --sample ORD-001
 ```
 
 校验录制的模型交接响应：
 
 ```bash
-python3 tools/atd/cli.py validate-model-output --file <response.json>
-python3 evaluation/run_model_contract.py
+node --import tsx tools/atd/cli.ts validate-model-output --file <response.json>
+node --import tsx evaluation/run_model_contract.ts
 ```
 
 指标覆盖需求/测试点/业务规则/验收标准的覆盖率、重复率、无依据假设和可追溯性完整度。经验资产从 `experience/` 加载，按适用性选择；挖掘出的经验在评审前只是候选，不会自动转正。
@@ -151,9 +166,9 @@ python3 evaluation/run_model_contract.py
 ## 安全
 
 - `ATD_ALLOWED_ROOTS`（用路径分隔符分隔）限制运行目录、基线和工具输出。未设置时，工具平面保持此前较宽松的行为。如果希望在未配置允许列表时直接拒绝，可设置 `ATD_SECURITY_STRICT=1`。
-- `tools/atd/cli.py security-check --path <path>` 用于评估单个路径。
+- `node --import tsx tools/atd/cli.ts security-check --path <path>` 用于评估单个路径。
 - `parse-docs` 默认脱敏 secrets（`--redact none|secrets|pii|all`），并将发现记录到 Document IR。通过 `--redaction-patterns <yaml>` 或 `ATD_REDACTION_PATTERNS` 添加组织特定模式；使用 `--block-on-redactions` 可在检测到任何内容时失败而不写出产物。
-- 旧式 `.doc`/`.xls` 输入会被拒绝并提示转换；请使用 `.docx` 和 `.xlsx`。
+- 旧式 `.doc` 输入会被拒绝并提示转换；请使用 `.docx`。旧式 `.xls` 由内置 SheetJS 直接解析。
 - `packaging/claude-code/hooks/hooks.json` 和 `packaging/dsh/lib/hooks.js` 为宿主工具调用安装相同的 pre-tool-use 路径防护。当缺少必需的 `tools`/`skills` 能力时，DSH 插件包现在采用默认拒绝（fail closed）策略。
 
 ## 产物生命周期
@@ -161,12 +176,13 @@ python3 evaluation/run_model_contract.py
 只有工具平面可以推进状态：
 
 ```bash
-python3 tools/atd/cli.py transition-artifact \
+node --import tsx tools/atd/cli.ts transition-artifact \
   --run-dir <run> --artifact <artifact.json> --to <status>
-python3 tools/atd/cli.py verify-lifecycle --run-dir <run> [--baseline-dir <baseline>]
-python3 tools/atd/cli.py recover-lifecycle --run-dir <run>
-python3 tools/atd/cli.py migrate-run --run-dir <run> [--apply]
-python3 -m tools.atd.migrate coverage-profile --run-dir <run> [--apply]
+node --import tsx tools/atd/cli.ts verify-lifecycle --run-dir <run> [--baseline-dir <baseline>]
+node --import tsx tools/atd/cli.ts recover-lifecycle --run-dir <run>
+node --import tsx tools/atd/cli.ts migrate-run --run-dir <run> [--apply]
+# 覆盖 profile 迁移：目前由 `tools/atd/migrate.ts` 的
+# `migrate_coverage_profile(run_dir, apply)` 提供，CLI 子命令尚未接线。
 ```
 
 `draft → validating` 会封存 `content_hash`；批准需要 `quality_status: passed`、评审门禁（首次设计为 `G4`，变更为 `C-G4`），以及通过的 `review_report`/`regression_report`。当评审报告的 `target_artifacts` 包含该产物时，以该定向报告为准。发布需要运行门禁（`G5` 或 `C-G4`）。每次状态迁移都会持有排他运行锁，并写入恢复日志，所以中断的迁移可以由 `recover-lifecycle` 接着完成。设置 `ATD_LEDGER_KEY` 可对生命周期台账做 HMAC 签名；此后 `verify-lifecycle` 能发现台账篡改，也会拒绝在缺少密钥时校验已签名的运行。已发布载荷不可变，并会与 `run.json` 台账核对。`publish-baseline` 会封存每个复制的产物；`verify-lifecycle --baseline-dir` 会重新校验基线 `manifest.json` 中的文件哈希，并拒绝未列出或被修改的文件。
@@ -240,7 +256,7 @@ v2 义务规则，保留原有覆盖率与可追溯性检查。显式 `schema_ve
 `coverage_profile: obligation-v1`；迁移后的运行同样使用该 profile。legacy 默认
 永久可读，但新运行不再产生 legacy。
 
-`conformance/run_conformance.py` 与 `evaluation/run_golden_eval.py` 会读取
+`conformance/run_conformance.ts` 与 `evaluation/run_golden_eval.ts` 会读取
 `run.json.coverage_profile`：legacy 运行跳过覆盖不变量检查；v2 运行（显式
 `obligation-v1` 或 `test_case_ir.schema_version: "2.0"`）必须提供
 `coverage-obligation-ir.json`，否则黄金评估直接报缺失。
@@ -250,10 +266,10 @@ v2 义务规则，保留原有覆盖率与可追溯性检查。显式 `schema_ve
 运行期进度由工具平面写入：
 
 ```bash
-python3 tools/atd/cli.py update-phase --run-dir <run> --phase A1 --status running --agent requirement-analyzer
-python3 tools/atd/cli.py update-module --run-dir <run> --phase A6 --module order --status running
-python3 tools/atd/cli.py emit-event --run-dir <run> --event decision_required --phase A1 --message "..."
-python3 tools/atd/cli.py run-status --run-dir <run> --json
+node --import tsx tools/atd/cli.ts update-phase --run-dir <run> --phase A1 --status running --agent requirement-analyzer
+node --import tsx tools/atd/cli.ts update-module --run-dir <run> --phase A6 --module order --status running
+node --import tsx tools/atd/cli.ts emit-event --run-dir <run> --event decision_required --phase A1 --message "..."
+node --import tsx tools/atd/cli.ts run-status --run-dir <run> --json
 ```
 
 事件追加到 `<run>/logs/audit.jsonl`；模块进度写入

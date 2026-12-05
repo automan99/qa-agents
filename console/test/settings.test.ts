@@ -13,7 +13,7 @@ test('settings excludes the token and reports it as set', async () => {
   const body = response.json();
   assert.equal(body.tokenSet, true);
   assert.ok(Array.isArray(body.allowedRoots));
-  assert.equal(body.pythonBin, 'python3');
+  assert.equal(body.nodeBin, process.execPath);
   assert.ok(!JSON.stringify(body).includes(TOKEN));
   await app.close();
 });

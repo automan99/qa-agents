@@ -124,4 +124,26 @@ describe('RunLogsView', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('日志不可用');
   });
+
+  it('labels resolved decisions', async () => {
+    server.use(
+      http.get('/api/runs/P1/RUN-1/logs', () =>
+        HttpResponse.json({
+          events: [
+            {
+              timestamp: '2026-12-04T10:03:00Z',
+              event: 'decision_resolved',
+              phase: 'A5',
+              decision_id: 'DEC-1',
+              message: '已回答',
+            },
+          ],
+        }),
+      ),
+    );
+
+    renderLogs();
+
+    expect(await screen.findByText('已决策')).toBeInTheDocument();
+  });
 });

@@ -113,6 +113,13 @@ describe('GuidePage', () => {
       within(firstDesignFlow).getByText('requirement-analyzer'),
     ).toBeInTheDocument();
 
+    expect(
+      screen.getByText('拆分需求、抽取业务规则'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('无未解决歧义，来源可追溯'),
+    ).toBeInTheDocument();
+
     const agentsLink = screen.getByRole('link', { name: /代理/ });
     expect(agentsLink).toHaveAttribute('href', '/agents');
     const skillsLink = screen.getByRole('link', { name: /技能/ });

@@ -17,10 +17,18 @@ global < domain < project < user
 
 `select-rules` 和 `check-rules` 会按 `global/`、`domain/`、`project/`、`user/` 加载规则树，并验证每条规则声明的 `scope` 与其所在目录一致。对不上就直接报错。两个命令默认使用全部四种作用域；用可重复的 `--scope` 缩小选择范围，用 `--facts` 提供条件事实。
 
+`--rules-root` 也可以重复：低优先级的内置规则根在前，可写的项目覆盖根在后。控制台用这种方式同时读取插件内置规则（只读）和项目覆盖层；写入只发生在覆盖层。编辑内置规则时，控制台写入同 ID 的 `project` 作用域规则，内置文件保持不变。
+
+```bash
+node --import tsx tools/atd/cli.ts select-rules \
+  --rules-root rules \
+  --rules-root ../project/rules
+```
+
 强制规则冲突会输出到 stderr，也可以写成结构化 JSON：
 
 ```bash
-python3 tools/atd/cli.py select-rules \
+node --import tsx tools/atd/cli.ts select-rules \
   --rules-root rules \
   --report .atd/rule-conflicts.json
 ```

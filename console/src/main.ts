@@ -12,6 +12,7 @@ const config = loadConfig({
   port: args.port,
   token: args.token,
   webRoot: args.webRoot,
+  rulesOverlay: args.rulesRoot,
 });
 const app = buildServer(config);
 await app.listen({ host: config.host, port: config.port });

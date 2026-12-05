@@ -60,10 +60,10 @@ export function SettingsPage() {
             </div>
             <div>
               <dt className="text-xs text-[var(--text-muted)]">
-                Python 解释器
+                Node 运行时
               </dt>
               <dd className="mt-0.5 break-all font-mono text-sm">
-                {data.pythonBin || '—'}
+                {data.nodeBin || '—'}
               </dd>
             </div>
             <div>

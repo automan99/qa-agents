@@ -3,7 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ATD Console</title>
+    <title>ATD 控制台</title>
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('atd-theme');
+          document.documentElement.dataset.theme =
+            stored === 'light' ? 'light' : 'dark';
+        } catch (error) {
+          document.documentElement.dataset.theme = 'dark';
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

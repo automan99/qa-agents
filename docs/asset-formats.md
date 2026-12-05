@@ -63,16 +63,16 @@ kind: method                    # 可选，method（默认）或 guide
 2. 重新生成机器目录：
 
    ```bash
-   python3 -m tools.atd.method_catalog
+   node --import tsx tools/atd/method_catalog.ts
    ```
 
 3. 校验目录是否与源文件同步：
 
    ```bash
-   python3 -m tools.atd.method_catalog --check
+   node --import tsx tools/atd/method_catalog.ts --check
    ```
 
-`tools/atd/tests/test_method_catalog.py` 会在测试中做同样的同步校验；忘记重新生成会直接失败。
+`tools/atd/tests/test_method_catalog.test.ts` 会在测试中做同样的同步校验；忘记重新生成会直接失败。
 
 ## 规则文件
 

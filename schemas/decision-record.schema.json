@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "decision-record.schema.json",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "decision_id",
+    "run_id",
+    "project_id",
+    "phase",
+    "agent",
+    "kind",
+    "question",
+    "context",
+    "options",
+    "allow_custom",
+    "blocking",
+    "dedupe_key",
+    "source_refs",
+    "status",
+    "answer",
+    "answered_via",
+    "answered_by",
+    "created_at",
+    "answered_at",
+    "expires_at",
+    "consumed_at"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "decision_id": {
+      "type": "string",
+      "pattern": "^DEC-[A-Za-z0-9._-]{1,64}$"
+    },
+    "run_id": { "type": "string", "minLength": 1 },
+    "project_id": { "type": "string", "minLength": 1 },
+    "phase": { "type": "string", "minLength": 1 },
+    "agent": { "type": ["string", "null"] },
+    "kind": { "enum": ["clarify", "choose", "confirm"] },
+    "question": { "type": "string", "minLength": 1 },
+    "context": { "type": ["string", "null"] },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+          "label": { "type": "string", "minLength": 1 },
+          "description": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "allow_custom": { "type": "boolean" },
+    "blocking": { "type": "boolean" },
+    "dedupe_key": { "type": ["string", "null"] },
+    "source_refs": {
+      "type": "array",
+      "items": { "type": "object", "additionalProperties": true }
+    },
+    "status": { "enum": ["open", "answered", "expired", "cancelled"] },
+    "answer": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["option_id", "text", "custom"],
+          "properties": {
+            "option_id": { "type": ["string", "null"] },
+            "text": { "type": "string" },
+            "custom": { "type": ["string", "null"] }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "answered_via": { "enum": ["cli", "console", null] },
+    "answered_by": { "type": ["string", "null"] },
+    "created_at": { "type": "string", "minLength": 1 },
+    "answered_at": { "type": ["string", "null"] },
+    "expires_at": { "type": ["string", "null"] },
+    "consumed_at": { "type": ["string", "null"] }
+  },
+  "additionalProperties": false
+}

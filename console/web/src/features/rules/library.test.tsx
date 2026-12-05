@@ -20,6 +20,8 @@ export const ruleFixtures: RuleView[] = [
     instruction: ['执行全局校验'],
     validation: ['校验通过'],
     file: 'rules/global/R-01.yaml',
+    source: 'shipped',
+    editable: false,
   },
   {
     id: 'R-02',
@@ -34,6 +36,8 @@ export const ruleFixtures: RuleView[] = [
     instruction: ['渲染默认界面'],
     validation: [],
     file: 'rules/project/R-02.yaml',
+    source: 'overlay',
+    editable: true,
   },
   {
     id: 'R-03',
@@ -48,6 +52,8 @@ export const ruleFixtures: RuleView[] = [
     instruction: [],
     validation: [],
     file: 'rules/user/R-03.yaml',
+    source: 'overlay',
+    editable: true,
   },
 ];
 
@@ -67,14 +73,40 @@ describe('rules library', () => {
     expect(screen.getByRole('tab', { name: '冲突与告警' })).toBeInTheDocument();
 
     expect(await screen.findByText('必须校验')).toBeInTheDocument();
-    for (const header of ['ID', '名称', '范围', '类型', '优先级', '状态', '文件']) {
+    for (const header of [
+      'ID',
+      '名称',
+      '范围',
+      '类型',
+      '优先级',
+      '状态',
+      '来源',
+      '文件',
+    ]) {
       expect(
         screen.getByRole('columnheader', { name: header }),
       ).toBeInTheDocument();
     }
     expect(screen.getByText('rules/global/R-01.yaml')).toBeInTheDocument();
+    expect(screen.getAllByText('内置').length).toBe(1);
+    expect(screen.getAllByText('项目覆盖').length).toBe(2);
     expect(screen.getAllByText('启用').length).toBe(2);
     expect(screen.getByText('停用')).toBeInTheDocument();
+  });
+
+  it('disables editing for read-only shipped rules', async () => {
+    mockRules();
+    renderWithProviders(<RulesPage />);
+    await screen.findByText('必须校验');
+    expect(
+      screen.getByRole('button', { name: '编辑规则 R-01' }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: '编辑规则 R-02' }),
+    ).not.toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: '编辑规则 R-03' }),
+    ).not.toBeDisabled();
   });
 
   it('filters by scope segment', async () => {

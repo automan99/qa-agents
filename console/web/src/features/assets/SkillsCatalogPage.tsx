@@ -9,8 +9,22 @@ import { readSkills } from './capabilities';
 import type { SkillSummary } from './capabilities';
 
 const COLUMNS = [
-  { key: 'id', header: '技能' },
-  { key: 'category', header: '类别' },
+  {
+    key: 'id',
+    header: '技能',
+    render: (skill: SkillSummary) => (
+      <span className="whitespace-nowrap font-mono text-[11px]">
+        {skill.id}
+      </span>
+    ),
+  },
+  {
+    key: 'category',
+    header: '类别',
+    render: (skill: SkillSummary) => (
+      <span className="whitespace-nowrap text-[12.5px]">{skill.category}</span>
+    ),
+  },
   {
     key: 'phases',
     header: '适用阶段',
@@ -21,7 +35,9 @@ const COLUMNS = [
   {
     key: 'methods',
     header: '方法数',
-    render: (skill: SkillSummary) => skill.methods.length,
+    render: (skill: SkillSummary) => (
+      <span className="tabular-nums">{skill.methods.length}</span>
+    ),
   },
 ];
 

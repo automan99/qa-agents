@@ -9,7 +9,7 @@ export const PLUGIN_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
 )
-export const CLI_PATH = path.join(PLUGIN_ROOT, 'tools', 'atd', 'cli.py')
+export const CLI_PATH = path.join(PLUGIN_ROOT, 'tools', 'atd', 'cli.js')
 
 function abortError() {
   if (typeof DOMException !== 'undefined') {
@@ -21,27 +21,27 @@ function abortError() {
 }
 
 /**
- * 运行 ATD Python 工具平面。
- * @param {string[]} argv cli.py 之后的 CLI 参数
+ * 运行 ATD Node 工具平面。
+ * @param {string[]} argv cli.js 之后的 CLI 参数
  * @param {AbortSignal | undefined} signal 宿主取消信号
  * @returns {Promise<{ok: boolean, exitCode: number, stdout: string, stderr: string}>}
  */
 export async function runAtdCli(argv, signal) {
   if (signal?.aborted) throw abortError()
-  const python = process.env.DSH_ATD_PYTHON || 'python3'
+  const node = process.execPath
   try {
-    const { stdout, stderr } = await execFileAsync(python, [CLI_PATH, ...argv], {
+    const { stdout, stderr } = await execFileAsync(node, [CLI_PATH, ...argv], {
       signal,
       maxBuffer: 32 * 1024 * 1024,
-      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+      env: { ...process.env },
     })
     return { ok: true, exitCode: 0, stdout, stderr }
   } catch (error) {
     if (signal?.aborted || error?.name === 'AbortError') throw abortError()
     if (error?.code === 'ENOENT') {
       throw new Error(
-        `ATD 工具平面无法启动 Python（${python}）。` +
-          '请安装 Python 3.11+ 或设置 DSH_ATD_PYTHON。',
+        `ATD 工具平面无法启动 Node（${node}）。` +
+          '请安装 Node.js 20+ 后重试。',
       )
     }
     const exitCode = typeof error?.code === 'number' ? error.code : 1

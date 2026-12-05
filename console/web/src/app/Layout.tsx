@@ -14,8 +14,10 @@ export function Layout({ children }: { children: ReactNode }) {
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar onOpenPalette={openPalette} />
-        <main className="min-w-0 flex-1 overflow-x-hidden p-4 sm:p-6">
-          {children}
+        <main className="min-w-0 flex-1 overflow-x-hidden">
+          <div className="mx-auto w-full max-w-[1120px] px-5 py-8 sm:px-8 lg:px-10">
+            {children}
+          </div>
         </main>
       </div>
       <CommandPalette

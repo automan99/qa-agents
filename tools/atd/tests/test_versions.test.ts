@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+import { initRun } from '../init_run.js';
+import { loadVersions } from '../versions.js';
+import { repoPath, runScript, tempDir } from './helpers.js';
+
+test('load versions', () => {
+  const versions = loadVersions();
+  assert.ok('core_schema_version' in versions);
+  assert.ok('adapter_claude_code' in versions);
+});
+
+test('run manifest uses locked versions', async (t) => {
+  const versions = loadVersions();
+  const dir = await tempDir(t);
+  const doc = join(dir.path, 'prd.md');
+  writeFileSync(doc, 'x', 'utf8');
+  const runDir = initRun(join(dir.path, '.atd'), 'P1', 'RUN-1', [doc]);
+  const run = JSON.parse(readFileSync(join(runDir, 'run.json'), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+  assert.equal(run['schema_version'], versions['core_schema_version']);
+  assert.equal(run['tool_contract_version'], versions['tool_contract_version']);
+});
+
+test('tool contract matches lock', () => {
+  const versions = loadVersions();
+  const contract = JSON.parse(
+    readFileSync(repoPath('tools', 'atd', 'tool_contract.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  assert.equal(contract['contract_version'], versions['tool_contract_version']);
+});
+
+test('plugin version matches lock', async (t) => {
+  const versions = loadVersions();
+  const dir = await tempDir(t);
+  const out = join(dir.path, 'dist');
+  const result = await runScript('build.mjs', [
+    '--target',
+    'claude-code',
+    '--out',
+    out,
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  const manifest = JSON.parse(
+    readFileSync(join(out, 'claude-code', '.claude-plugin', 'plugin.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  assert.equal(manifest['version'], versions['adapter_claude_code']);
+});
+
+test('progress tools in contract', () => {
+  const contract = JSON.parse(
+    readFileSync(repoPath('tools', 'atd', 'tool_contract.json'), 'utf8'),
+  ) as {
+    contract_version: string;
+    tools: Array<{ name: string; inputs: string[] }>;
+  };
+  const names = new Set(contract.tools.map((tool) => tool.name));
+  for (const required of [
+    'atd.emit_event',
+    'atd.update_module',
+    'atd.run_status',
+    'atd.run_card',
+  ]) {
+    assert.ok(names.has(required), required);
+  }
+  assert.equal(contract.contract_version, '1.9');
+  const updatePhase = contract.tools.find((tool) => tool.name === 'atd.update_phase');
+  assert.ok(updatePhase);
+  assert.ok(updatePhase.inputs.includes('agent?'));
+});
