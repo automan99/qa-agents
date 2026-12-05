@@ -85,3 +85,33 @@ test('golden runner rejects a missing gate file', async (t) => {
     JSON.stringify(report['errors']),
   );
 });
+
+function runRegenerate(args: string[]) {
+  return runScript('evaluation/regenerate_automation_reference.ts', args);
+}
+
+test('regenerate_automation_reference --check reports no drift', async () => {
+  const result = await runRegenerate(['--check']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report['status'], 'pass');
+  assert.deepEqual(report['drift'], []);
+});
+
+test('regenerate_automation_reference --check detects drifted hashes', async (t) => {
+  const runDir = await copyReference(t);
+  const path = join(runDir, 'artifacts', 'code-manifest.json');
+  const manifest = readJson(path);
+  manifest['artifacts'][0]['content_hash'] = `sha256:${'0'.repeat(64)}`;
+  writeJson(path, manifest);
+  const result = await runRegenerate(['--check', '--run-dir', runDir]);
+  assert.equal(result.status, 1);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report['status'], 'fail');
+  assert.ok(
+    (report['drift'] as Array<{ path: string }>).some(
+      (drift) => drift.path === 'artifacts/code-manifest.json/artifacts/0/content_hash',
+    ),
+    JSON.stringify(report['drift']),
+  );
+});

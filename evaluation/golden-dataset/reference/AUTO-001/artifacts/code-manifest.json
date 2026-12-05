@@ -1,5 +1,5 @@
 {
-  "artifact_id": "CMIR-25e1f2d4bd3c",
+  "artifact_id": "CMIR-e6f659e7e304",
   "artifact_type": "code_manifest",
   "schema_version": "1.0",
   "project_id": "auto-001",
@@ -17,7 +17,7 @@
   "created_by": "automation-golden",
   "created_at": "2026-01-01T00:00:00Z",
   "version": 1,
-  "content_hash": "sha256:25e1f2d4bd3c3dbc4aa27d0ae733a93af692c372132deeb74d1d6d9ddb8466e9",
+  "content_hash": "sha256:e6f659e7e3042bcbc9213f69a2378a441e82a2cdcbdeb94fdefd1b8935881fb4",
   "status": "approved",
   "quality_status": "passed",
   "code_root": "workspace/code",
@@ -26,7 +26,7 @@
       "path": "tests/order/test_tc_1.py",
       "language": "python",
       "framework": "pytest",
-      "content_hash": "sha256:006a6ced7426a18523170edf406ac2b1f6219544cb464e355dd3bdf089bc228d",
+      "content_hash": "sha256:181e1b63b332d3d8756bead12e7a2919599939db0cf6403d31d2e118780cb28e",
       "generated_by": {
         "agent_id": "automation-scaffold",
         "run_id": null
@@ -44,7 +44,7 @@
       "path": "tests/order/test_tc_2.py",
       "language": "python",
       "framework": "pytest",
-      "content_hash": "sha256:f43c1b05f9484f2e50a1477131cc9b27313492f86f446417d102c404ad22c7b4",
+      "content_hash": "sha256:973a652ff18227166bb5934228e58373fef06a81334845397a37e768419450ac",
       "generated_by": {
         "agent_id": "automation-scaffold",
         "run_id": null
@@ -63,6 +63,20 @@
       "language": "python",
       "framework": "pytest",
       "content_hash": "sha256:953e0548aed0f5d81e20665c46b2224553834b7bc43a05d15dbf0e749e7885ba",
+      "generated_by": {
+        "agent_id": "automation-scaffold",
+        "run_id": null
+      },
+      "source_case_ids": [],
+      "keyword_ids": [],
+      "dependencies": [],
+      "status": "validated"
+    },
+    {
+      "path": "pytest.ini",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:167f150da52acdc2bc549d273a9a99f0382c47828211f964f7f04447154bc028",
       "generated_by": {
         "agent_id": "automation-scaffold",
         "run_id": null
