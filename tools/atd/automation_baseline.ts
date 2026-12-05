@@ -34,12 +34,6 @@ const REVIEW_REPORT = 'automation-review-report.json';
 const ENVIRONMENT_PROFILE = 'environment-profile-ir.json';
 const CHANGE_SET = 'automation-change-set.json';
 
-/**
- * 不进入基线的运行期附属文件。`automation-change-set.json` 描述的是相对父基线
- * 的差异，属于产生新基线的过程证据，不是基线内容本身。
- */
-const BASELINE_ANCILLARY = new Set([...ANCILLARY_FILES, CHANGE_SET]);
-
 export interface SealAutomationBaselineOptions {
   runDir: string;
   baselineDir: string;
@@ -154,7 +148,7 @@ function copyArtifacts(runDir: string, baselineDir: string): void {
   mkdirSync(target, { recursive: true });
   for (const name of readdirSync(source).sort()) {
     if (!name.endsWith('.json')) continue;
-    if (BASELINE_ANCILLARY.has(name)) continue;
+    if (ANCILLARY_FILES.has(name)) continue;
     copyFileSync(join(source, name), join(target, name));
   }
 }
@@ -174,19 +168,20 @@ function incrementalFields(
   if (gate !== 'E-C-G5') {
     return { parent_baseline_id: null, change_set_hash: null };
   }
+  const changeSetPath = join(runDir, ARTIFACTS_DIR, CHANGE_SET);
   const changeSet = requireJson(
-    join(runDir, ARTIFACTS_DIR, CHANGE_SET),
+    changeSetPath,
     '增量变更集 automation-change-set.json',
   );
   const parent = nonEmptyString(changeSet['baseline_dir']);
-  const changeSetHash = nonEmptyString(changeSet['content_hash']);
   if (parent === null) {
     throw new ValueError('automation-change-set.json 缺少 baseline_dir');
   }
-  if (changeSetHash === null) {
-    throw new ValueError('automation-change-set.json 缺少 content_hash');
-  }
-  return { parent_baseline_id: parent, change_set_hash: changeSetHash };
+  // 记录复制后文件的 sha256 口径，使验证者能从基线内保留的变更集重算。
+  return {
+    parent_baseline_id: parent,
+    change_set_hash: sha256File(changeSetPath),
+  };
 }
 
 function firstExecutionRun(execution: Dict): Dict | null {

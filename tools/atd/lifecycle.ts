@@ -602,10 +602,9 @@ export function verifyLifecycle(
     );
     const legacyManifestPath = join(baselineRoot, 'manifest.json');
     let manifestPath = legacyManifestPath;
-    if (
-      existsSync(automationManifestPath) &&
-      statSync(automationManifestPath).isFile()
-    ) {
+    const automationManifest =
+      existsSync(automationManifestPath) && statSync(automationManifestPath).isFile();
+    if (automationManifest) {
       manifestPath = automationManifestPath;
     }
     if (!existsSync(manifestPath) || !statSync(manifestPath).isFile()) {
@@ -638,8 +637,15 @@ export function verifyLifecycle(
       }
     }
 
+    // 自动化基线的完整性由 manifest files[] 的 sha256 证明；其产物使用
+    // deterministicHash / manifestContentHash 等与 computeContentHash 不同的
+    // 口径，不能再跑通用 content_hash 校验，否则 pristine 基线必然误报。
     const baselineArtifacts = join(baselineRoot, 'artifacts');
-    if (existsSync(baselineArtifacts) && statSync(baselineArtifacts).isDirectory()) {
+    if (
+      !automationManifest &&
+      existsSync(baselineArtifacts) &&
+      statSync(baselineArtifacts).isDirectory()
+    ) {
       for (const path of jsonFiles(baselineArtifacts)) {
         const name = path.slice(path.lastIndexOf(sep) + 1);
         let data: Dict;

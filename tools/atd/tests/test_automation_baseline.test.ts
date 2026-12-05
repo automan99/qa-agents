@@ -88,7 +88,22 @@ test('incremental seal records parent_baseline_id and change_set_hash', async (t
     baselineDir: incrementalDir,
   });
   assert.equal(sealed.manifest['parent_baseline_id'], baseline);
-  assert.equal(sealed.manifest['change_set_hash'], changeSetHash);
+  // 变更集必须随基线保留，且 change_set_hash 可由保留文件重算。
+  const preservedChangeSet = join(
+    incrementalDir,
+    'artifacts',
+    'automation-change-set.json',
+  );
+  assert.ok(existsSync(preservedChangeSet));
+  assert.equal(sealed.manifest['change_set_hash'], sha256File(preservedChangeSet));
+
+  // 增量基线（含变更集）也能原样通过 manifest 复核。
+  const isolated = await tempDir(t);
+  const verified = verifyLifecycle(join(isolated.path, 'run'), {
+    baselineDir: incrementalDir,
+  });
+  assert.equal(verified['status'], 'pass');
+  assert.deepEqual(verified['errors'], []);
 });
 
 test('verify-lifecycle checks automation baseline manifest', async (t) => {
@@ -102,8 +117,16 @@ test('verify-lifecycle checks automation baseline manifest', async (t) => {
   const codeFiles = manifest['code_files'] as Dict[];
   const target = join(baseline, String(codeFiles[0]['source_path']));
 
-  // 不存在的文件也应被识别。
+  // 未篡改的基线：只按 manifest files[] 复核，必须整体通过。
+  // 用一个没有 run.json 的目录隔离 run 级生命周期检查。
   const missing = await tempDir(t);
+  const pristine = verifyLifecycle(join(missing.path, 'run'), {
+    baselineDir: baseline,
+  });
+  assert.equal(pristine['status'], 'pass');
+  assert.deepEqual(pristine['errors'], []);
+
+  // 篡改文件后仍应失败。
   writeFileSync(target, '# tampered\n', 'utf8');
   const result = verifyLifecycle(run.runDir, { baselineDir: baseline });
   assert.equal(result['status'], 'fail');
