@@ -14,7 +14,7 @@ test('design command instruments phases and modules', () => {
     '--agent requirement-analyzer',
     'update-module',
     '--module',
-    'emit-event',
+    'ask-decision',
   ]) {
     assert.ok(text.includes(needle), needle);
   }
