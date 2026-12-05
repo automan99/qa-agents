@@ -1446,7 +1446,9 @@ git commit -m "docs: document HITL review workflow"
 - 最终验证：`test:atd` 1003/1003、console 62/62、console/web 144/144；
   `npm run build`、两处 typecheck、console/web build 全部通过。
 - 版本与计数：`core_schema_version=1.9`、`tool_contract_version=1.17`、
-  `skill_registry_version=1.8`；registry 76 个工具、65 个技能、5 个工作流工具。
+  `skill_registry_version=1.8`；HITL 合入时为 76 个工具、65 个技能、
+  5 个工作流工具；与 automation 工作合并后，main 当前为 77 个工具、
+  67 个技能、7 个工作流工具。
 - 与计划的偏差：
   - `contract_version` 实际为 1.17（分支当时已是 1.16，不是计划写的 1.14）。
   - Task 5 的 reopen 测试夹具按设计 §5.5 保持未修复条目内容不变。
