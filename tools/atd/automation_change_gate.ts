@@ -115,7 +115,6 @@ function indexCaseIds(caseIr: Dict | null): Set<string> {
 function verifyBaselineManifest(
   baselineDir: string,
   blockers: string[],
-  warnings: string[],
 ): void {
   const automationManifestPath = join(
     baselineDir,
@@ -141,8 +140,8 @@ function verifyBaselineManifest(
 
   const files = asDictArray(manifest['files']);
   if (files.length === 0) {
-    // 没有 files[] 时无法证明字节完整性；只保留可见警告供历史基线兼容。
-    warnings.push('baseline_manifest_without_files');
+    // 空 files[] 不能证明任何字节完整性；没有历史基线豁免，直接阻断。
+    blockers.push('baseline_manifest_unverifiable');
     return;
   }
 
@@ -183,7 +182,7 @@ export function checkAutomationChangeGate(
   const warnings: string[] = [];
 
   /* 1. 基线 manifest 可复核 ---------------------------------------- */
-  verifyBaselineManifest(baselineDir, blockers, warnings);
+  verifyBaselineManifest(baselineDir, blockers);
 
   /* 2. 变更集：存在则读取，缺失则确定性补建 ------------------------ */
   const changeSetPath =
@@ -348,23 +347,14 @@ export function checkAutomationChangeGate(
         runDir,
         nonEmptyString(runManifest['code_root']) ?? DEFAULT_CODE_ROOT,
       );
-      const manifestHashes = new Map<string, string | null>();
-      for (const artifact of asDictArray(runManifest['artifacts'])) {
-        const path = nonEmptyString(artifact['path']);
-        if (path !== null) {
-          manifestHashes.set(path, nonEmptyString(artifact['content_hash']));
-        }
-      }
-
       for (const entry of asDictArray(code['unaffected'])) {
         const path = nonEmptyString(entry['path']);
         if (path === null) continue;
         const baselineHash = nonEmptyString(entry['baseline_content_hash']);
         const target = join(codeRoot, path);
-        // 当前哈希以磁盘文件为准，避免清单未刷新时漏掉代码漂移。
-        const currentHash = isFile(target)
-          ? sha256File(target)
-          : manifestHashes.get(path) ?? null;
+        // 未受影响路径来自运行清单/计划，文件必须存在；不再回退清单声明哈希，
+        // 否则删除文件后仍会读到 sync 之前的旧哈希而误判为通过。
+        const currentHash = isFile(target) ? sha256File(target) : null;
         if (
           baselineHash === null ||
           currentHash === null ||

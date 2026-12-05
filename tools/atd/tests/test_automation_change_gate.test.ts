@@ -58,6 +58,41 @@ test('E-C-G1 blocks unaffected hash drift against baseline', async (t) => {
   );
 });
 
+test('E-C-G1 blocks a deleted unaffected file', async (t) => {
+  const { run, baseline, unaffectedPaths } = await buildIncrementalRun(t);
+  const deleted = unaffectedPaths.find((path) => path !== 'conftest.py');
+  assert.ok(deleted, 'fixture must keep at least one unaffected code file');
+
+  // 删除未受影响文件：清单仍保留 sync 之前的旧哈希，门禁不得据此放行。
+  rmSync(join(run.codeRoot, deleted));
+
+  const result = checkAutomationChangeGate('E-C-G1', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes(`unaffected_hash_mismatch: ${deleted}`),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G1 blocks a baseline manifest with no files', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t);
+  const manifestPath = join(baseline, 'automation-baseline-manifest.json');
+  const manifest = loadJson(manifestPath) as Dict;
+  manifest['files'] = [];
+  writeJsonAtomic(manifestPath, manifest);
+
+  const result = checkAutomationChangeGate('E-C-G1', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes('baseline_manifest_unverifiable'),
+    result.blockers.join('; '),
+  );
+});
+
 test('E-C-G1 blocks missing incremental plan', async (t) => {
   const { run, baseline } = await buildIncrementalRun(t);
 
