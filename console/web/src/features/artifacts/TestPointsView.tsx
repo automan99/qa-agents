@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getTestPoints } from '../../api/endpoints';
-import type { TestPointView } from '../../api/types';
+import type { TestPointView, TreeNode } from '../../api/types';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { DataTable } from '../../ui/DataTable';
@@ -13,6 +13,8 @@ import { ErrorState } from '../../ui/ErrorState';
 import { Spinner } from '../../ui/Spinner';
 import { ArtifactFilters } from './ArtifactFilters';
 import type { FilterGroup } from './ArtifactFilters';
+import { TreeView } from './TreeView';
+import { collectLeafIds } from './useTree';
 import {
   apiErrorMessage,
   asStringArray,
@@ -142,8 +144,14 @@ export function TestPointsView({ projectId, runId }: ArtifactViewProps) {
   const [selectedPoint, setSelectedPoint] = useState<TestPointView | null>(
     null,
   );
+  const [showTree, setShowTree] = useState(false);
+  const [selectedNode, setSelectedNode] = useState<TreeNode | null>(null);
 
   const items = query.data?.items ?? [];
+  const selectedLeafIds = useMemo(
+    () => (selectedNode ? new Set(collectLeafIds(selectedNode)) : null),
+    [selectedNode],
+  );
   const categories = useMemo(
     () => unique(items.map((item) => item.category ?? '')),
     [items],
@@ -190,7 +198,8 @@ export function TestPointsView({ projectId, runId }: ArtifactViewProps) {
   const filtered = items.filter(
     (point) =>
       (!filters.category || point.category === filters.category) &&
-      (!filters.risk || point.riskLevel === filters.risk),
+      (!filters.risk || point.riskLevel === filters.risk) &&
+      (!selectedLeafIds || selectedLeafIds.has(point.id)),
   );
 
   const columns: DataTableColumn<TestPointView>[] = [
@@ -277,24 +286,70 @@ export function TestPointsView({ projectId, runId }: ArtifactViewProps) {
 
   return (
     <div className="space-y-3">
-      <ArtifactFilters
-        groups={groups}
-        selected={filters}
-        onSelect={(group, value) =>
-          setFilters((current) => ({ ...current, [group]: value }))
-        }
-      />
-      <DataTable<TestPointView>
-        columns={columns}
-        rows={filtered}
-        getKey={(point) => point.id}
-        empty={
-          <EmptyState
-            title="没有匹配的测试点"
-            description="请调整筛选条件。"
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs text-[var(--text-muted)]">视图</span>
+          <Button
+            size="sm"
+            variant={showTree ? 'ghost' : 'secondary'}
+            aria-pressed={!showTree}
+            onClick={() => {
+              setShowTree(false);
+              setSelectedNode(null);
+            }}
+          >
+            平铺
+          </Button>
+          <Button
+            size="sm"
+            variant={showTree ? 'secondary' : 'ghost'}
+            aria-pressed={showTree}
+            onClick={() => setShowTree(true)}
+          >
+            树形
+          </Button>
+        </div>
+        {selectedNode ? (
+          <span className="text-xs text-[var(--text-muted)]">
+            已选：{selectedNode.label}（{selectedLeafIds?.size ?? 0} 项）
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-3 lg:flex-row">
+        {showTree ? (
+          <div className="min-w-0 shrink-0 lg:w-72">
+            <TreeView
+              projectId={projectId}
+              runId={runId}
+              type="test_points"
+              selectedId={selectedNode?.id}
+              onSelect={setSelectedNode}
+            />
+          </div>
+        ) : null}
+        <div className="min-w-0 flex-1 space-y-3">
+          <ArtifactFilters
+            groups={groups}
+            selected={filters}
+            onSelect={(group, value) =>
+              setFilters((current) => ({ ...current, [group]: value }))
+            }
           />
-        }
-      />
+          <DataTable<TestPointView>
+            columns={columns}
+            rows={filtered}
+            getKey={(point) => point.id}
+            empty={
+              <EmptyState
+                title="没有匹配的测试点"
+                description="请调整筛选条件。"
+              />
+            }
+          />
+        </div>
+      </div>
+
       <Drawer
         open={selectedPoint !== null}
         onClose={() => setSelectedPoint(null)}

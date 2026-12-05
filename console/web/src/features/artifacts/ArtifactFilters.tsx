@@ -34,6 +34,7 @@ export function ArtifactFilters({
 
   return (
     <div
+      role="group"
       aria-label="筛选"
       className="flex flex-wrap items-center gap-x-4 gap-y-2"
     >

@@ -5,6 +5,7 @@ import { server } from '../../test/msw';
 import { renderWithProviders } from '../../test/render';
 import { TestPointsView } from './TestPointsView';
 import { TestCasesView } from './TestCasesView';
+import { ArtifactsPanel } from './index';
 
 const RUN = '/api/runs/P1/RUN-1';
 
@@ -192,5 +193,41 @@ describe('TestCasesView', () => {
     renderWithProviders(<TestCasesView projectId="P1" runId="RUN-1" />);
 
     expect(await screen.findByText('暂无测试用例')).toBeInTheDocument();
+  });
+});
+
+describe('ArtifactsPanel view routing', () => {
+  it('opens the test points renderer for the test_point_ir artifact', async () => {
+    server.use(
+      http.get(`${RUN}/artifacts`, () =>
+        HttpResponse.json({
+          items: [
+            {
+              key: 'test-point-ir.json',
+              file: 'test-point-ir.json',
+              artifactType: 'test_point_ir',
+              size: 60,
+              modifiedAt: '2026-12-04T00:00:00.000Z',
+            },
+          ],
+        }),
+      ),
+      http.get(`${RUN}/views/test-points`, () =>
+        HttpResponse.json(TEST_POINTS),
+      ),
+    );
+
+    renderWithProviders(
+      <ArtifactsPanel
+        projectId="P1"
+        runId="RUN-1"
+        initialType="test_points"
+      />,
+    );
+
+    expect(await screen.findByText('TP-1')).toBeInTheDocument();
+    expect(
+      screen.getByRole('columnheader', { name: '测试点' }),
+    ).toBeInTheDocument();
   });
 });

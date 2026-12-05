@@ -1,11 +1,15 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { getTestCases } from '../../api/endpoints';
-import type { TestCaseView } from '../../api/types';
+import type { TestCaseView, TreeNode } from '../../api/types';
 import { Badge } from '../../ui/Badge';
+import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
 import { Spinner } from '../../ui/Spinner';
+import { TreeView } from './TreeView';
+import { collectLeafIds } from './useTree';
 import {
   apiErrorMessage,
   asStringArray,
@@ -158,6 +162,14 @@ export function TestCasesView({ projectId, runId }: ArtifactViewProps) {
     queryKey: ['test-cases', projectId, runId],
     queryFn: () => getTestCases(projectId, runId),
   });
+  const [showTree, setShowTree] = useState(false);
+  const [selectedNode, setSelectedNode] = useState<TreeNode | null>(null);
+
+  const items = query.data?.items ?? [];
+  const selectedLeafIds = useMemo(
+    () => (selectedNode ? new Set(collectLeafIds(selectedNode)) : null),
+    [selectedNode],
+  );
 
   if (query.isPending) {
     return <Spinner label="加载测试用例" />;
@@ -173,7 +185,6 @@ export function TestCasesView({ projectId, runId }: ArtifactViewProps) {
     );
   }
 
-  const items = query.data?.items ?? [];
   if (items.length === 0) {
     return (
       <EmptyState
@@ -183,11 +194,70 @@ export function TestCasesView({ projectId, runId }: ArtifactViewProps) {
     );
   }
 
+  const visible = selectedLeafIds
+    ? items.filter((testCase) => selectedLeafIds.has(testCase.caseId))
+    : items;
+
   return (
-    <div aria-label="测试用例列表" className="space-y-3">
-      {items.map((testCase) => (
-        <TestCaseCard key={testCase.caseId} testCase={testCase} />
-      ))}
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs text-[var(--text-muted)]">视图</span>
+          <Button
+            size="sm"
+            variant={showTree ? 'ghost' : 'secondary'}
+            aria-pressed={!showTree}
+            onClick={() => {
+              setShowTree(false);
+              setSelectedNode(null);
+            }}
+          >
+            平铺
+          </Button>
+          <Button
+            size="sm"
+            variant={showTree ? 'secondary' : 'ghost'}
+            aria-pressed={showTree}
+            onClick={() => setShowTree(true)}
+          >
+            树形
+          </Button>
+        </div>
+        {selectedNode ? (
+          <span className="text-xs text-[var(--text-muted)]">
+            已选：{selectedNode.label}（{selectedLeafIds?.size ?? 0} 项）
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-3 lg:flex-row">
+        {showTree ? (
+          <div className="min-w-0 shrink-0 lg:w-72">
+            <TreeView
+              projectId={projectId}
+              runId={runId}
+              type="test_cases"
+              selectedId={selectedNode?.id}
+              onSelect={setSelectedNode}
+            />
+          </div>
+        ) : null}
+        <div
+          aria-label="测试用例列表"
+          className="min-w-0 flex-1 space-y-3"
+        >
+          {visible.length === 0 ? (
+            <EmptyState
+              title="没有匹配的测试用例"
+              description="请调整树形筛选。"
+            />
+          ) : (
+            visible.map((testCase) => (
+              <TestCaseCard key={testCase.caseId} testCase={testCase} />
+            ))
+          )}
+        </div>
+      </div>
     </div>
   );
 }

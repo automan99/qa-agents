@@ -58,12 +58,17 @@ function RawJsonView({
   }
 
   return (
-    <pre
-      aria-label="原始 JSON"
-      className="max-h-[70vh] overflow-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs leading-relaxed"
-    >
-      {text}
-    </pre>
+    <div className="space-y-2">
+      <p className="font-mono text-xs text-[var(--text-muted)]">
+        路径：{query.data?.key ?? artifactKey}
+      </p>
+      <pre
+        aria-label="原始 JSON"
+        className="max-h-[70vh] overflow-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs leading-relaxed"
+      >
+        {text}
+      </pre>
+    </div>
   );
 }
 
