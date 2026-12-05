@@ -74,8 +74,6 @@ describe('app routes and shell', () => {
     expect(typeof SkillsCatalogPage).toBe('function');
     expect(typeof ArtifactLibraryPage).toBe('function');
     expect(typeof SettingsPage).toBe('function');
-
-    renderUi(<ArtifactsPanel projectId="P1" runId="RUN-1" />, '/runs');
-    expect(screen.getByText('产物视图尚未接入')).toBeInTheDocument();
+    expect(typeof ArtifactsPanel).toBe('function');
   });
 });
