@@ -44,3 +44,12 @@ test('A3 strategy and A4 modeling share one agent round trip', () => {
   assert.ok(text.includes('atd_select_methods'));
   assert.ok(text.includes('test-model-ir.json'));
 });
+
+test('A5 is sharded and merged deterministically', () => {
+  const text = WORKFLOW();
+  assert.ok(text.includes('atd_partition_obligations'));
+  assert.ok(text.includes('atd_merge_test_points'));
+  assert.ok(text.includes('artifacts/test-points/'));
+  assert.ok(text.includes("ask('A5-plan'"));
+  assert.ok(text.includes("ask('A5-merge'"));
+});

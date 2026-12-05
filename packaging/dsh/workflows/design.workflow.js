@@ -95,28 +95,59 @@ const a3a4 = requirePass(
 )
 gates.G2 = a3a4.gate || 'G2'
 
-phase('A5 测试点设计')
-const a5 = requirePass(
+phase('A5 规划与分片')
+const shardPlan = requirePass(
   parseJson(
-    await ask(
-      'A5',
-      `${rolePrompt('a5')}\n先调用 atd_update_phase --phase A4.5 --status running --agent tool-plane，` +
+    await ask('A5-plan',
+      `${common}\n先调用 atd_update_phase --phase A4.5 --status running --agent tool-plane，` +
         `调用 atd_derive_obligations --run-dir ${runDir}，` +
         `再调用 atd_update_phase --phase A4.5 --status passed --agent tool-plane。` +
         `然后调用 atd_update_phase --phase A5 --status running --agent test-point-designer，` +
-        `写出 test-point-ir.json 与 coverage-disposition-ir.json，` +
-        `依次调用 atd_validate、atd_check_coverage、atd_check_gate G3。` +
-        `再调用 atd_update_phase --phase A6 --status running --agent module-case-designer，` +
-        `调用 atd_group_modules --run-dir ${runDir}，读取 artifacts/module-plan.json，` +
+        `调用 atd_partition_obligations --run-dir ${runDir} --max-shards ${maxParallel}，` +
+        `读取 artifacts/obligation-shards.json，返回 ` +
+        `{"status":"pass","shards":[{"shard_id":"...","ids":["..."],"slice_path":"..."}]}。`,
+    ),
+  ),
+  'A5-plan',
+)
+const obligationShards = Array.isArray(shardPlan.shards) ? shardPlan.shards : []
+if (!obligationShards.length) throw new Error('A5-plan 没有返回分片')
+
+function testPointShardPrompt(shard) {
+  return `${rolePrompt('a5')}\n只处理分片 ${shard.shard_id}。先读取 ${shard.slice_path}，` +
+    `只为其中的 obligation_ids 设计测试点；写出 artifacts/test-points/${shard.shard_id}.json，` +
+    `测试点 ID 必须使用前缀 TP-${shard.shard_id}-，不得读取其他分片。` +
+    `返回 {"status":"pass","shard_id":"${shard.shard_id}"}。`
+}
+
+phase('A5 测试点分片')
+const shardResults = await parallel(
+  obligationShards.map((shard) => () =>
+    ask(`A5:${shard.shard_id}`, testPointShardPrompt(shard)),
+  ),
+)
+shardResults.forEach((text, index) => {
+  requirePass(parseJson(text), `A5:${obligationShards[index].shard_id}`)
+})
+
+phase('A5 合并')
+const a5 = requirePass(
+  parseJson(
+    await ask('A5-merge',
+      `${common}\n调用 atd_merge_test_points --run-dir ${runDir}，` +
+        `然后调用 atd_update_phase --phase A5 --status passed --agent test-point-designer，` +
+        `再调用 atd_validate、atd_check_coverage、atd_check_gate G3。` +
+        `G3 通过后调用 atd_update_phase --phase A6 --status running --agent module-case-designer，` +
+        `调用 atd_group_modules --run-dir ${runDir}，读取 artifacts/module-plan.json。` +
         `返回 {"gate":"G3","status":"pass|fail","blockers":[],"modules":[{"name":"...","case_id_prefix":"...","test_point_ids":["..."]}],"max_parallel":${maxParallel}}。`,
     ),
   ),
-  'A5',
+  'A5-merge',
 )
 gates.G3 = a5.gate || 'G3'
 
 const modules = Array.isArray(a5.modules) ? a5.modules : []
-if (!modules.length) throw new Error('A5 没有返回模块')
+if (!modules.length) throw new Error('A5-merge 没有返回模块')
 const cap = Math.max(1, Math.min(maxParallel, Number(a5.max_parallel) || maxParallel))
 
 function modulePrompt(module) {
