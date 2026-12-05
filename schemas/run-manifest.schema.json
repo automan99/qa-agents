@@ -43,7 +43,7 @@
         "required": ["status"],
         "properties": {
           "status": {
-            "enum": ["pending", "running", "blocked", "passed", "failed", "skipped"]
+            "enum": ["pending", "running", "blocked", "awaiting_review", "passed", "failed", "skipped"]
           },
           "attempt": { "type": "integer", "minimum": 0 },
           "started_at": { "type": "string" },
@@ -54,6 +54,7 @@
     },
     "artifacts": { "type": "array" },
     "gates": { "type": "object" },
+    "hitl": { "type": "object", "additionalProperties": true },
     "host": { "enum": ["claude-code", "dsh"] }
   },
   "additionalProperties": true
