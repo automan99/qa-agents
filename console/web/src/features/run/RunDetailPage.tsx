@@ -12,6 +12,7 @@ import { RunAgentsView } from './RunAgentsView';
 import { RunLogsView } from './RunLogsView';
 import { RunStageView } from './RunStageView';
 import { formatTime, statusLabel, statusTone } from './status';
+import { useDecisionEvents } from './useDecisionEvents';
 
 const TAB_IDS = ['stage', 'agents', 'artifacts', 'logs'];
 
@@ -38,6 +39,7 @@ export function RunDetailPage() {
     queryFn: () => getRun(projectId, runId),
     enabled: Boolean(projectId && runId),
   });
+  useDecisionEvents(projectId, runId);
 
   if (!projectId || !runId) {
     return <ErrorState message="缺少运行参数，请从运行列表进入。" />;

@@ -78,3 +78,27 @@ test('rejects --via tool', async (t) => {
   ]);
   assert.equal(bad.status, 2);
 });
+
+test('free-text values starting with --help are not help requests', async (t) => {
+  const runDir = await run(t);
+  const asked = await runCli([
+    'ask-decision', '--run-dir', runDir, '--phase', 'A1',
+    '--kind', 'clarify', '--question', '--help', '--allow-custom', '--json',
+  ]);
+  assert.equal(asked.status, 0, asked.stderr);
+  const decision = JSON.parse(asked.stdout) as {
+    decision_id: string;
+    question: string;
+  };
+  assert.equal(decision.question, '--help');
+
+  const answered = await runCli([
+    'answer-decision', '--run-dir', runDir, '--id', decision.decision_id,
+    '--custom', '--help', '--via', 'cli', '--json',
+  ]);
+  assert.equal(answered.status, 0, answered.stderr);
+  assert.equal(
+    JSON.parse(answered.stdout).decision.answer.custom,
+    '--help',
+  );
+});

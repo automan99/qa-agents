@@ -97,4 +97,52 @@ describe('DecisionsPanel', () => {
       screen.getByRole('list', { name: '其他阻塞项' }),
     ).toHaveTextContent('CF-003 仍未解决');
   });
+
+  it('renders expired decisions and decision errors', () => {
+    const base = status();
+    base.decisions = [
+      {
+        ...base.decisions[0],
+        status: 'expired',
+        expires_at: '2000-01-01T00:00:00Z',
+      },
+    ];
+    base.decision_errors = ['DEC-BAD.json: invalid JSON'];
+
+    renderWithProviders(<DecisionsPanel status={base} />);
+
+    expect(screen.getByText('已过期')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('DEC-BAD.json');
+  });
+
+  it('shows the session wake hint from the notified flag', async () => {
+    server.use(
+      http.post(
+        '/api/runs/P1/RUN-1/decisions/DEC-1/answer',
+        () =>
+          HttpResponse.json({ ok: true, decision: {}, notified: false }),
+      ),
+    );
+
+    renderWithProviders(<DecisionsPanel status={status()} />);
+    fireEvent.click(screen.getByLabelText('7 天'));
+    fireEvent.click(screen.getByRole('button', { name: '提交回答' }));
+
+    expect(
+      await screen.findByText(/回到会话输入『继续』/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows source refs on open decisions', () => {
+    const base = status();
+    base.decisions[0].source_refs = [
+      { artifact: 'conflict-ir.json', ref: 'CF-003' },
+    ];
+
+    renderWithProviders(<DecisionsPanel status={base} />);
+
+    expect(
+      screen.getByText(/conflict-ir\.json#CF-003/),
+    ).toBeInTheDocument();
+  });
 });

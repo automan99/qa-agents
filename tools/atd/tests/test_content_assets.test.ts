@@ -232,3 +232,11 @@ test('pipeline skill documents decision ownership', () => {
   assert.ok(text.includes('list-decisions'));
   assert.ok(text.includes('代理不得自答'));
 });
+
+test('README documents the decision loop', () => {
+  const text = readFileSync(repoPath('README.md'), 'utf8');
+  assert.ok(text.includes('ask-decision'));
+  assert.ok(text.includes('answer-decision'));
+  assert.ok(text.includes('先答先赢'));
+  assert.ok(!text.includes('--event decision_required'));
+});

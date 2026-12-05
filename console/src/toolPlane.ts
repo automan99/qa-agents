@@ -218,7 +218,11 @@ export async function listDecisions(
     const { stdout } = await execFileAsync(cli.command, argv, {
       timeout: 10_000,
     });
-    return parseJsonOrNull(stdout) as ListDecisionsResult;
+    const parsed = parseJsonOrNull(stdout) as ListDecisionsResult | null;
+    if (!parsed) {
+      throw new HttpError(422, 'tool_failed', 'CLI returned non-JSON output');
+    }
+    return parsed;
   } catch (error) {
     const failure = error as {
       stdout?: string;
@@ -251,7 +255,11 @@ export async function getDecision(
       [...cli.prefix, 'get-decision', '--run-dir', runDir, '--id', id, '--json'],
       { timeout: 10_000 },
     );
-    return parseJsonOrNull(stdout) as DecisionRecord;
+    const parsed = parseJsonOrNull(stdout) as DecisionRecord | null;
+    if (!parsed) {
+      throw new HttpError(422, 'tool_failed', 'CLI returned non-JSON output');
+    }
+    return parsed;
   } catch (error) {
     const failure = error as {
       stdout?: string;
@@ -305,7 +313,11 @@ export async function answerDecision(
       timeout: 10_000,
       env: { ...process.env, ATD_DECISION_NOTIFY: '1' },
     });
-    return parseJsonOrNull(stdout) as AnswerDecisionResult;
+    const parsed = parseJsonOrNull(stdout) as AnswerDecisionResult | null;
+    if (!parsed) {
+      throw new HttpError(422, 'tool_failed', 'CLI returned non-JSON output');
+    }
+    return parsed;
   } catch (error) {
     const failure = error as {
       stdout?: string;

@@ -52,3 +52,38 @@ test('console answer wins and CLI sees already_answered', async () => {
   assert.equal(body.decision.answered_via, 'console');
   await app.close();
 });
+
+test('simultaneous CLI answers have exactly one winner', async () => {
+  const { runDir } = await fixture();
+  const asked = await runCli([
+    'ask-decision', '--run-dir', runDir, '--phase', 'A1',
+    '--kind', 'choose', '--question', '选一个',
+    '--option', '7d=7 天', '--option', '15d=15 天', '--json',
+  ]);
+  const id = JSON.parse(asked.stdout).decision_id as string;
+
+  const [first, second] = await Promise.all([
+    runCli([
+      'answer-decision', '--run-dir', runDir, '--id', id,
+      '--option-id', '7d', '--via', 'cli', '--json',
+    ]),
+    runCli([
+      'answer-decision', '--run-dir', runDir, '--id', id,
+      '--option-id', '15d', '--via', 'cli', '--json',
+    ]),
+  ]);
+  const results = [first, second].map((result) => ({
+    status: result.status,
+    body: JSON.parse(result.stdout),
+  }));
+  const winners = results.filter((result) => result.body.ok === true);
+  const losers = results.filter(
+    (result) => result.body.error === 'already_answered',
+  );
+  assert.equal(winners.length, 1);
+  assert.equal(losers.length, 1);
+  assert.equal(
+    losers[0].body.decision.answer.option_id,
+    winners[0].body.decision.answer.option_id,
+  );
+});

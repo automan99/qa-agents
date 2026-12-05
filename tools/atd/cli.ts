@@ -2695,6 +2695,32 @@ function parseCommand(
   return { code: 0, args };
 }
 
+function helpRequested(command: CliCommand, rest: string[]): boolean {
+  for (let index = 0; index < rest.length; index += 1) {
+    const token = rest[index];
+    if (token === '--') {
+      return false;
+    }
+    if (token === '-h' || token === '--help') {
+      return true;
+    }
+    if (token.startsWith('-') && token !== '-') {
+      const equals = token.indexOf('=');
+      const name = equals > 0 ? token.slice(0, equals) : token;
+      const option = command.options.find((candidate) => {
+        if (`--${candidate.name}` === name) return true;
+        return (candidate.aliases ?? []).some(
+          (alias) => `--${alias}` === name,
+        );
+      });
+      if (option && option.kind !== 'flag' && equals < 0) {
+        index += 1;
+      }
+    }
+  }
+  return false;
+}
+
 function parseArgv(argv: string[]): ParseOutcome {
   if (argv.length === 0) {
     cliError('the following arguments are required: command');
@@ -2721,7 +2747,7 @@ function parseArgv(argv: string[]): ParseOutcome {
   }
 
   const rest = argv.slice(1);
-  if (rest.includes('-h') || rest.includes('--help')) {
+  if (helpRequested(command, rest)) {
     process.stdout.write(commandHelp(command));
     return { code: 0, args: null };
   }

@@ -35,6 +35,9 @@ export function assertJsonWrite(
   if (devOrigin) {
     allowed.add(devOrigin);
   }
+  // Default Vite dev server origins (the proxy may rewrite Host).
+  allowed.add('http://localhost:5173');
+  allowed.add('http://127.0.0.1:5173');
   if (!allowed.has(origin)) {
     throw new HttpError(403, 'forbidden_origin', 'origin not allowed');
   }
