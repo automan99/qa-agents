@@ -102,8 +102,8 @@ const a5 = requirePass(
     await ask(
       'A5-merge',
       `${common}\n调用 atd_merge_test_points --run-dir ${runDir}，` +
-        `然后调用 atd_update_phase --phase A5 --status passed --agent test-point-designer，` +
         `再调用 atd_validate、atd_check_coverage、atd_check_gate G3。` +
+        `G3 通过后不要再次写入 A5 的 passed 状态；该状态由 open-review 或 resume 推进。` +
         `返回 {"gate":"G3","status":"pass|fail","blockers":[]}。`,
     ),
   ),

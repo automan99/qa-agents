@@ -66,7 +66,7 @@ const a3 = requirePass(
       `${rolePrompt('a3')}\n先调用 atd_update_phase --phase A3 --status running --agent test-strategist，` +
         `调用 atd_select_methods --run-dir ${runDir}，写出 strategy-ir.json，` +
         `调用 atd_validate 和 atd_check_gate G2。` +
-        `G2 通过后调用 atd_update_phase A3 passed。` +
+        `G2 通过后不要再次写入 A3 的 passed 状态；该状态由 open-review 或 resume 推进。` +
         `返回 {"gate":"G2","status":"pass|fail","blockers":[]}。`,
     ),
   ),

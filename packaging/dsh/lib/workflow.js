@@ -1,5 +1,16 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -302,20 +313,82 @@ function phaseStatus(run, phase) {
 }
 
 /**
- * reopen-review 不会改动阶段状态，而 update-phase 不接受 awaiting_review。
- * 这里直接写入 run.json 的 phases 子树，让 HITL 阶段保持 awaiting_review，
- * 只有 resume 工具在评审通过后才会把它置为 passed。
+ * reopen-review 不会改动阶段状态，而 update-phase 目前不接受 awaiting_review。
+ * 在工具面无法直接完成该迁移时，这里用与 tools/atd/locking.ts 相同的
+ * O_EXCL 运行锁 + 临时文件原子 rename 写入 run.json，避免并发读看到截断 JSON。
  */
-function markPhaseAwaiting(runDir, phase) {
-  const file = path.join(runDir, 'run.json')
-  const run = readRun(runDir)
-  if (!run) return
-  run.phases = run.phases ?? {}
-  run.phases[phase] = {
-    ...(run.phases[phase] ?? {}),
-    status: 'awaiting_review',
+const LOCK_FILE = '.lifecycle.lock'
+const LOCK_TIMEOUT_MS = 2000
+const LOCK_POLL_MS = 20
+
+function sleepSync(milliseconds) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)
+}
+
+function withRunLock(runDir, body) {
+  mkdirSync(runDir, { recursive: true })
+  const lockPath = path.join(runDir, LOCK_FILE)
+  const deadline = Date.now() + LOCK_TIMEOUT_MS
+  let descriptor = -1
+  for (;;) {
+    try {
+      descriptor = openSync(lockPath, 'wx', 0o600)
+      break
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error
+      if (Date.now() >= deadline) {
+        throw new Error(`等待运行锁超时：${lockPath}`)
+      }
+      sleepSync(LOCK_POLL_MS)
+    }
   }
-  writeFileSync(file, `${JSON.stringify(run, null, 2)}\n`, 'utf8')
+  try {
+    writeSync(descriptor, String(process.pid))
+    return body()
+  } finally {
+    try {
+      closeSync(descriptor)
+    } catch {
+      /* 描述符可能已关闭 */
+    }
+    try {
+      unlinkSync(lockPath)
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error
+    }
+  }
+}
+
+function writeJsonAtomic(file, data) {
+  const temp = path.join(
+    path.dirname(file),
+    `.${path.basename(file)}.${process.pid}-${Date.now()}-${Math.random()
+      .toString(16)
+      .slice(2)}.tmp`,
+  )
+  try {
+    writeFileSync(temp, `${JSON.stringify(data, null, 2)}\n`, 'utf8')
+    renameSync(temp, file)
+  } finally {
+    try {
+      rmSync(temp, { force: true })
+    } catch {
+      /* 忽略清理失败 */
+    }
+  }
+}
+
+function markPhaseAwaiting(runDir, phase) {
+  withRunLock(runDir, () => {
+    const run = readRun(runDir)
+    if (!run) return
+    run.phases = run.phases ?? {}
+    run.phases[phase] = {
+      ...(run.phases[phase] ?? {}),
+      status: 'awaiting_review',
+    }
+    writeJsonAtomic(path.join(runDir, 'run.json'), run)
+  })
 }
 
 function segmentDone(run, segment) {

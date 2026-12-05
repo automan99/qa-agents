@@ -87,6 +87,54 @@ test('workflow tool registers resume tools', () => {
   assert.ok(tool.includes('review_pending'));
 });
 
+test('design S2/S3 leave HITL phases to open-review and resume', () => {
+  // HITL 触发阶段不能在评审前被 update-phase 置为 passed；check-gate 在
+  // 启用评审时只会记录门禁，open-review 置 awaiting_review，resume 再置 passed。
+  for (const [file, phase] of [
+    ['design-seg2.workflow.js', 'A3'],
+    ['design-seg3.workflow.js', 'A5'],
+  ] as const) {
+    const text = readWorkflow(file);
+    const beforeReview = new RegExp(
+      `atd_update_phase[^\\n]*\\b${phase}\\b[^\\n]*\\bpassed\\b`,
+    );
+    assert.ok(
+      !beforeReview.test(text),
+      `${file} must not call atd_update_phase ${phase} passed before review`,
+    );
+  }
+  // 与 seg1/seg4 保持一致：它们的 HITL 阶段也没有显式 passed 指令。
+  assert.ok(
+    !/atd_update_phase[^\n]*\bA1\b[^\n]*\bpassed\b/.test(
+      readWorkflow('design-seg1.workflow.js'),
+    ),
+  );
+  assert.ok(
+    !/atd_update_phase[^\n]*\bA8\b[^\n]*\bpassed\b/.test(
+      readWorkflow('design-seg4.workflow.js'),
+    ),
+  );
+});
+
+test('workflow uses a locked atomic write for awaiting_review phases', () => {
+  const text = readFileSync(
+    repoPath('packaging', 'dsh', 'lib', 'workflow.js'),
+    'utf8',
+  );
+  const start = text.indexOf('function markPhaseAwaiting');
+  assert.ok(start >= 0, 'markPhaseAwaiting must exist');
+  const end = text.indexOf('\n}', start);
+  const body = text.slice(start, end);
+  assert.ok(body.includes('withRunLock('), 'must hold the run lock');
+  assert.ok(body.includes('writeJsonAtomic('), 'must write atomically');
+  assert.ok(
+    !/writeFileSync\s*\(/.test(body),
+    'must not write run.json directly',
+  );
+  assert.ok(text.includes("openSync(lockPath, 'wx'"));
+  assert.ok(text.includes('renameSync(temp, file)'));
+});
+
 /* ------------------------------------------------------------------ */
 /* 运行时行为                                                          */
 /* ------------------------------------------------------------------ */
