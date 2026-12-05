@@ -23,11 +23,11 @@ test('capabilities describes pipelines, skills, methods, agents, and rules', asy
   );
   assert.deepEqual(
     first.phases.map((phase: { id: string }) => phase.id),
-    ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8', 'A9'],
+    ['A1', 'A2', 'A3', 'A4', 'A4.5', 'A5', 'A6', 'A7', 'A5.5', 'A7.5', 'A8', 'A9'],
   );
   assert.equal(first.phases[0].agent, 'requirement-analyzer');
 
-  assert.equal(body.skills.length, 16);
+  assert.equal(body.skills.length, 20);
   assert.equal(body.methods.length, 42);
   assert.equal(body.agents.length, 15);
   assert.ok(body.rulesSummary.byScope.global >= 1);

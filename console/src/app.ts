@@ -1,4 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ConsoleConfig } from './config.js';
 import { authHook } from './auth.js';
 import { healthRoutes } from './routes/health.js';
@@ -40,7 +43,22 @@ export function buildServer(config: ConsoleConfig): FastifyInstance {
   app.register(async (instance) => {
     await settingsRoutes(instance, config);
   });
-  app.setNotFoundHandler((_request, reply) => {
+  if (existsSync(config.webRoot)) {
+    app.register(fastifyStatic, {
+      root: config.webRoot,
+      prefix: '/',
+      wildcard: false,
+    });
+  }
+  app.setNotFoundHandler((request, reply) => {
+    const path = request.raw.url?.split('?')[0] ?? '';
+    if (
+      request.method === 'GET' &&
+      !(path === '/api' || path.startsWith('/api/')) &&
+      existsSync(join(config.webRoot, 'index.html'))
+    ) {
+      return reply.sendFile('index.html');
+    }
     return reply
       .status(404)
       .send({ error: 'not_found', message: 'route not found' });

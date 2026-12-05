@@ -55,7 +55,7 @@ test('agents view joins DAG, profiles, phases, and module progress', async () =>
   });
   assert.equal(response.statusCode, 200);
   const items = response.json().items as Array<Record<string, unknown>>;
-  assert.equal(items.length, 9);
+  assert.equal(items.length, 12);
 
   const a1 = items.find((item) => item.phase === 'A1') as Record<string, unknown>;
   assert.equal(a1.agentId, 'requirement-analyzer');
