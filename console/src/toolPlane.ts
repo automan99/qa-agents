@@ -383,12 +383,13 @@ const REVIEW_STATUSES = new Set<string>([
   'all',
 ]);
 
-const REVIEW_ERROR_STATUS: Record<string, number> = {
+export const REVIEW_ERROR_STATUS: Record<string, number> = {
   invalid_request: 400,
   invalid_stage: 400,
   invalid_item: 400,
   unknown_review: 404,
   review_not_open: 409,
+  review_not_active: 409,
   already_submitted: 409,
   review_stale: 409,
   artifact_unchanged: 409,

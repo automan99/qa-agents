@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import { buildServer } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
+import { REVIEW_ERROR_STATUS } from '../src/toolPlane.js';
 import { TOKEN, runCli } from './helpers.js';
 
 interface ReviewFixture {
@@ -43,6 +44,10 @@ async function reviewFixture(): Promise<ReviewFixture> {
   const id = JSON.parse(opened.stdout).review.review_id as string;
   return { root, runDir, id };
 }
+
+test('maps review_not_active to 409', () => {
+  assert.equal(REVIEW_ERROR_STATUS.review_not_active, 409);
+});
 
 test('lists, marks, unmarks, and submits a review via the tool plane', async () => {
   const { root } = await reviewFixture();
