@@ -4,7 +4,6 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
 import { App } from './App';
-import { ArtifactsPanel } from '../features/artifacts';
 import { RunDetailPage, RunListPage } from '../features/run';
 import { RulesPage } from '../features/rules';
 import { GuidePage } from '../features/guide';
@@ -65,7 +64,7 @@ describe('app routes and shell', () => {
     expect(screen.getByText('页面不存在')).toBeInTheDocument();
   });
 
-  it('exports every feature stub contract and renders ArtifactsPanel', () => {
+  it('exports every feature page', () => {
     expect(typeof RunListPage).toBe('function');
     expect(typeof RunDetailPage).toBe('function');
     expect(typeof RulesPage).toBe('function');
@@ -74,8 +73,5 @@ describe('app routes and shell', () => {
     expect(typeof SkillsCatalogPage).toBe('function');
     expect(typeof ArtifactLibraryPage).toBe('function');
     expect(typeof SettingsPage).toBe('function');
-
-    renderUi(<ArtifactsPanel projectId="P1" runId="RUN-1" />, '/runs');
-    expect(screen.getByText('产物视图尚未接入')).toBeInTheDocument();
   });
 });

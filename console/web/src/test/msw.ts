@@ -1,3 +1,16 @@
+import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
-export const server = setupServer();
+export const server = setupServer(
+  http.get('/api/capabilities', () =>
+    HttpResponse.json({
+      pipelines: [],
+      skills: [],
+      methods: [],
+      agents: [],
+      rulesSummary: { total: 0, byScope: {}, byType: {} },
+    }),
+  ),
+  http.get('/api/runs', () => HttpResponse.json({ items: [] })),
+  http.get('/api/rules', () => HttpResponse.json({ items: [] })),
+);
