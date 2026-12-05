@@ -403,6 +403,11 @@ export interface ExecutionGateOptions {
   allowMock?: boolean;
   /** conformance 场景：flaky 只作为告警，不阻断。 */
   allowFlaky?: boolean;
+  /**
+   * 只要求这些用例有结果。增量发布门禁（E-C-G5）用它把「所有计划用例」
+   * 收窄为「受影响用例」；缺省检查全部计划用例。
+   */
+  requiredCaseIds?: string[];
 }
 
 /** 从 test-case-ir 读取高风险用例：P0/P1 或 risk_level HIGH/CRITICAL。 */
@@ -557,9 +562,17 @@ export function checkExecutionGate(
   }
 
   if (planLoaded) {
+    const required =
+      options.requiredCaseIds === undefined
+        ? null
+        : new Set(options.requiredCaseIds);
     for (const item of planItems) {
       const caseId = nonEmptyString(item['case_id']);
-      if (caseId !== null && !resultCaseIds.has(caseId)) {
+      if (
+        caseId !== null &&
+        !resultCaseIds.has(caseId) &&
+        (required === null || required.has(caseId))
+      ) {
         blockers.push(`missing_result: ${caseId}`);
       }
     }

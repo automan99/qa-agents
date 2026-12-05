@@ -54,6 +54,14 @@ interface HashResult {
   missing: string[];
 }
 
+export interface AutomationReviewInput {
+  /** 评审报告必须绑定的 `input_manifest_hash`；输入缺失时为 null。 */
+  hash: string | null;
+  /** 需要写入该哈希的评审报告路径。 */
+  path: string;
+  missing: string[];
+}
+
 function artifactPath(runDir: string, name: string): string {
   return join(runDir, ARTIFACTS_DIR, name);
 }
@@ -104,6 +112,27 @@ function expectedInputHash(
     }),
   );
   return { hash, missing: [] };
+}
+
+/**
+ * 计算评审报告必须绑定的输入哈希，并给出需要绑定它的报告路径。
+ *
+ * 这是 `expectedInputHash` 的公开入口，供 E-G5 发布门禁与 CLI 复用，避免
+ * 评审报告与门禁各自维护一份哈希口径。
+ */
+export function automationReviewInputHash(
+  runDirInput: string,
+): AutomationReviewInput {
+  const runDir = resolve(runDirInput);
+  const plan = readArtifact(runDir, PLAN);
+  const manifest = readArtifact(runDir, CODE_MANIFEST);
+  const execution = readArtifact(runDir, EXECUTION_REPORT);
+  const { hash, missing } = expectedInputHash(runDir, {
+    plan,
+    manifest,
+    execution,
+  });
+  return { hash, path: artifactPath(runDir, REVIEW_REPORT), missing };
 }
 
 function dictArray(value: unknown): Dict[] {
@@ -312,7 +341,7 @@ export function checkAutomationReviewGate(runDirInput: string): AutomationReview
       blockers.push(`review_verdict_not_pass: ${String(verdict ?? '<missing>')}`);
     }
 
-    const expected = expectedInputHash(runDir, { plan, manifest, execution });
+    const expected = automationReviewInputHash(runDir);
     const declaredHash = reviewData['input_manifest_hash'];
     if (expected.hash === null) {
       for (const missing of expected.missing) {

@@ -15,7 +15,11 @@ import {
   ensureAutomationProfile,
   writeAutomationProfile,
 } from './automation_profile.js';
-import { checkAutomationReviewGate } from './automation_review.js';
+import {
+  automationReviewInputHash,
+  checkAutomationReviewGate,
+} from './automation_review.js';
+import { checkAutomationPublishGate } from './automation_publish_gate.js';
 import {
   scaffoldAutomation,
   scaffoldIncrementalAutomation,
@@ -2851,6 +2855,29 @@ function _cmd_check_automation_gate(args: Args): number {
     });
   } else if (gate === 'E-G4') {
     result = checkAutomationReviewGate(runDir);
+  } else if (gate === 'E-G5' || gate === 'E-C-G5') {
+    result = checkAutomationPublishGate({
+      runDir,
+      gate,
+      ...(args.baseline_dir !== undefined
+        ? { baselineDir: String(args.baseline_dir) }
+        : {}),
+      ...(args.required_case_ids !== undefined
+        ? {
+            requiredCaseIds: String(args.required_case_ids)
+              .split(',')
+              .map((id) => id.trim())
+              .filter((id) => id.length > 0),
+          }
+        : {}),
+      ...(args.assurance_scope !== undefined
+        ? {
+            assuranceScope: String(args.assurance_scope) as
+              | 'contract'
+              | 'assurance',
+          }
+        : {}),
+    });
   } else {
     console.error(`check-automation-gate：未知门禁 ${gate}`);
     return 2;
@@ -2901,44 +2928,31 @@ function _cmd_automation_review_input(args: Args): number {
   const manifest = _artifactHashForReview(runDir, 'code-manifest.json');
   const execution = _artifactHashForReview(runDir, 'execution-report-ir.json');
 
-  const missing: string[] = [];
-  if (plan.hash === null) missing.push('automation-plan-ir.json');
-  if (manifest.hash === null) missing.push('code-manifest.json');
-  if (execution.hash === null) missing.push('execution-report-ir.json');
-
-  const inputManifestHash =
-    missing.length === 0
-      ? sha256Text(
-          canonicalJson({
-            code_manifest_hash: manifest.hash,
-            execution_report_hash: execution.hash,
-            plan_hash: plan.hash,
-          }),
-        )
-      : null;
+  // 与 E-G4/E-G5 门禁复用同一份哈希口径，避免两套实现漂移。
+  const reviewInput = automationReviewInputHash(runDir);
 
   const output = {
     run_dir: runDir,
-    input_manifest_hash: inputManifestHash,
+    input_manifest_hash: reviewInput.hash,
     components: {
       code_manifest_hash: manifest.hash,
       execution_report_hash: execution.hash,
       plan_hash: plan.hash,
     },
-    missing,
+    missing: reviewInput.missing,
   };
 
   if (args.json) {
     console.log(pyJsonDumps(output, { indent: 2 }));
-  } else if (inputManifestHash === null) {
-    console.log(`评审输入缺失：${missing.join(', ')}`);
+  } else if (reviewInput.hash === null) {
+    console.log(`评审输入缺失：${reviewInput.missing.join(', ')}`);
   } else {
-    console.log(inputManifestHash);
+    console.log(reviewInput.hash);
     for (const [label, hash] of Object.entries(output.components)) {
       console.log(`${label}: ${hash}`);
     }
   }
-  return missing.length === 0 ? 0 : 1;
+  return reviewInput.missing.length === 0 ? 0 : 1;
 }
 
 function _cmd_analyze_flakes(args: Args): number {
@@ -4548,14 +4562,17 @@ const COMMANDS: CliCommand[] = [
   },
   {
     name: 'check-automation-gate',
-    help: '运行自动化门禁 E-G1（设计）、E-G2（代码）、E-G3（执行）或 E-G4（评审）',
+    help: '运行自动化门禁 E-G1–E-G5 或增量发布门禁 E-C-G5',
     run: _cmd_check_automation_gate,
     options: [
       opt('gate', {
         required: true,
-        choices: ['E-G1', 'E-G2', 'E-G3', 'E-G4'],
+        choices: ['E-G1', 'E-G2', 'E-G3', 'E-G4', 'E-G5', 'E-C-G5'],
       }),
       opt('run-dir', { required: true }),
+      opt('baseline-dir'),
+      opt('required-case-ids'),
+      opt('assurance-scope', { choices: ['contract', 'assurance'] }),
       opt('allow-mock', { kind: 'flag' }),
       opt('allow-flaky', { kind: 'flag' }),
       opt('json', { kind: 'flag' }),
