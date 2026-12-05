@@ -18,7 +18,7 @@
 - Claude Code 打包统一入口 `/atd-test-design:run` 和用例命令 `/atd-test-design:cases`，
   并保留 `/atd-test-design:design` 与 `/atd-test-design:change` 作为显式别名。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
-  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 76 个工具、59 个技能、2 个 hook、2 个工作流工具（`atd_console`
+  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 76 个工具、59 个技能、2 个 hook、5 个工作流工具（`atd_console`
   加入后宿主级 `apply()` 需重跑，见 `evaluation/dsh-live-verification.md`）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
 - 人在环评审（HITL）：项目级配置 `requirement` / `strategy` / `test_points` / `cases` 四个阶段，

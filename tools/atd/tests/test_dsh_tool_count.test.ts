@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { repoPath } from './helpers.js';
 
 const COUNT_RE = /(\d+)\s*个工具/g;
+const WORKFLOW_COUNT_RE = /(\d+)\s*个工作流工具/g;
 
 const DOCS = [
   'README.md',
@@ -13,6 +14,14 @@ const DOCS = [
   'packaging/dsh/OPEN-QUESTIONS.md',
   'runtime/capabilities/dsh.json',
   'runtime/contracts/model-output-contract.md',
+  'evaluation/README.md',
+  'evaluation/dsh-live-verification.md',
+];
+
+const WORKFLOW_DOCS = [
+  'README.md',
+  'runtime/capabilities/dsh.json',
+  'packaging/dsh/OPEN-QUESTIONS.md',
   'evaluation/README.md',
   'evaluation/dsh-live-verification.md',
 ];
@@ -28,6 +37,18 @@ function toolCount(): number {
   return Number.parseInt(String(result.stdout).trim(), 10);
 }
 
+/** workflow-tool.js 通过 defineTool({name: 'atd_*'}) 注册工作流工具。 */
+function workflowToolCount(): number {
+  const text = readFileSync(
+    repoPath('packaging', 'dsh', 'workflow-tool.js'),
+    'utf8',
+  );
+  const names = [...text.matchAll(/name:\s*'(atd_[^']+)'/g)].map(
+    (match) => match[1],
+  );
+  return new Set(names).size;
+}
+
 test('docs use the registry tool count', () => {
   const count = toolCount();
   for (const doc of DOCS) {
@@ -41,6 +62,28 @@ test('docs use the registry tool count', () => {
         number,
         count,
         `${doc} says ${number} tools, registry has ${count}`,
+      );
+    }
+  }
+});
+
+test('docs use the workflow registry tool count', () => {
+  const count = workflowToolCount();
+  assert.equal(count, 5, 'workflow-tool.js must register 5 workflow tools');
+  for (const doc of WORKFLOW_DOCS) {
+    const text = readFileSync(repoPath(doc), 'utf8');
+    const numbers = [...text.matchAll(WORKFLOW_COUNT_RE)].map((match) =>
+      Number.parseInt(match[1], 10),
+    );
+    assert.ok(
+      numbers.length > 0,
+      `${doc} must state the workflow tool count`,
+    );
+    for (const number of numbers) {
+      assert.equal(
+        number,
+        count,
+        `${doc} says ${number} workflow tools, registry has ${count}`,
       );
     }
   }
