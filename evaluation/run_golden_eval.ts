@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
 
 import { loadRunArtifacts } from '../tools/atd/artifacts.js';
-import { pyFloat, pyJsonDumps } from '../tools/atd/common.js';
+import { pyFloat, pyJsonDumps, sha256File } from '../tools/atd/common.js';
 import { evaluate_run } from '../tools/atd/evaluate.js';
 import { check_gate } from '../tools/atd/gate.js';
 import { schemaForArtifact, validateArtifact } from '../tools/atd/validate.js';
@@ -24,6 +24,27 @@ const CHANGE_REQUIRED_ARTIFACTS = [
   'unaffected_verification',
   'regression_report',
 ];
+const AUTOMATION_GATES = ['E-G1', 'E-G2', 'E-G3', 'E-G4', 'E-G5'];
+const AUTOMATION_REQUIRED_ARTIFACTS = [
+  'test_case_ir',
+  'automation_design_ir',
+  'keyword_ir',
+  'automation_plan_ir',
+  'code_manifest',
+  'preflight_report_ir',
+  'execution_report_ir',
+  'flake_report_ir',
+  'automation_review_report',
+  'automation_coverage_ir',
+];
+/** 参考运行允许缺失的自动化产物：缺失降级为警告，不阻断契约层。 */
+const AUTOMATION_OPTIONAL_ARTIFACTS = new Set([
+  'preflight_report_ir',
+  'flake_report_ir',
+]);
+const BASELINE_MANIFEST = 'automation-baseline-manifest.json';
+const DEFAULT_CODE_ROOT = join('workspace', 'code');
+const MOCK_ADAPTER_PREFIX = 'mock';
 
 type Obj = Record<string, unknown>;
 
@@ -100,6 +121,263 @@ function loadRunMetadata(runDir: string): Obj {
   }
 }
 
+function readJsonIfPresent(path: string): Obj | null {
+  try {
+    return asObj(JSON.parse(readFileSync(path, 'utf8')));
+  } catch {
+    return null;
+  }
+}
+
+function fileSha256(path: string): string | null {
+  try {
+    return statSync(path).isFile() ? sha256File(path) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 自动化门禁结果取自 `gates/<gate>.json`，回退 run.json 的 `gates`。
+ * 与设计门禁不同，这里消费已记录的封存结果，而不是重算。
+ */
+function automationGateResults(
+  runDir: string,
+  runMetadata: Obj,
+  errors: string[],
+): Record<string, string> {
+  const gates: Record<string, string> = {};
+  const recorded = asObj(runMetadata['gates']);
+  for (const gate of AUTOMATION_GATES) {
+    const gateFile = readJsonIfPresent(join(runDir, 'gates', `${gate}.json`));
+    let status: string | null = null;
+    let blockers: unknown[] = [];
+    if (gateFile !== null && typeof gateFile['status'] === 'string') {
+      status = gateFile['status'];
+      blockers = list(gateFile['blockers']);
+    } else if (typeof recorded[gate] === 'string') {
+      status = recorded[gate] as string;
+    }
+    gates[gate] = status ?? 'missing';
+    if (status !== 'pass') {
+      const detail =
+        blockers.length > 0
+          ? blockers.map(String).join('; ')
+          : (status ?? 'missing');
+      errors.push(`${gate}: ${detail}`);
+    }
+  }
+  return gates;
+}
+
+/** 每个 code-manifest 文件的磁盘哈希必须等于清单声明的 content_hash。 */
+function verifyAutomationCodeHashes(
+  runDir: string,
+  artifacts: Record<string, Obj>,
+  errors: string[],
+): void {
+  const manifest = artifacts['code_manifest'];
+  if (manifest === undefined) return; // 缺失已由必需产物检查报告。
+  const declaredRoot = manifest['code_root'];
+  const codeRoot = resolve(
+    runDir,
+    typeof declaredRoot === 'string' && declaredRoot.trim() !== ''
+      ? declaredRoot
+      : DEFAULT_CODE_ROOT,
+  );
+  for (const entry of list(manifest['artifacts'])) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      errors.push('code-manifest entry is not an object');
+      continue;
+    }
+    const row = entry as Obj;
+    const relative = row['path'];
+    if (typeof relative !== 'string' || relative.trim() === '') {
+      errors.push('code-manifest entry missing path');
+      continue;
+    }
+    const expected = row['content_hash'];
+    const actual = fileSha256(join(codeRoot, relative));
+    if (
+      typeof expected !== 'string' ||
+      expected.trim() === '' ||
+      actual === null ||
+      actual !== expected
+    ) {
+      errors.push(`code hash mismatch: ${relative}`);
+    }
+  }
+}
+
+function isMockExecution(execution: Obj | undefined): boolean {
+  for (const run of list(execution?.['runs'])) {
+    if (typeof run !== 'object' || run === null || Array.isArray(run)) {
+      continue;
+    }
+    const row = run as Obj;
+    const adapter = String(row['adapter'] ?? '');
+    const metadata = asObj(row['metadata']);
+    if (
+      adapter.startsWith(MOCK_ADAPTER_PREFIX) ||
+      metadata['mock'] === true
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 执行结果必须可追溯到封存代码与运行环境：
+ * 每次运行的 `code_manifest_hash` 与 `env_fingerprint` 必须存在，并与
+ * `automation-baseline-manifest.json` 记录的封存值一致；结果引用的
+ * `code_artifact` 必须出现在 code manifest 中。
+ */
+function verifyExecutionTrace(
+  runDir: string,
+  artifacts: Record<string, Obj>,
+  errors: string[],
+): void {
+  const execution = artifacts['execution_report_ir'];
+  if (execution === undefined) return;
+
+  const knownArtifacts = new Set<string>();
+  for (const entry of list(artifacts['code_manifest']?.['artifacts'])) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      continue;
+    }
+    const path = (entry as Obj)['path'];
+    if (typeof path === 'string' && path !== '') knownArtifacts.add(path);
+  }
+
+  const baseline = readJsonIfPresent(join(runDir, BASELINE_MANIFEST));
+  const baselineHash =
+    baseline !== null &&
+    typeof baseline['code_manifest_hash'] === 'string' &&
+    baseline['code_manifest_hash'].trim() !== ''
+      ? baseline['code_manifest_hash']
+      : null;
+  const baselineHasFingerprint =
+    baseline !== null && 'environment_fingerprint' in baseline;
+
+  for (const item of list(execution['runs'])) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      continue;
+    }
+    const run = item as Obj;
+    const runId =
+      typeof run['run_id'] === 'string' ? run['run_id'] : '<unknown>';
+    const manifestHash = run['code_manifest_hash'];
+    if (typeof manifestHash !== 'string' || manifestHash.trim() === '') {
+      errors.push(`execution missing code_manifest_hash: ${runId}`);
+    } else if (baselineHash !== null && manifestHash !== baselineHash) {
+      errors.push(`execution code_manifest_hash mismatch: ${runId}`);
+    }
+    if (!('env_fingerprint' in run)) {
+      errors.push(`execution missing env_fingerprint: ${runId}`);
+    } else if (
+      baselineHasFingerprint &&
+      run['env_fingerprint'] !== baseline['environment_fingerprint']
+    ) {
+      errors.push(`execution env_fingerprint mismatch: ${runId}`);
+    }
+    for (const result of list(run['results'])) {
+      if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+        continue;
+      }
+      const artifact = (result as Obj)['code_artifact'];
+      if (
+        typeof artifact === 'string' &&
+        artifact !== '' &&
+        knownArtifacts.size > 0 &&
+        !knownArtifacts.has(artifact)
+      ) {
+        errors.push(`execution result references unknown code_artifact: ${artifact}`);
+      }
+    }
+  }
+}
+
+/**
+ * scope 语义：
+ * - contract：允许 mock 与 `verified=0`，但必须显式 `assurance_open=true`，
+ *   且不得把义务标记为已验证（不冒充正式保障）。
+ * - assurance：不得使用 mock 证据，必须存在已验证证据且高风险义务已验证。
+ */
+function verifyAutomationScope(
+  artifacts: Record<string, Obj>,
+  runMetadata: Obj,
+  errors: string[],
+): void {
+  const scope = runMetadata['assurance_scope'];
+  if (scope !== 'contract' && scope !== 'assurance') {
+    errors.push(
+      `invalid assurance_scope: ${
+        scope === undefined ? '<missing>' : String(scope)
+      }`,
+    );
+    return;
+  }
+
+  const coverage = artifacts['automation_coverage_ir'];
+  const execution = artifacts['execution_report_ir'];
+  const assuranceOpen =
+    coverage !== undefined && coverage['assurance_open'] === true;
+
+  if (scope === 'contract') {
+    if (!assuranceOpen) {
+      errors.push('contract scope requires assurance_open=true');
+    }
+    for (const item of list(coverage?.['obligations'])) {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+        continue;
+      }
+      const obligation = item as Obj;
+      if (obligation['verified'] === true) {
+        errors.push(
+          'contract scope must not mark obligations verified: ' +
+            String(obligation['obligation_id'] ?? '<unknown>'),
+        );
+      }
+    }
+    const summary = asObj(coverage?.['summary']);
+    if (typeof summary['verified'] === 'number' && summary['verified'] > 0) {
+      errors.push('contract scope must not report verified>0');
+    }
+    return;
+  }
+
+  if (assuranceOpen) {
+    errors.push('assurance scope must not record assurance_open=true');
+  }
+  if (isMockExecution(execution)) {
+    errors.push('assurance scope requires real evidence (mock execution found)');
+  }
+  const summary = asObj(coverage?.['summary']);
+  if (
+    typeof summary['verified'] !== 'number' ||
+    summary['verified'] <= 0
+  ) {
+    errors.push('assurance scope requires verified evidence');
+  }
+  for (const item of list(coverage?.['obligations'])) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      continue;
+    }
+    const obligation = item as Obj;
+    const risk = String(
+      obligation['risk_level'] ?? obligation['risk'] ?? '',
+    ).toUpperCase();
+    if (risk !== 'HIGH' && risk !== 'CRITICAL') continue;
+    if (obligation['verified'] !== true) {
+      errors.push(
+        'assurance scope high-risk obligation not verified: ' +
+          String(obligation['obligation_id'] ?? '<unknown>'),
+      );
+    }
+  }
+}
+
 export function requiresObligationLedger(
   runMetadata: Obj,
   artifacts: Record<string, Obj>,
@@ -122,10 +400,15 @@ export function evaluateSample(
 ): Obj {
   const artifacts = loadRunArtifacts(runDir);
   const errors = artifactErrors(artifacts);
+  const warnings: string[] = [];
   const runMetadata = loadRunMetadata(runDir);
+  const automation = kind === 'automation';
   let required: string[];
   let gatesToCheck: string[];
-  if (kind === 'change') {
+  if (automation) {
+    required = [...AUTOMATION_REQUIRED_ARTIFACTS];
+    gatesToCheck = AUTOMATION_GATES;
+  } else if (kind === 'change') {
     required = [...CHANGE_REQUIRED_ARTIFACTS];
     gatesToCheck = CHANGE_GATES;
   } else {
@@ -133,11 +416,16 @@ export function evaluateSample(
     gatesToCheck = DESIGN_GATES;
   }
   for (const artifactType of required) {
-    if (!(artifactType in artifacts)) {
+    if (artifactType in artifacts) continue;
+    if (automation && AUTOMATION_OPTIONAL_ARTIFACTS.has(artifactType)) {
+      warnings.push(`missing optional artifact: ${artifactType}`);
+    } else {
       errors.push(`missing artifact: ${artifactType}`);
     }
   }
+  // 自动化运行使用 automation-coverage-ir，不适用设计侧的覆盖义务台账规则。
   if (
+    !automation &&
     requiresObligationLedger(runMetadata, artifacts) &&
     !('coverage_obligation_ir' in artifacts) &&
     !required.includes('coverage_obligation_ir')
@@ -155,18 +443,26 @@ export function evaluateSample(
   }
 
   const gates: Record<string, string> = {};
-  for (const gate of gatesToCheck) {
-    const result = check_gate(gate, gateArtifacts);
-    gates[gate] = String(result['status']);
-    if (result['status'] !== 'pass') {
-      errors.push(
-        `${gate}: ` + list(result['blockers']).map(String).join('; '),
-      );
+  if (automation) {
+    // 自动化门禁消费已记录的封存结果，不重算（重算会掩盖封存漂移）。
+    Object.assign(gates, automationGateResults(runDir, runMetadata, errors));
+    verifyAutomationCodeHashes(runDir, artifacts, errors);
+    verifyExecutionTrace(runDir, artifacts, errors);
+    verifyAutomationScope(artifacts, runMetadata, errors);
+  } else {
+    for (const gate of gatesToCheck) {
+      const result = check_gate(gate, gateArtifacts);
+      gates[gate] = String(result['status']);
+      if (result['status'] !== 'pass') {
+        errors.push(
+          `${gate}: ` + list(result['blockers']).map(String).join('; '),
+        );
+      }
     }
   }
 
   let metrics: Obj = {};
-  if (kind !== 'change') {
+  if (!automation && kind !== 'change') {
     const evaluation = evaluate_run(runDir, thresholds);
     metrics = asObj(evaluation['metrics']);
     markMetricFloats(metrics);
@@ -180,6 +476,7 @@ export function evaluateSample(
     gates,
     metrics,
     errors,
+    warnings,
   };
 }
 
@@ -207,7 +504,7 @@ export function runEvaluation(
     const sampleId = entry['id'];
     const kind = entry['kind'];
     if (
-      (kind !== 'design' && kind !== 'change') ||
+      (kind !== 'design' && kind !== 'change' && kind !== 'automation') ||
       sampleId === undefined ||
       sampleId === null
     ) {
@@ -325,4 +622,7 @@ function main(argv: string[]): number {
   return report['status'] === 'pass' ? 0 : 1;
 }
 
-process.exitCode = main(process.argv.slice(2));
+const invokedPath = process.argv[1] ? resolve(process.argv[1]) : '';
+if (invokedPath === fileURLToPath(import.meta.url)) {
+  process.exitCode = main(process.argv.slice(2));
+}

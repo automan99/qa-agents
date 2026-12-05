@@ -225,6 +225,9 @@ export function runCorpus(corpusPath: string): Obj {
       counts.change += 1;
       documents += 2;
       result = checkChange(entry, base);
+    } else if (kind === 'automation') {
+      // 自动化样本由 evaluation/run_golden_eval.ts 评估，不属于文档语料。
+      continue;
     } else {
       errors.push(
         `${pyStr(entry['id'] ?? '<unknown>')}: unknown kind ${pyRepr(kind)}`,
@@ -238,7 +241,7 @@ export function runCorpus(corpusPath: string): Obj {
   return {
     status: errors.length === 0 ? 'pass' : 'fail',
     corpus: corpusPath,
-    samples: samples.length,
+    samples: counts.design + counts.change,
     documents,
     design_samples: counts.design,
     change_samples: counts.change,
