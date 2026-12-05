@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "publish-record-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["target_root", "applied", "files", "summary"],
+      "properties": {
+        "artifact_type": { "const": "publish_record_ir" },
+        "run_dir": { "type": "string", "minLength": 1 },
+        "target_root": { "type": "string", "minLength": 1 },
+        "applied": { "type": "boolean" },
+        "files": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/file" }
+        },
+        "summary": { "$ref": "#/$defs/summary" }
+      }
+    }
+  ],
+  "$defs": {
+    "file": {
+      "type": "object",
+      "required": ["path", "source_hash", "target_hash", "status"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "source_hash": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "target_hash": {
+          "type": ["string", "null"],
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "status": {
+          "enum": ["would_copy", "copied", "skipped", "conflict"]
+        }
+      },
+      "additionalProperties": true
+    },
+    "summary": {
+      "type": "object",
+      "required": ["total", "copied", "skipped", "would_copy", "conflicts"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "copied": { "type": "integer", "minimum": 0 },
+        "skipped": { "type": "integer", "minimum": 0 },
+        "would_copy": { "type": "integer", "minimum": 0 },
+        "conflicts": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true
+    }
+  }
+}

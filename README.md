@@ -18,7 +18,7 @@
 - Claude Code 打包统一入口 `/atd-test-design:run` 和用例命令 `/atd-test-design:cases`，
   并保留 `/atd-test-design:design` 与 `/atd-test-design:change` 作为显式别名。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
-  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 77 个工具、67 个技能、2 个 hook、7 个工作流工具（`atd_console`
+  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 78 个工具、67 个技能、2 个 hook、7 个工作流工具（`atd_console`
   加入后宿主级 `apply()` 需重跑，见 `evaluation/dsh-live-verification.md`）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
 - 人在环评审（HITL）：项目级配置 `requirement` / `strategy` / `test_points` / `cases` 四个阶段，
@@ -116,9 +116,10 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 - `plan-incremental-automation`：基于 `automation-change-set` 计算增量计划（`automation-plan-incremental-ir.json`），只带出受影响用例，未变用例保留基线哈希，移除用例的代码进入 `removed_code`。
 - `scaffold-incremental-automation`：按增量计划只重写受影响文件、保留未受影响文件及其哈希，并删除已移除用例的生成代码；必须有基线。
 - `validate-code`：静态校验生成代码（哈希、结构、危险调用、硬编码密钥、恒真断言），写 `code-validation-report.json`。
-- `check-automation-gate`：运行 `E-G1`（设计侧）或 `E-G2`（代码侧），写 `gates/<gate>.json` 并更新 `run.json.gates`。
-- 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`、`/atd-test-design:automate`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`、`atd_derive_automation_design`、`atd_plan_automation`、`atd_scaffold_automation`、`atd_plan_incremental_automation`、`atd_scaffold_incremental_automation`、`atd_validate_code`、`atd_check_automation_gate`。
-- **未实现**：pytest/lingce 执行，以及 `automation` / `automation-change` 子工作流的执行部分。代码生成止于静态校验；`/atd-test-design:automate` 会明确说明测试未运行，发布（E-G5）也不在该命令内。
+- `publish-automation-code`：按 `code-manifest.json` 把 staging workspace 的代码发布到目标仓库；默认 dry-run，只有 `--apply` 才复制文件，目标冲突时拒绝且不覆盖，写 `publish-record-ir.json`。
+- `check-automation-gate`：运行 `E-G1`..`E-G4`、变更流水线的 `E-C-G1`..`E-C-G4` 或发布门禁 `E-G5`，写 `gates/<gate>.json` 并更新 `run.json.gates`。
+- 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`、`/atd-test-design:automate`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`、`atd_derive_automation_design`、`atd_plan_automation`、`atd_scaffold_automation`、`atd_plan_incremental_automation`、`atd_scaffold_incremental_automation`、`atd_validate_code`、`atd_publish_automation_code`、`atd_check_automation_gate`。
+- **未实现**：pytest/lingce 执行，以及 `automation` / `automation-change` 子工作流的执行部分。代码生成止于静态校验；`/atd-test-design:automate` 会明确说明测试未运行，发布是 E-G4 之后的独立显式步骤（默认 dry-run，`--apply` 才写入目标仓库）。
 
 ```bash
 node --import tsx tools/atd/cli.ts plan-workflow --project order --doc prd.md --automation full --json
@@ -131,8 +132,11 @@ node --import tsx tools/atd/cli.ts scaffold-automation --run-dir <run> --project
 node --import tsx tools/atd/cli.ts plan-incremental-automation --run-dir <run> --baseline-dir <baseline> --json
 node --import tsx tools/atd/cli.ts scaffold-incremental-automation --run-dir <run> --baseline-dir <baseline> --json
 node --import tsx tools/atd/cli.ts validate-code --run-dir <run> --json
+node --import tsx tools/atd/cli.ts publish-automation-code --run-dir <run> --target-root <repo> --json
+node --import tsx tools/atd/cli.ts publish-automation-code --run-dir <run> --target-root <repo> --apply --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G1 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G2 --run-dir <run> --json
+node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G5 --run-dir <run> --json
 ```
 
 ## 构建

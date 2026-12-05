@@ -90,6 +90,33 @@ requirePass(
   'E-C2-E-C3',
 )
 
+// E-C-G1 需要增量计划才能核对受影响集，因此在增量规划之后执行。
+const ecg1 = requirePass(
+  parseJson(
+    await ask(
+      'E-C-G1',
+      `${common}\n调用 atd_check_automation_gate --gate E-C-G1 --run-dir ${runDir}，` +
+        `核对受影响集完整、未受影响资产哈希与基线一致。` +
+        `返回 {"gate":"E-C-G1","status":"pass|fail","blockers":[]}。`,
+    ),
+  ),
+  'E-C-G1',
+)
+gates.E_C_G1 = ecg1.gate || 'E-C-G1'
+
+const ecg2 = requirePass(
+  parseJson(
+    await ask(
+      'E-C-G2',
+      `${common}\n调用 atd_check_automation_gate --gate E-C-G2 --run-dir ${runDir}，` +
+        `确认增量代码与清单哈希一致、静态校验通过。` +
+        `返回 {"gate":"E-C-G2","status":"pass|fail","blockers":[]}。`,
+    ),
+  ),
+  'E-C-G2',
+)
+gates.E_C_G2 = ecg2.gate || 'E-C-G2'
+
 phase('E-C3 静态校验')
 const e2 = requirePass(
   parseJson(
@@ -98,13 +125,13 @@ const e2 = requirePass(
       `${rolePrompt('code-generator')}\n填充增量计划中受影响文件的 pytest 脚手架，` +
         `调用 atd_sync_automation_code --run-dir ${runDir}${codeRootArg}、` +
         `atd_validate_code --run-dir ${runDir}${codeRootArg}，` +
-        `再调用 atd_check_automation_gate --gate E-G2 --run-dir ${runDir}。` +
-        `返回 {"gate":"E-G2","status":"pass|fail","blockers":[]}。`,
+        `再调用 atd_check_automation_gate --gate E-C-G2 --run-dir ${runDir}。` +
+        `返回 {"gate":"E-C-G2","status":"pass|fail","blockers":[]}。`,
     ),
   ),
   'E-C3',
 )
-gates.E_G2 = e2.gate || 'E-G2'
+gates.E_C_G2 = e2.gate || 'E-C-G2'
 
 phase('E-C4 回归执行')
 const e3 = requirePass(
@@ -114,13 +141,13 @@ const e3 = requirePass(
       `${rolePrompt('execution-analyst')}\n调用 atd_preflight_execution --run-dir ${runDir} --provider ${provider}${codeRootArg}，` +
         `再调用 atd_execute_automation --run-dir ${runDir} --provider ${provider}${codeRootArg}，` +
         `然后调用 atd_analyze_flakes --run-dir ${runDir}，` +
-        `最后调用 atd_check_automation_gate --gate E-G3 --run-dir ${runDir}。` +
-        `返回 {"gate":"E-G3","status":"pass|fail","blockers":[]}。`,
+        `最后调用 atd_check_automation_gate --gate E-C-G3 --run-dir ${runDir}。` +
+        `返回 {"gate":"E-C-G3","status":"pass|fail","blockers":[]}。`,
     ),
   ),
   'E-C4',
 )
-gates.E_G3 = e3.gate || 'E-G3'
+gates.E_C_G3 = e3.gate || 'E-C-G3'
 
 if (reviewEnabled) {
   phase('E-C5 回归评审')
@@ -130,21 +157,21 @@ if (reviewEnabled) {
         'E-C5',
         `${rolePrompt('reviewer')}\n先调用 atd_automation_review_input --run-dir ${runDir}，` +
           `用返回的 input_manifest_hash 写出 automation-review-report.json，` +
-          `然后调用 atd_check_automation_gate --gate E-G4 --run-dir ${runDir}。` +
-          `返回 {"gate":"E-G4","status":"pass|fail","blockers":[]}。`,
+          `然后调用 atd_check_automation_gate --gate E-C-G4 --run-dir ${runDir}。` +
+          `返回 {"gate":"E-C-G4","status":"pass|fail","blockers":[]}。`,
       ),
     ),
     'E-C5',
   )
-  gates.E_G4 = e4.gate || 'E-G4'
+  gates.E_C_G4 = e4.gate || 'E-C-G4'
 } else {
-  gates.E_G4 = 'pending'
-  notes.push('review=false，跳过 E-C5 回归评审与 E-G4 门禁。')
+  gates.E_C_G4 = 'pending'
+  notes.push('review=false，跳过 E-C5 回归评审与 E-C-G4 门禁。')
 }
 
 notes.push(
-  'DAG 中的 E-C-G1/E-C-G2/E-C-G3/E-C-G4 尚未实现为独立 CLI 门禁；' +
-    '当前分别由增量计划/脚手架产物、E-G2、E-G3、E-G4 检测器覆盖。',
+  '变更路径使用 E-C-G1..E-C-G4 门禁；发布（publish-automation-code + E-G5）' +
+    '仍是 E-G4 之后的显式步骤，不在本工作流内自动执行。',
 )
 
 return {

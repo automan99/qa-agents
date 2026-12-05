@@ -7,10 +7,18 @@ import { fileURLToPath } from 'node:url';
 import { loadRunArtifacts } from './artifacts.js';
 import { appendEvent } from './audit.js';
 import { buildAutomationChangeSet } from './automation_change.js';
+import {
+  checkAutomationChangeGate,
+  type AutomationChangeGate,
+} from './automation_change_gates.js';
 import { buildAutomationCoverage } from './automation_coverage.js';
 import { deriveAutomationDesign, checkAutomationDesignGate } from './automation_design.js';
 import { planIncrementalAutomation } from './automation_incremental.js';
 import { planAutomation } from './automation_plan.js';
+import {
+  checkAutomationPublishGate,
+  publishAutomationCode,
+} from './automation_publish.js';
 import { checkAutomationReviewGate } from './automation_review.js';
 import {
   scaffoldAutomation,
@@ -2779,6 +2787,44 @@ function _cmd_record_execution(args: Args): number {
   }
 }
 
+function _cmd_publish_automation_code(args: Args): number {
+  const runDir = String(args.run_dir);
+  try {
+    const result = publishAutomationCode({
+      runDir,
+      targetRoot:
+        args.target_root === undefined || args.target_root === null
+          ? undefined
+          : String(args.target_root),
+      apply: args.apply === true,
+    });
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          {
+            record_path: result.recordPath,
+            applied: result.applied,
+            copied: result.copied,
+            skipped: result.skipped,
+            conflicts: result.conflicts,
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`发布记录：${result.recordPath}`);
+      console.log(`applied=${result.applied}`);
+      console.log(
+        `copied=${result.copied} skipped=${result.skipped} conflicts=${result.conflicts}`,
+      );
+    }
+    return 0;
+  } catch (error) {
+    console.error(`publish-automation-code：${errText(error)}`);
+    return 1;
+  }
+}
+
 function _cmd_check_automation_gate(args: Args): number {
   const runDir = String(args.run_dir);
   const gate = String(args.gate);
@@ -2794,6 +2840,15 @@ function _cmd_check_automation_gate(args: Args): number {
     });
   } else if (gate === 'E-G4') {
     result = checkAutomationReviewGate(runDir);
+  } else if (gate === 'E-G5') {
+    result = checkAutomationPublishGate(runDir);
+  } else if (
+    gate === 'E-C-G1' ||
+    gate === 'E-C-G2' ||
+    gate === 'E-C-G3' ||
+    gate === 'E-C-G4'
+  ) {
+    result = checkAutomationChangeGate(runDir, gate as AutomationChangeGate);
   } else {
     console.error(`check-automation-gate：未知门禁 ${gate}`);
     return 2;
@@ -4473,12 +4528,22 @@ const COMMANDS: CliCommand[] = [
   },
   {
     name: 'check-automation-gate',
-    help: '运行自动化门禁 E-G1（设计）、E-G2（代码）、E-G3（执行）或 E-G4（评审）',
+    help: '运行自动化门禁 E-G1..E-G4、E-C-G1..E-C-G4 或 E-G5（发布侧）',
     run: _cmd_check_automation_gate,
     options: [
       opt('gate', {
         required: true,
-        choices: ['E-G1', 'E-G2', 'E-G3', 'E-G4'],
+        choices: [
+          'E-G1',
+          'E-G2',
+          'E-G3',
+          'E-G4',
+          'E-C-G1',
+          'E-C-G2',
+          'E-C-G3',
+          'E-C-G4',
+          'E-G5',
+        ],
       }),
       opt('run-dir', { required: true }),
       opt('allow-mock', { kind: 'flag' }),
@@ -4543,6 +4608,17 @@ const COMMANDS: CliCommand[] = [
       opt('run-dir', { required: true }),
       opt('baseline-dir', { required: true }),
       opt('code-root'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'publish-automation-code',
+    help: '按 code-manifest 把 staging 代码发布到目标仓库（默认 dry-run）',
+    run: _cmd_publish_automation_code,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('target-root'),
+      opt('apply', { kind: 'flag' }),
       opt('json', { kind: 'flag' }),
     ],
   },

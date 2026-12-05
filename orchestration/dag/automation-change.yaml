@@ -50,5 +50,5 @@ gates:
   - id: E-C-G4
     after: E-C5
 notes:
-  - 增量执行复用 E-G2/E-G3/E-G4 检测器，门禁 ID 使用 E-C 前缀以区分变更流水线。
-  - 本 DAG 是目标编排形态；当前可执行路径是 packaging/dsh/workflows/automation-change.workflow.js 的顺序工作流。
+  - E-C-G1..E-C-G4 是独立 CLI 门禁，由 check-automation-gate 计算并写 gates/<gate>.json。
+  - 本 DAG 是目标编排形态；当前可执行路径是 packaging/dsh/workflows/automation-change.workflow.js 的顺序工作流（已接入 E-C 门禁）。

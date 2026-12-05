@@ -87,6 +87,21 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
 - 失败时报告 `blockers` 并停止；回到代码、执行或评审修复，重新计算输入哈希后重跑，
   **不得**把评审标记为通过或绕过门禁。
 
+## 5. 发布门禁 E-G5（评审通过后）
+
+E-G4 通过后，发布是**独立、显式**的下一步：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" publish-automation-code \
+  --run-dir "<run_dir>" --target-root "<repo>" --apply --json
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
+  --gate E-G5 --run-dir "<run_dir>" --json
+```
+
+- `publish-automation-code` 默认 dry-run，只有 `--apply` 才写目标仓库；目标冲突时拒绝发布且不覆盖。
+- E-G5 校验：阶段门禁全部通过、评审通过、发布记录已 `apply`、目标哈希未漂移。
+- E-G5 失败时报告阻断并停止；dry-run 记录不能当作已发布。
+
 ## 最终报告
 
 报告：

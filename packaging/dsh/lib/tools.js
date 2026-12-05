@@ -1143,12 +1143,13 @@ export const TOOL_SPECS = [
   {
     name: 'atd_check_automation_gate',
     description:
-      '运行自动化门禁 E-G1（设计侧）、E-G2（代码侧）、E-G3（执行侧）或 E-G4（评审侧），写 gates/<gate>.json 并登记 run.json.gates。allow_mock 只用于 conformance/测试，真实保障不得开启；allow_flaky 只用于 conformance，把高风险 flaky 降级为警告。',
+      '运行自动化门禁 E-G1（设计侧）、E-G2（代码侧）、E-G3（执行侧）、E-G4（评审侧）、E-C-G1..E-C-G4（变更流水线）或 E-G5（发布侧），写 gates/<gate>.json 并登记 run.json.gates。allow_mock 只用于 conformance/测试，真实保障不得开启；allow_flaky 只用于 conformance，把高风险 flaky 降级为警告。',
     parameters: {
       gate: {
         type: 'string',
         required: true,
-        description: 'E-G1、E-G2、E-G3 或 E-G4',
+        description:
+          'E-G1、E-G2、E-G3、E-G4、E-C-G1、E-C-G2、E-C-G3、E-C-G4 或 E-G5',
       },
       run_dir: { type: 'string', required: true },
       allow_mock: {
@@ -1171,6 +1172,30 @@ export const TOOL_SPECS = [
       ]
       if (args.allow_mock === true) argv.push('--allow-mock')
       if (args.allow_flaky === true) argv.push('--allow-flaky')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_publish_automation_code',
+    description:
+      '按 code-manifest 把 staging workspace 的生成代码发布到目标仓库；默认 dry-run，只写 publish-record-ir.json。apply 为 true 时才复制文件；目标存在不同内容时拒绝发布且不覆盖。',
+    parameters: {
+      run_dir: { type: 'string', required: true, description: '运行目录' },
+      target_root: {
+        type: 'string',
+        description: '目标仓库根目录；默认沿用 automation-plan-ir 的 target_root',
+      },
+      apply: {
+        type: 'boolean',
+        description: '显式发布：把清单内文件复制到目标仓库（默认 dry-run）',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = ['publish-automation-code', '--run-dir', args.run_dir]
+      pushOptional(argv, '--target-root', args.target_root)
+      if (args.apply === true) argv.push('--apply')
       if (args.json !== false) argv.push('--json')
       return argv
     },
