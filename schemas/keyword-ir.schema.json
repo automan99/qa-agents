@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "keyword-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["artifact_type", "keywords"],
+      "properties": {
+        "artifact_type": { "const": "keyword_ir" },
+        "keywords": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["keyword_id", "path", "origin", "case_ids", "source_refs"],
+            "properties": {
+              "keyword_id": { "type": "string", "minLength": 1 },
+              "signature": { "type": "string" },
+              "path": { "type": "string", "minLength": 1 },
+              "namespace": { "type": "string" },
+              "status": {
+                "enum": ["missing", "scaffolded", "implemented", "verified", "failed"]
+              },
+              "origin": { "enum": ["existing", "generated"] },
+              "implementation_hash": { "type": "string" },
+              "case_ids": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "source_refs": {
+                "type": "array",
+                "items": { "type": "object" }
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  ]
+}

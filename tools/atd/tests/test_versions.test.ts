@@ -68,7 +68,7 @@ test('progress tools in contract', () => {
   ]) {
     assert.ok(names.has(required), required);
   }
-  assert.equal(contract.contract_version, '1.11');
+  assert.equal(contract.contract_version, '1.12');
   const updatePhase = contract.tools.find((tool) => tool.name === 'atd.update_phase');
   assert.ok(updatePhase);
   assert.ok(updatePhase.inputs.includes('agent?'));

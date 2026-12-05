@@ -39,6 +39,11 @@ export const ARTIFACT_SCHEMAS: Record<string, string> = {
   coverage_waiver: 'coverage-waiver.schema.json',
   review_obligations: 'review-obligations.schema.json',
   review_input_manifest: 'review-input-manifest.schema.json',
+  automation_design_ir: 'automation-design-ir.schema.json',
+  keyword_ir: 'keyword-ir.schema.json',
+  automation_plan_ir: 'automation-plan-ir.schema.json',
+  code_manifest: 'code-manifest.schema.json',
+  code_validation_report: 'code-validation-report.schema.json',
 };
 
 type SchemaNode = unknown;

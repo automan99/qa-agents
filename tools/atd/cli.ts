@@ -6,12 +6,16 @@ import { fileURLToPath } from 'node:url';
 
 import { loadRunArtifacts } from './artifacts.js';
 import { appendEvent } from './audit.js';
+import { deriveAutomationDesign, checkAutomationDesignGate } from './automation_design.js';
+import { planAutomation } from './automation_plan.js';
+import { scaffoldAutomation } from './automation_scaffold.js';
 import { compareBaselines, publishBaseline } from './baseline.js';
 import { buildRunCard, loadConsoleInfo, renderRunCard } from './card.js';
 import { exportCases } from './case_export.js';
 import { importCases } from './case_import.js';
 import { buildChangePlan } from './change_plan.js';
 import { buildChangeSet, buildChangeSetFromCases } from './change_set.js';
+import { checkAutomationCodeGate, validateCode } from './code_validate.js';
 import {
   loadJson,
   pyJsonDumps,
@@ -1921,6 +1925,143 @@ function _cmd_migrate_run(args: Args): number {
 }
 
 /* ------------------------------------------------------------------ */
+/* 自动化设计 / 规划 / 骨架 / 校验                                       */
+/* ------------------------------------------------------------------ */
+
+function _optionalString(value: unknown): string | undefined {
+  return value === undefined || value === null ? undefined : String(value);
+}
+
+function _optionalCodeRoot(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  return resolve(String(value));
+}
+
+function _cmd_derive_automation_design(args: Args): number {
+  const dryRun = Boolean(args.dry_run);
+  const result = deriveAutomationDesign({
+    runDir: String(args.run_dir),
+    projectId: String(args.project),
+    taskId: _optionalString(args.task),
+    interfacePath: _optionalString(args.interface),
+    keywordRegistryPath: _optionalString(args.keyword_registry),
+    apply: !dryRun,
+  });
+
+  if (args.json) {
+    console.log(pyJsonDumps(result, { indent: 2 }));
+    return 0;
+  }
+
+  const design = result.design as Obj;
+  const capabilities = Array.isArray(design['capabilities'])
+    ? design['capabilities']
+    : [];
+  const bindings = Array.isArray(design['bindings']) ? design['bindings'] : [];
+  const unresolved = Array.isArray(design['unresolved'])
+    ? design['unresolved']
+    : [];
+  console.log(
+    `自动化设计：${capabilities.length} 个能力，${bindings.length} 条绑定，` +
+      `${unresolved.length} 个未解析` +
+      (dryRun ? '（dry-run，未写入）' : ''),
+  );
+  console.log(result.designPath);
+  console.log(result.keywordPath);
+  return 0;
+}
+
+function _cmd_plan_automation(args: Args): number {
+  const codeRoot = _optionalCodeRoot(args.code_root);
+  const result = planAutomation({
+    runDir: String(args.run_dir),
+    projectId: String(args.project),
+    taskId: _optionalString(args.task),
+    envType: _optionalString(args.env_type),
+    testbed: _optionalString(args.testbed) ?? null,
+    ...(codeRoot !== undefined ? { codeRoot } : {}),
+  });
+
+  if (args.json) {
+    console.log(pyJsonDumps(result.plan, { indent: 2 }));
+    return 0;
+  }
+
+  const plan = result.plan as Obj;
+  const items = Array.isArray(plan['items']) ? plan['items'] : [];
+  const shards = Array.isArray(plan['shards']) ? plan['shards'] : [];
+  console.log(`自动化计划：${items.length} 个用例，${shards.length} 个分片`);
+  console.log(result.planPath);
+  return 0;
+}
+
+function _cmd_scaffold_automation(args: Args): number {
+  const codeRoot = _optionalCodeRoot(args.code_root);
+  const result = scaffoldAutomation({
+    runDir: String(args.run_dir),
+    projectId: String(args.project),
+    taskId: _optionalString(args.task),
+    ...(codeRoot !== undefined ? { codeRoot } : {}),
+  });
+
+  if (args.json) {
+    console.log(pyJsonDumps(result.manifest, { indent: 2 }));
+    return 0;
+  }
+
+  const manifest = result.manifest as Obj;
+  const artifacts = Array.isArray(manifest['artifacts'])
+    ? manifest['artifacts']
+    : [];
+  console.log(`自动化骨架：${artifacts.length} 个文件`);
+  console.log(result.manifestPath);
+  return 0;
+}
+
+function _cmd_validate_code(args: Args): number {
+  const codeRoot = _optionalCodeRoot(args.code_root);
+  const result = validateCode({
+    runDir: String(args.run_dir),
+    manifestPath: _optionalString(args.manifest),
+    ...(codeRoot !== undefined ? { codeRoot } : {}),
+  });
+
+  if (args.json) {
+    console.log(pyJsonDumps(result.report, { indent: 2 }));
+  } else {
+    console.log(`代码校验：${result.status}`);
+    for (const blocker of result.blockers) console.log(`  阻断：${blocker}`);
+    for (const warning of result.warnings) console.log(`  警告：${warning}`);
+    console.log(result.reportPath);
+  }
+  return result.status === 'pass' ? 0 : 1;
+}
+
+function _cmd_check_automation_gate(args: Args): number {
+  const runDir = String(args.run_dir);
+  const gate = String(args.gate);
+  const result =
+    gate === 'E-G1'
+      ? checkAutomationDesignGate(runDir)
+      : checkAutomationCodeGate(runDir);
+
+  writeJsonAtomic(join(runDir, 'gates', `${gate}.json`), result);
+  // 只有存在 run.json 时才登记门禁状态；最小运行目录仍可独立计算门禁。
+  if (existsSync(join(runDir, 'run.json'))) {
+    recordGate(runDir, gate, result.status);
+  }
+
+  if (args.json) {
+    console.log(pyJsonDumps(result, { indent: 2 }));
+  } else {
+    console.log(`${gate}：${result.status}`);
+    for (const blocker of result.blockers) console.log(`  阻断：${blocker}`);
+    for (const warning of result.warnings) console.log(`  警告：${warning}`);
+  }
+  return result.status === 'pass' ? 0 : 1;
+}
+
+/* ------------------------------------------------------------------ */
 /* argparse 复刻                                                       */
 /* ------------------------------------------------------------------ */
 
@@ -2676,6 +2817,67 @@ const COMMANDS: CliCommand[] = [
     help: '封存旧式产物哈希，并补齐缺失的生命周期台账条目',
     run: _cmd_migrate_run,
     options: [opt('run-dir', { required: true }), opt('apply', { kind: 'flag' })],
+  },
+  {
+    name: 'derive-automation-design',
+    help: '从 test-case-ir 推导 automation-design-ir 与 keyword-ir',
+    run: _cmd_derive_automation_design,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('project', { required: true }),
+      opt('task'),
+      opt('interface'),
+      opt('keyword-registry'),
+      opt('dry-run', { kind: 'flag' }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'plan-automation',
+    help: '生成 automation-plan-ir（代码目标、场景、环境、分片）',
+    run: _cmd_plan_automation,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('project', { required: true }),
+      opt('task'),
+      opt('code-root'),
+      opt('env-type'),
+      opt('testbed'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'scaffold-automation',
+    help: '在运行内 staging workspace 生成 pytest 骨架与 code-manifest',
+    run: _cmd_scaffold_automation,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('project', { required: true }),
+      opt('task'),
+      opt('code-root'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'validate-code',
+    help: '静态校验生成的测试代码并写 code-validation-report',
+    run: _cmd_validate_code,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('manifest'),
+      opt('code-root'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'check-automation-gate',
+    help: '运行自动化门禁 E-G1（设计）或 E-G2（代码）',
+    run: _cmd_check_automation_gate,
+    options: [
+      opt('gate', { required: true, choices: ['E-G1', 'E-G2'] }),
+      opt('run-dir', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
   },
   {
     name: 'selftest',

@@ -1,0 +1,63 @@
+{
+  "artifact_type": "automation_design_ir",
+  "artifact_id": "ADIR-AUTOMATION-PLAN-FIXTURE",
+  "schema_version": "1.0",
+  "project_id": "P-AUTOMATION",
+  "task_id": "T-AUTOMATION",
+  "source_refs": [{ "document": "PRD-AUTOMATION" }],
+  "created_by": "fixture",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "status": "draft",
+  "quality_status": "pending",
+  "capabilities": [
+    {
+      "capability_id": "AUTO-OPS-0001",
+      "kind": "OPS",
+      "name": "create order",
+      "keyword_ref": "KW-order-create",
+      "implementation_status": "available",
+      "case_ids": ["TC-ORDER-002"],
+      "source_refs": []
+    },
+    {
+      "capability_id": "AUTO-OPS-0002",
+      "kind": "OPS",
+      "name": "create order alias",
+      "keyword_ref": "KW-order-create",
+      "implementation_status": "to_wrap",
+      "case_ids": [],
+      "source_refs": []
+    },
+    {
+      "capability_id": "AUTO-OPS-0003",
+      "kind": "OPS",
+      "name": "run mcp tool",
+      "keyword_ref": "KW-mcp-run",
+      "implementation_status": "available",
+      "case_ids": ["TC-ORDER-003"],
+      "source_refs": []
+    },
+    {
+      "capability_id": "AUTO-ENV-0004",
+      "kind": "ENV",
+      "name": "prepare browser",
+      "implementation_status": "available",
+      "case_ids": ["TC-ORDER-001"],
+      "source_refs": []
+    }
+  ],
+  "bindings": [
+    {
+      "case_id": "TC-ORDER-002",
+      "section": "steps",
+      "step_index": 1,
+      "capability_ids": ["AUTO-OPS-0002"]
+    }
+  ],
+  "case_dispositions": [
+    { "case_id": "TC-ORDER-004", "disposition": "manual" }
+  ],
+  "unresolved": []
+}

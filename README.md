@@ -2,7 +2,7 @@
 
 这是一个跑在 **Claude Code** 和 **DeepSeek Harness (DSH)** 上的 AI 原生测试设计与变更保障插件。
 
-它负责产出验收测试设计文档、结构化 IR、可追溯性、质量门禁证据和增量变更集；也能把文档解析成 Document/Interface IR、选择并检查规则、计算设计与变更指标、按黄金阈值评估运行结果，以及检索或挖掘经验。它还提供可选的自动化保障入口：把已批准的用例导出为 Case YAML v2、导入存量 YAML、生成统一的工作流计划；本期仍不生成、也不执行测试代码。
+它负责产出验收测试设计文档、结构化 IR、可追溯性、质量门禁证据和增量变更集；也能把文档解析成 Document/Interface IR、选择并检查规则、计算设计与变更指标、按黄金阈值评估运行结果，以及检索或挖掘经验。它还提供可选的自动化保障入口：把已批准的用例导出为 Case YAML v2、导入存量 YAML、生成统一的工作流计划，并能从用例推导自动化设计、生成可导入的 pytest 骨架并做静态校验；本期仍不执行测试代码。
 
 ## 状态
 
@@ -18,7 +18,7 @@
 - Claude Code 打包统一入口 `/atd-test-design:run` 和用例命令 `/atd-test-design:cases`，
   并保留 `/atd-test-design:design` 与 `/atd-test-design:change` 作为显式别名。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
-  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 51 个工具、59 个技能、2 个 hook、2 个工作流工具（`atd_console`
+  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 56 个工具、59 个技能、2 个 hook、2 个工作流工具（`atd_console`
   加入后宿主级 `apply()` 需重跑，见 `evaluation/dsh-live-verification.md`）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
 
@@ -73,20 +73,31 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 
 ## Case YAML 与统一入口（预览）
 
-本期新增可选的自动化保障入口；它不执行测试代码，只把设计产物转成可交付的 Case YAML，并生成统一的运行计划。
+本期新增可选的自动化保障入口；它不执行测试代码，把设计产物转成可交付的 Case YAML、生成统一的运行计划，并生成静态校验通过的 pytest 骨架。
 
 - `plan-workflow`：确定性 Run Router，输出 `workflow-plan-ir`，区分首次设计/变更/自动化；有歧义时先确认，确认前不建 run、不执行。
 - `import-cases`：Case YAML v2 → run 内 `test-case-ir.json` + `import-report-ir.json`；存量 YAML 不改写，缺失字段进 `unresolved`，不编造。
 - `export-cases`：run 内 IR → Case YAML v2；符合 cospowers 机检口径（`case_type` 五枚举、`priority` BVT/Level1–3、ATD 字段进 `extension_fields`、不写顶层 `test_type`）。
 - `map-legacy-cases`：用显式映射补齐 legacy 用例的需求/测试点/设计方法/测试数据；全部完整后解除 `publish_eligible: false`。
-- 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`。
-- **未实现**：pytest/lingce 执行，以及 `automation` / `automation-change` 子工作流的实际执行。计划里会出现这些 step，但宿主命令会明确说明未接线，不会伪造执行。
+- `derive-automation-design`：从 `test-case-ir.json`、Interface IR 和可选关键字注册表推导 `automation-design-ir.json` 与 `keyword-ir.json`；默认写入，`--dry-run` 只计算。
+- `plan-automation`：把能力绑定映射为确定性的代码目标、场景、环境与分片，写 `automation-plan-ir.json`。
+- `scaffold-automation`：在 run-local staging workspace（默认 `<run>/workspace/code`）生成可导入的 pytest 骨架与 `code-manifest.json`；不写入目标仓库。
+- `validate-code`：静态校验生成代码（哈希、结构、危险调用、硬编码密钥、恒真断言），写 `code-validation-report.json`。
+- `check-automation-gate`：运行 `E-G1`（设计侧）或 `E-G2`（代码侧），写 `gates/<gate>.json` 并更新 `run.json.gates`。
+- 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`、`/atd-test-design:automate`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`、`atd_derive_automation_design`、`atd_plan_automation`、`atd_scaffold_automation`、`atd_validate_code`、`atd_check_automation_gate`。
+- **未实现**：pytest/lingce 执行，以及 `automation` / `automation-change` 子工作流的执行部分。代码生成止于静态校验；`/atd-test-design:automate` 会明确说明测试未运行，发布（E-G5）也不在该命令内。
 
 ```bash
 node --import tsx tools/atd/cli.ts plan-workflow --project order --doc prd.md --automation full --json
 node --import tsx tools/atd/cli.ts import-cases --source cases/order --run-dir <run> --project order --json
 node --import tsx tools/atd/cli.ts export-cases --ir <run>/artifacts/test-case-ir.json --out cases/order
 node --import tsx tools/atd/cli.ts map-legacy-cases --run-dir <run> --mapping mapping.json --apply
+node --import tsx tools/atd/cli.ts derive-automation-design --run-dir <run> --project order --json
+node --import tsx tools/atd/cli.ts plan-automation --run-dir <run> --project order --json
+node --import tsx tools/atd/cli.ts scaffold-automation --run-dir <run> --project order --json
+node --import tsx tools/atd/cli.ts validate-code --run-dir <run> --json
+node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G1 --run-dir <run> --json
+node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G2 --run-dir <run> --json
 ```
 
 ## 构建
@@ -127,6 +138,7 @@ npm --prefix console test
 
 ```
 /atd-test-design:run <doc1.md> [doc2.md ...] [--project NAME] [--automation off|auto|full] [--intent auto|design|change|automation]
+/atd-test-design:automate --run-dir <run> [--project NAME] [--code-root DIR]
 /atd-test-design:cases import <source> --run-dir <run> --project <id>
 /atd-test-design:cases export <test-case-ir.json> --out <dir>
 /atd-test-design:design <doc1.md> [doc2.md ...] [--project NAME]
@@ -136,7 +148,9 @@ npm --prefix console test
 `run` 是统一入口：`plan-workflow` 生成计划并等待确认，再按 step 执行首次设计或变更；
 用户不需要自己选择 first-design / change / automation。`design` 和 `change` 保留为显式别名。
 `cases` 把仓库 Case YAML 导入运行的 `test-case-ir.json`（同时写 `import-report-ir.json`），
-或把运行 IR 导出为 Case YAML。`design` 跑完 A1–A9 和 G1–G5，最多修复两轮。`change` 跑
+或把运行 IR 导出为 Case YAML。`automate` 在已有运行上执行自动化静态链：设计 → 规划 →
+骨架 → 校验 → E-G1/E-G2；它只生成到 run-local staging workspace，不发布、也不执行测试。
+`design` 跑完 A1–A9 和 G1–G5，最多修复两轮。`change` 跑
 C1–C7：文档差异 → 语义变更 → 影响分析 → 变更集 → 增量设计 → 回归评审（C-G4）→ 新基线。
 
 ## DSH（Cordis 插件包：Web + Desktop）

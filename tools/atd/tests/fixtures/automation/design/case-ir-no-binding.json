@@ -1,0 +1,27 @@
+{
+  "artifact_id": "TCIR-NO-BINDING",
+  "artifact_type": "test_case_ir",
+  "schema_version": "2.0",
+  "project_id": "PROJ-1",
+  "task_id": "TASK-1",
+  "source_refs": [{ "source": "prd", "path": "docs/prd.md" }],
+  "created_by": "test-fixture",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+  "status": "approved",
+  "quality_status": "passed",
+  "test_cases": [
+    {
+      "case_id": "TC-MANUAL-001",
+      "title": "manual exploration",
+      "module": "order",
+      "priority": "P3",
+      "test_type": "exploratory",
+      "source_refs": [{ "source": "prd", "path": "docs/prd.md" }],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved"
+    }
+  ]
+}

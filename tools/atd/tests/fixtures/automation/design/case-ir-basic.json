@@ -1,0 +1,35 @@
+{
+  "artifact_id": "TCIR-BASIC",
+  "artifact_type": "test_case_ir",
+  "schema_version": "2.0",
+  "project_id": "PROJ-1",
+  "task_id": "TASK-1",
+  "source_refs": [{ "source": "prd", "path": "docs/prd.md" }],
+  "created_by": "test-fixture",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "status": "approved",
+  "quality_status": "passed",
+  "test_cases": [
+    {
+      "case_id": "TC-ORDER-001",
+      "title": "create order",
+      "module": "order",
+      "priority": "P1",
+      "test_type": "functional",
+      "source_refs": [{ "source": "prd", "path": "docs/prd.md" }],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "automation_bindings": {
+        "preconditions": ["1. ENV-LOGIN"],
+        "steps": ["1. OPS-01", "2. OPS-02"],
+        "postconditions": ["1. CHK-01"]
+      },
+      "interface_refs": [
+        { "operation_id": "createOrder", "method": "POST", "path": "/api/orders" }
+      ]
+    }
+  ]
+}

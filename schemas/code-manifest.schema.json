@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "code-manifest.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["code_root", "artifacts"],
+      "properties": {
+        "artifact_type": { "const": "code_manifest" },
+        "code_root": { "type": "string", "minLength": 1 },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "language",
+              "framework",
+              "content_hash",
+              "generated_by",
+              "source_case_ids",
+              "keyword_ids",
+              "dependencies",
+              "status"
+            ],
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "language": { "const": "python" },
+              "framework": { "const": "pytest" },
+              "content_hash": {
+                "type": "string",
+                "pattern": "^sha256:[a-f0-9]{64}$"
+              },
+              "generated_by": {
+                "type": "object",
+                "required": ["agent_id", "run_id"],
+                "properties": {
+                  "agent_id": { "type": "string", "minLength": 1 },
+                  "run_id": { "type": ["string", "null"] }
+                },
+                "additionalProperties": true
+              },
+              "source_case_ids": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "keyword_ids": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "dependencies": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "status": {
+                "enum": ["scaffolded", "generated", "validated", "verified"]
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "automation-plan-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["code_root", "target_root", "items", "shards"],
+      "properties": {
+        "artifact_type": { "const": "automation_plan_ir" },
+        "code_root": { "type": "string", "minLength": 1 },
+        "target_root": { "type": ["string", "null"] },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "case_id",
+              "code_artifact",
+              "target_path",
+              "language",
+              "framework",
+              "env_type",
+              "testbed",
+              "scenes",
+              "keyword_ids",
+              "shard_id",
+              "automation_disposition",
+              "depends_on"
+            ],
+            "properties": {
+              "case_id": { "type": "string", "minLength": 1 },
+              "code_artifact": { "type": "string", "minLength": 1 },
+              "target_path": { "type": "string", "minLength": 1 },
+              "language": { "const": "python" },
+              "framework": { "const": "pytest" },
+              "env_type": { "type": "string", "minLength": 1 },
+              "testbed": { "type": ["string", "null"] },
+              "scenes": {
+                "type": "array",
+                "items": { "enum": ["browser", "common", "mcp", "desktop"] }
+              },
+              "keyword_ids": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "shard_id": {
+                "type": "string",
+                "pattern": "^shard-[0-9]{3}$"
+              },
+              "automation_disposition": {
+                "enum": ["auto", "manual", "not_applicable"]
+              },
+              "depends_on": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "shards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["shard_id", "module", "env_type", "case_ids"],
+            "properties": {
+              "shard_id": {
+                "type": "string",
+                "pattern": "^shard-[0-9]{3}$"
+              },
+              "module": { "type": "string", "minLength": 1 },
+              "env_type": { "type": "string", "minLength": 1 },
+              "case_ids": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.11",
+  "contract_version": "1.12",
   "tools": [
     {
       "name": "atd.init_run",
@@ -214,6 +214,36 @@
         "import-report-ir.json",
         "legacy-mapping-ir.json"
       ]
+    },
+    {
+      "name": "atd.derive_automation_design",
+      "argv": ["node", "tools/atd/cli.js", "derive-automation-design"],
+      "inputs": ["run_dir", "project_id", "task_id?", "interface?", "keyword_registry?", "dry_run?"],
+      "outputs": ["automation-design-ir.json", "keyword-ir.json"]
+    },
+    {
+      "name": "atd.plan_automation",
+      "argv": ["node", "tools/atd/cli.js", "plan-automation"],
+      "inputs": ["run_dir", "project_id", "task_id?", "code_root?", "env_type?", "testbed?"],
+      "outputs": ["automation-plan-ir.json"]
+    },
+    {
+      "name": "atd.scaffold_automation",
+      "argv": ["node", "tools/atd/cli.js", "scaffold-automation"],
+      "inputs": ["run_dir", "project_id", "task_id?", "code_root?"],
+      "outputs": ["code-manifest.json", "pytest scaffold files"]
+    },
+    {
+      "name": "atd.validate_code",
+      "argv": ["node", "tools/atd/cli.js", "validate-code"],
+      "inputs": ["run_dir", "manifest?", "code_root?"],
+      "outputs": ["code-validation-report.json"]
+    },
+    {
+      "name": "atd.check_automation_gate",
+      "argv": ["node", "tools/atd/cli.js", "check-automation-gate"],
+      "inputs": ["gate", "run_dir"],
+      "outputs": ["gates/E-G1.json or gates/E-G2.json", "gate result"]
     }
   ]
 }

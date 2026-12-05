@@ -942,6 +942,141 @@ export const TOOL_SPECS = [
     },
   },
   {
+    name: 'atd_derive_automation_design',
+    description:
+      '从 test-case-ir 与 Interface IR 确定性推导 automation-design-ir 和 keyword-ir；默认写入，dry_run 只计算。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      project: { type: 'string', required: true },
+      task: { type: 'string', description: '可选任务 ID' },
+      interface: { type: 'string', description: '可选显式 Interface IR 路径' },
+      keyword_registry: {
+        type: 'string',
+        description: '可选关键字注册表 JSON 路径',
+      },
+      dry_run: { type: 'boolean', description: '只计算不写产物' },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'derive-automation-design',
+        '--run-dir',
+        args.run_dir,
+        '--project',
+        args.project,
+      ]
+      pushOptional(argv, '--task', args.task)
+      pushOptional(argv, '--interface', args.interface)
+      pushOptional(argv, '--keyword-registry', args.keyword_registry)
+      if (args.dry_run === true) argv.push('--dry-run')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_plan_automation',
+    description:
+      '把 automation-design-ir 映射为确定性的自动化代码目标、场景、环境与分片，写 automation-plan-ir。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      project: { type: 'string', required: true },
+      task: { type: 'string' },
+      code_root: {
+        type: 'string',
+        description: '代码根目录，默认 <run_dir>/workspace/code，必须位于 run_dir 内',
+      },
+      env_type: { type: 'string', description: '环境类型，默认 default' },
+      testbed: { type: 'string', description: '可选测试床名称' },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'plan-automation',
+        '--run-dir',
+        args.run_dir,
+        '--project',
+        args.project,
+      ]
+      pushOptional(argv, '--task', args.task)
+      pushOptional(argv, '--code-root', args.code_root)
+      pushOptional(argv, '--env-type', args.env_type)
+      pushOptional(argv, '--testbed', args.testbed)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_scaffold_automation',
+    description:
+      '按 automation-plan-ir 在 run-local staging workspace 生成可导入的 pytest 骨架和 code-manifest；不执行测试。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      project: { type: 'string', required: true },
+      task: { type: 'string' },
+      code_root: {
+        type: 'string',
+        description: '代码根目录，默认 <run_dir>/workspace/code，必须位于 run_dir 内',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'scaffold-automation',
+        '--run-dir',
+        args.run_dir,
+        '--project',
+        args.project,
+      ]
+      pushOptional(argv, '--task', args.task)
+      pushOptional(argv, '--code-root', args.code_root)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_validate_code',
+    description:
+      '对 code-manifest 中的生成代码做静态校验（哈希、结构、危险调用、密钥、恒真断言），写 code-validation-report。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      manifest: { type: 'string', description: '可选 code-manifest 路径' },
+      code_root: { type: 'string', description: '可选代码根目录' },
+      json: { type: 'boolean', description: '输出 JSON 校验报告' },
+    },
+    buildArgs(args) {
+      const argv = ['validate-code', '--run-dir', args.run_dir]
+      pushOptional(argv, '--manifest', args.manifest)
+      pushOptional(argv, '--code-root', args.code_root)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_check_automation_gate',
+    description:
+      '运行自动化门禁 E-G1（设计侧）或 E-G2（代码侧），写 gates/<gate>.json 并登记 run.json.gates。',
+    parameters: {
+      gate: {
+        type: 'string',
+        required: true,
+        description: 'E-G1 或 E-G2',
+      },
+      run_dir: { type: 'string', required: true },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'check-automation-gate',
+        '--gate',
+        args.gate,
+        '--run-dir',
+        args.run_dir,
+      ]
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
     name: 'atd_console',
     transport: 'node',
     description:
