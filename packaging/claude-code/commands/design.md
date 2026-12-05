@@ -176,27 +176,37 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A5 --status running --agent test-point-designer
 ```
 
-用需求 IR、业务规则 IR、策略 IR、测试模型 IR、经验上下文、工具生成的
-`<run_dir>/artifacts/coverage-obligation-ir.json`（只读）以及以下内容启动
-`test-point-designer`：
-
-- `skills/test-point-design/SKILL.md`
-- `skills/coverage-analysis/SKILL.md`
-- 规则 `QA-COV-001`、`QA-TRACE-001`
-
-它写出 `test-point-ir.json` 和 N/A/pending 处置提议
-`coverage-disposition-ir.json`。
+覆盖义务台账由工具生成。先按 `max_parallel` 切成互斥分片：
 
 ```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" partition-obligations --run-dir "<run_dir>" --max-shards "<max_parallel>" --json
+```
+
+读取 `<run_dir>/artifacts/obligation-shards.json`。对每个分片并行启动一个
+`test-point-designer`，只传该分片的 `slice_path`，并要求：
+
+- 只为该分片的 obligation IDs 设计测试点；
+- 测试点 ID 使用 `TP-<shard_id>-` 前缀；
+- 输出 `<run_dir>/artifacts/test-points/<shard_id>.json`；
+- 不读取其他分片。
+
+每个设计器接收 `skills/test-point-design/SKILL.md`、
+`skills/coverage-analysis/SKILL.md`、规则 `QA-COV-001`、`QA-TRACE-001`，以及该分片的
+需求/规则切片。
+
+所有分片完成后合并并跑 G3：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" merge-test-points --run-dir "<run_dir>"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-coverage --run-dir "<run_dir>"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G3 --run-dir "<run_dir>"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 ```
 
-如果 G3 失败，用精确阻塞项重新运行测试点设计器一次。如果仍然失败，停止并报告。
+如果 G3 失败，用精确阻塞项重新运行受影响分片一次。如果仍然失败，停止并报告。
 
-## A6 + A7 —— 模块用例设计与风险探索
+## A6 + A7 —— 用例分片设计与风险探索
 
 先标记阶段开始（A6 与 A7 并行）：
 
@@ -205,18 +215,19 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A7 --status running --agent risk-explorer
 ```
 
-先把模块分组、排好并行计划：
+先分组并生成用例分片：
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" group-modules --run-dir "<run_dir>"
-node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" plan --run-dir "<run_dir>" --max-parallel 4
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" partition-test-points --run-dir "<run_dir>" --max-shards "<max_parallel>" --chunk-size 12
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" plan --run-dir "<run_dir>" --max-parallel "<max_parallel>"
 ```
 
-读取 `<run_dir>/artifacts/module-plan.json` 和 `<run_dir>/plan.json`。
+读取 `<run_dir>/artifacts/test-point-shards.json`、`module-plan.json` 和 `plan.json`。
 
-- 模块计划给出每个模块的测试点 ID 和 `case_id_prefix`。
-- 计划给出 `max_parallel`。同一批次启动的子代理数量绝不能超过该值。
-- 按不超过 `max_parallel` 的批次处理模块；每个模块启动前和完成后分别记录进度，不要重复启动已完成的模块：
+- 每个分片给出 `shard_id`、`module`、测试点 ID 和 `case_id_prefix`。
+- 计划给出 `max_parallel`；同一批次启动的子代理数量绝不能超过该值。用户可以覆盖，默认 4。
+- 按分片分批启动 `module-case-designer`；每个分片启动前和完成后分别记录进度：
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-module --run-dir "<run_dir>" --phase A6 --module "<module>" --status running --agent module-case-designer
@@ -225,18 +236,28 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-module --run-dir "<run_dir>
 
 - 在第一批中启动 `risk-explorer`。
 
-每个模块用例设计器接收：
+每个分片设计器接收：
 
-- 模块名、该模块的测试点 ID 和 `case_id_prefix`，
+- 分片名、模块名、该分片的测试点 ID 和 `case_id_prefix`，
 - 需求 IR、策略 IR、测试模型 IR、经验上下文，
 - `skills/test-case-standard/SKILL.md` 和分配的方法文档，
 - 规则 `QA-CASE-001`、`QA-COV-001`、`QA-TRACE-001`，
-- 输出路径 `<run_dir>/artifacts/cases/<module>.json`，
+- 输出路径 `<run_dir>/artifacts/cases/<shard_id>.json`，
 - 一条明确要求：每个 `case_id` 都要以指定的 `case_id_prefix` 开头。
 
 风险探索器使用 `skills/risk-analysis/SKILL.md` 写出 `risk-ir.json`。
 
-所有批次完成后：
+**A7 完成后立即启动评审第一遍，与剩余 A6 批次并行**：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" sanitize-review-input --run-dir "<run_dir>"
+```
+
+启动 `independent-reviewer` 第一遍，只读 `<run_dir>/review-input/`，写出
+`review-obligations.json`。这一步不要调用 `review-obligations` 合并台账；台账合并在
+所有 A6 批次完成后按下面的顺序串行执行。
+
+所有 A6 批次完成后：
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A6 --status passed --agent module-case-designer
@@ -244,15 +265,17 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A7.5 --status running --agent tool-plane
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" merge-risk-obligations --run-dir "<run_dir>"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A7.5 --status passed --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" review-obligations --run-dir "<run_dir>" --input "<run_dir>/artifacts/review-obligations.json"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" merge-cases --run-dir "<run_dir>"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-coverage --run-dir "<run_dir>"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" build-traceability --run-dir "<run_dir>"
 ```
 
 `merge-risk-obligations` 会把 Risk IR 抬升的风险层合并回台账，并补充新的高风险义务；
 如产生新义务，回到 A5.5 调和点/用例（最多一轮重生成）。
 
-如果合并报告重复或缺失的用例 ID，只重新运行受影响的模块设计器，并传入精确错误列表。
+如果合并报告重复或缺失的用例 ID，只重新运行受影响的分片设计器，并传入精确错误列表。
 
 ## A8 —— 独立评审（G4，最多两轮修复）
 
