@@ -180,3 +180,57 @@ skills:
     depends_on_rules: [QA-TRACE-001, QA-CASE-001, QA-COV-001]
     depends_on_methods: [boundary-value, equivalence-partitioning, decision-table, state-transition, scenario, exception]
     golden_examples: []
+  - id: automation-design
+    version: 1.0.0
+    category: automation
+    status: active
+    applicable_phases: [AUTO-E1, AUTO-E2]
+    description: 从 test-case-ir 与 interface-ir 推导 automation-design-ir，校验能力来源、绑定与 E-G1。
+    depends_on_rules: [QA-COV-001, QA-TRACE-001]
+    depends_on_methods: []
+    golden_examples: []
+  - id: automation-planning
+    version: 1.0.0
+    category: automation
+    status: active
+    applicable_phases: [AUTO-E3, AUTO-E4]
+    description: 生成 automation-plan-ir、pytest 脚手架与 code-manifest，支持增量重生成。
+    depends_on_rules: []
+    depends_on_methods: []
+    golden_examples: []
+  - id: automation-code-standard
+    version: 1.0.0
+    category: automation
+    status: active
+    applicable_phases: [AUTO-E5, AUTO-E6]
+    description: 把 pytest 骨架填成可判定、可隔离、使用计划关键字的实现，并执行 sync/validate/E-G2。
+    depends_on_rules: [QA-CASE-001]
+    depends_on_methods: [boundary-value, equivalence-partitioning, decision-table, state-transition, scenario, exception]
+    golden_examples: []
+  - id: automation-execution
+    version: 1.0.0
+    category: automation
+    status: active
+    applicable_phases: [AUTO-E7, AUTO-E8, AUTO-E9]
+    description: 预检、mock-pytest/pytest-local 执行、execution-report-ir、E-G3 与 flake 治理。
+    depends_on_rules: []
+    depends_on_methods: []
+    golden_examples: []
+  - id: automation-review
+    version: 1.0.0
+    category: automation
+    status: active
+    applicable_phases: [AUTO-E10, AUTO-E11]
+    description: 独立审查生成代码与执行证据，产出 automation-review-report 并执行 E-G4。
+    depends_on_rules: [QA-CASE-001, QA-COV-001]
+    depends_on_methods: []
+    golden_examples: []
+  - id: automation-change
+    version: 1.0.0
+    category: automation
+    status: active
+    applicable_phases: [AUTO-C1, AUTO-C2, AUTO-C3, AUTO-C4]
+    description: 比较基线与新 run，生成 change-set，只重生成受影响用例并保留未变哈希。
+    depends_on_rules: [QA-CASE-001, QA-TRACE-001]
+    depends_on_methods: []
+    golden_examples: []
