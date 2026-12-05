@@ -36,6 +36,18 @@ import {
   sanitizeReviewInput,
   sourceArtifactHashes,
 } from './coverage.js';
+import {
+  DecisionError,
+  answerDecision,
+  askDecision,
+  cancelDecision,
+  consumeDecision,
+  getDecision,
+  listDecisions,
+  type DecisionKind,
+  type DecisionOption,
+  type DecisionStatus,
+} from './decisions.js';
 import { buildDocumentDiffIr } from './doc_diff.js';
 import { buildDocumentIr, buildInterfaceIr, extractText } from './documents.js';
 import { evaluate_run } from './evaluate.js';
@@ -1804,6 +1816,201 @@ function opt(name: string, extra: Partial<CliOption> = {}): CliOption {
   };
 }
 
+function parseDecisionOptions(values: unknown): DecisionOption[] {
+  if (values === undefined || values === null) return [];
+  if (!Array.isArray(values)) {
+    throw new ValueError('--option 必须是字符串');
+  }
+  return values.map((raw) => {
+    const value = String(raw);
+    const equals = value.indexOf('=');
+    if (equals <= 0) {
+      throw new ValueError(`--option 需要 id=label[:description]：${value}`);
+    }
+    const id = value.slice(0, equals);
+    const rest = value.slice(equals + 1);
+    const colon = rest.indexOf(':');
+    return colon === -1
+      ? { id, label: rest }
+      : {
+          id,
+          label: rest.slice(0, colon),
+          description: rest.slice(colon + 1),
+        };
+  });
+}
+
+function parseSourceRefs(values: unknown): Array<Record<string, unknown>> {
+  if (values === undefined || values === null) return [];
+  if (!Array.isArray(values)) {
+    throw new ValueError('--source-ref 必须是 JSON 对象');
+  }
+  return values.map((raw) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(String(raw));
+    } catch {
+      throw new ValueError(`--source-ref 不是合法 JSON：${String(raw)}`);
+    }
+    if (!isDict(parsed)) {
+      throw new ValueError('--source-ref 必须是 JSON 对象');
+    }
+    return parsed;
+  });
+}
+
+function decisionErrorOutput(error: unknown, json: boolean): number {
+  if (error instanceof DecisionError) {
+    if (json) {
+      console.log(
+        pyJsonDumps(
+          {
+            ok: false,
+            error: error.code,
+            message: error.message,
+            ...(error.decision ? { decision: error.decision } : {}),
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.error(error.message);
+    }
+    return 1;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  if (json) {
+    console.log(
+      pyJsonDumps({ ok: false, error: 'io_error', message }, { indent: 2 }),
+    );
+  } else {
+    console.error(message);
+  }
+  return 1;
+}
+
+function _cmd_ask_decision(args: Args): number {
+  try {
+    const decision = askDecision(String(args.run_dir), {
+      id: args.id ? String(args.id) : undefined,
+      phase: String(args.phase),
+      agent: args.agent ? String(args.agent) : null,
+      kind: String(args.kind) as DecisionKind,
+      question: String(args.question),
+      context: args.context ? String(args.context) : null,
+      options: parseDecisionOptions(args.option),
+      allowCustom: args.allow_custom === true,
+      blocking: args.blocking === true ? true : undefined,
+      dedupeKey: args.dedupe_key ? String(args.dedupe_key) : null,
+      sourceRefs: parseSourceRefs(args.source_ref),
+      expiresAt: args.expires_at ? String(args.expires_at) : null,
+    });
+    if (args.json) {
+      console.log(pyJsonDumps(decision, { indent: 2 }));
+    } else {
+      console.log(`决策已创建：${decision.decision_id}`);
+      console.log(decision.question);
+    }
+    return 0;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_answer_decision(args: Args): number {
+  try {
+    const result = answerDecision(String(args.run_dir), String(args.id), {
+      optionId: args.option_id !== undefined ? String(args.option_id) : null,
+      custom: args.custom !== undefined ? String(args.custom) : null,
+      via: String(args.via) as 'cli' | 'console',
+      by: args.by ? String(args.by) : null,
+      noNotify: args.no_notify === true,
+    });
+    if (args.json) {
+      console.log(pyJsonDumps(result, { indent: 2 }));
+    } else if (result.ok) {
+      console.log(`决策已回答：${result.decision?.decision_id ?? ''}`);
+    } else {
+      console.error(result.message ?? result.error ?? '回答失败');
+    }
+    return result.ok ? 0 : 1;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_get_decision(args: Args): number {
+  try {
+    const decision = getDecision(String(args.run_dir), String(args.id));
+    if (args.json) {
+      console.log(pyJsonDumps(decision, { indent: 2 }));
+    } else {
+      console.log(`${decision.decision_id}: ${decision.status}`);
+    }
+    return 0;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_list_decisions(args: Args): number {
+  try {
+    const status = args.status
+      ? (String(args.status) as DecisionStatus | 'all')
+      : undefined;
+    const result = listDecisions(String(args.run_dir), { status });
+    if (args.json) {
+      console.log(pyJsonDumps(result, { indent: 2 }));
+    } else {
+      for (const item of result.items) {
+        console.log(`${item.decision_id} ${item.status} ${item.question}`);
+      }
+      for (const error of result.errors) {
+        console.error(error);
+      }
+    }
+    return 0;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_consume_decision(args: Args): number {
+  try {
+    const decision = consumeDecision(
+      String(args.run_dir),
+      String(args.id),
+      args.by ? String(args.by) : null,
+    );
+    if (args.json) {
+      console.log(pyJsonDumps(decision, { indent: 2 }));
+    } else {
+      console.log(`已消费：${decision.decision_id}`);
+    }
+    return 0;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_cancel_decision(args: Args): number {
+  try {
+    const decision = cancelDecision(
+      String(args.run_dir),
+      String(args.id),
+      args.reason ? String(args.reason) : null,
+    );
+    if (args.json) {
+      console.log(pyJsonDumps(decision, { indent: 2 }));
+    } else {
+      console.log(`已取消：${decision.decision_id}`);
+    }
+    return 0;
+  } catch (error) {
+    return decisionErrorOutput(error, args.json === true);
+  }
+}
+
 const EVENT_CHOICES = [...EVENT_KINDS].sort();
 
 const COMMANDS: CliCommand[] = [
@@ -1977,6 +2184,89 @@ const COMMANDS: CliCommand[] = [
     help: '输出对话进度卡',
     run: _cmd_run_card,
     options: [opt('run-dir', { required: true }), opt('json', { kind: 'flag' })],
+  },
+  {
+    name: 'ask-decision',
+    help: '创建一条人工决策记录',
+    run: _cmd_ask_decision,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id'),
+      opt('phase', { required: true }),
+      opt('kind', {
+        required: true,
+        choices: ['clarify', 'choose', 'confirm'],
+      }),
+      opt('question', { required: true }),
+      opt('context'),
+      opt('option', { append: true }),
+      opt('allow-custom', { kind: 'flag' }),
+      opt('blocking', { kind: 'flag' }),
+      opt('expires-at'),
+      opt('source-ref', { append: true }),
+      opt('dedupe-key'),
+      opt('agent'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'answer-decision',
+    help: '回答一条决策（先答先赢）',
+    run: _cmd_answer_decision,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('option-id'),
+      opt('custom'),
+      opt('via', { required: true, choices: ['cli', 'console'] }),
+      opt('by'),
+      opt('json', { kind: 'flag' }),
+      opt('no-notify', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'get-decision',
+    help: '读取一条决策',
+    run: _cmd_get_decision,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'list-decisions',
+    help: '列出决策',
+    run: _cmd_list_decisions,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('status', {
+        choices: ['open', 'answered', 'expired', 'cancelled', 'all'],
+      }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'consume-decision',
+    help: '标记一条已回答决策已被读取',
+    run: _cmd_consume_decision,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('by'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'cancel-decision',
+    help: '取消一条 open/expired 决策',
+    run: _cmd_cancel_decision,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('reason'),
+      opt('json', { kind: 'flag' }),
+    ],
   },
   {
     name: 'group-modules',
