@@ -64,7 +64,7 @@ import {
   transitionArtifactInRun,
   verifyLifecycle,
 } from './lifecycle.js';
-import { merge_case_irs } from './merge.js';
+import { merge_case_irs, merge_test_point_irs } from './merge.js';
 import {
   buildMethodSelection,
   loadCatalog as loadMethodsCatalog,
@@ -87,6 +87,7 @@ import {
 import { recordGate, updatePhase } from './run_state.js';
 import { buildPlan, loadDag } from './scheduler.js';
 import { allowedRoots, checkPath, enforceArgs } from './security.js';
+import { partitionObligations, partitionTestPoints } from './shards.js';
 import { buildRunStatus } from './status.js';
 import { build_traceability } from './traceability.js';
 import { buildTimingReport } from './timing.js';
@@ -1054,6 +1055,190 @@ function _cmd_group_modules(args: Args): number {
     buildModulePlan(points),
   );
   console.log(pyJsonDumps(groups, { indent: 2 }));
+  return 0;
+}
+
+function _load_optional_artifact(runDir: string, name: string): Obj | null {
+  const path = join(runDir, 'artifacts', name);
+  return existsSync(path) ? loadJson(path) : null;
+}
+
+function _rows(value: unknown): Obj[] {
+  return Array.isArray(value) ? value.filter(isDict) : [];
+}
+
+function _requirement_ids_of(obligation: Obj): Set<string> {
+  const ids = new Set<string>();
+  for (const ref of _rows(obligation['source_refs'])) {
+    for (const key of ['requirement_id', 'requirement_ids', 'id']) {
+      const value = ref[key];
+      if (typeof value === 'string' && value) ids.add(value);
+      else if (Array.isArray(value)) {
+        for (const item of value) {
+          if (typeof item === 'string' && item) ids.add(item);
+        }
+      }
+    }
+  }
+  return ids;
+}
+
+function _cmd_partition_obligations(args: Args): number {
+  const runDir = String(args.run_dir);
+  const ledger = _load_optional_artifact(runDir, 'coverage-obligation-ir.json');
+  const obligations = _rows(ledger?.['obligations']);
+  const requirementIr = _load_optional_artifact(runDir, 'requirement-ir.json');
+  const requirements = _rows(requirementIr?.['requirements']);
+  const ruleIr = _load_optional_artifact(runDir, 'business-rule-ir.json');
+  const rules = _rows(ruleIr?.['rules']);
+  const maxShards = Number(args.max_shards ?? 4);
+  const shards = partitionObligations(obligations, maxShards);
+
+  const byId = new Map<string, Obj>();
+  for (const obligation of obligations) {
+    const id = obligation['obligation_id'];
+    if (typeof id === 'string' && id) byId.set(id, obligation);
+  }
+
+  const planShards = shards.map((shard) => {
+    const rows = shard.ids
+      .map((id) => byId.get(id))
+      .filter((row): row is Obj => row !== undefined);
+    const requirementIds = new Set<string>();
+    for (const row of rows) {
+      for (const id of _requirement_ids_of(row)) requirementIds.add(id);
+    }
+    const slice = {
+      shard_id: shard.shard_id,
+      obligation_ids: shard.ids,
+      obligations: rows,
+      requirements: requirements.filter((row) =>
+        requirementIds.has(String(row['id'])),
+      ),
+      business_rules: rules.filter(
+        (rule) =>
+          Array.isArray(rule['requirement_ids']) &&
+          (rule['requirement_ids'] as unknown[]).some((id) =>
+            requirementIds.has(String(id)),
+          ),
+      ),
+    };
+    const slicePath = join(
+      runDir,
+      'artifacts',
+      'slices',
+      `obligations-${shard.shard_id}.json`,
+    );
+    writeJsonAtomic(slicePath, slice);
+    return { shard_id: shard.shard_id, ids: shard.ids, slice_path: slicePath };
+  });
+
+  const plan = {
+    artifact_type: 'obligation_shards',
+    shard_count: planShards.length,
+    shards: planShards,
+  };
+  const output = args.out
+    ? String(args.out)
+    : join(runDir, 'artifacts', 'obligation-shards.json');
+  writeJsonAtomic(output, plan);
+  console.log(pyJsonDumps(plan, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_partition_test_points(args: Args): number {
+  const runDir = String(args.run_dir);
+  const testPointIr = _load_optional_artifact(runDir, 'test-point-ir.json');
+  const points = _rows(testPointIr?.['test_points']);
+  const maxShards = Number(args.max_shards ?? 4);
+  const chunkSize = Number(args.chunk_size ?? 12);
+  const shards = partitionTestPoints(points, maxShards, chunkSize);
+  const plan = {
+    artifact_type: 'test_point_shards',
+    shard_count: shards.length,
+    shards,
+  };
+  const output = args.out
+    ? String(args.out)
+    : join(runDir, 'artifacts', 'test-point-shards.json');
+  writeJsonAtomic(output, plan);
+  console.log(pyJsonDumps(plan, { indent: 2 }));
+  return 0;
+}
+
+function _cmd_merge_test_points(args: Args): number {
+  const runDir = String(args.run_dir);
+  const run = loadJson(join(runDir, 'run.json'));
+  const pointsDir = join(runDir, 'artifacts', 'test-points');
+  let files: string[];
+  if (isDirectory(pointsDir)) {
+    files = jsonFiles(pointsDir);
+  } else {
+    const canonical = join(runDir, 'artifacts', 'test-point-ir.json');
+    files = existsSync(canonical) ? [canonical] : [];
+  }
+
+  if (files.length === 0) {
+    console.error('merge-test-points：未找到测试点产物');
+    return 1;
+  }
+
+  const artifacts: Obj[] = [];
+  for (const path of files) {
+    let data: Obj;
+    try {
+      data = loadJson(path);
+    } catch (error) {
+      console.error(`merge-test-points：无效的 ${path}：${errText(error)}`);
+      return 1;
+    }
+    const schemaPath = schemaForArtifact('test_point_ir', SCHEMAS_DIR);
+    const errors = validateArtifact(data, schemaPath, SCHEMAS_DIR);
+    if (errors.length > 0) {
+      console.error(`merge-test-points：无效的 ${path}：`);
+      for (const error of errors) console.error(`  ${error}`);
+      return 1;
+    }
+    artifacts.push(data);
+  }
+
+  const [merged, errors] = merge_test_point_irs(artifacts);
+  if (errors.length > 0) {
+    for (const error of errors) console.error(error);
+    return 1;
+  }
+
+  const points = (merged['test_points'] as unknown[]) ?? [];
+  let sourceRefs: unknown[] = [];
+  for (const point of points) {
+    if (isDict(point) && Array.isArray(point['source_refs'])) {
+      sourceRefs.push(...point['source_refs']);
+    }
+  }
+  if (sourceRefs.length === 0) {
+    sourceRefs = [{ document: 'merged-test-point-artifacts' }];
+  }
+
+  const artifact: Obj = {
+    artifact_id: 'TP-IR-MERGED',
+    artifact_type: 'test_point_ir',
+    schema_version: '1.0',
+    project_id: getOr(run, 'project_id', 'UNKNOWN'),
+    task_id: getOr(run, 'task_id', getOr(run, 'run_id', 'UNKNOWN')),
+    source_refs: sourceRefs,
+    created_by: 'atd-tool-plane',
+    created_at: utcNow(),
+    version: 1,
+    content_hash: sha256Text(pySortedJson(merged)),
+    status: 'draft',
+    quality_status: 'pending',
+    lineage: [],
+    supersedes: null,
+    test_points: points,
+  };
+  sealArtifact(artifact);
+  writeJsonAtomic(join(runDir, 'artifacts', 'test-point-ir.json'), artifact);
+  console.log(`已合并 ${points.length} 个测试点`);
   return 0;
 }
 
@@ -2298,6 +2483,35 @@ const COMMANDS: CliCommand[] = [
     help: '按模块对测试点分组',
     run: _cmd_group_modules,
     options: [opt('run-dir', { required: true })],
+  },
+  {
+    name: 'partition-obligations',
+    help: '按覆盖义务生成并行分片',
+    run: _cmd_partition_obligations,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('max-shards', { default: '4' }),
+      opt('out'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'partition-test-points',
+    help: '按模块和测试点块生成并行分片',
+    run: _cmd_partition_test_points,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('max-shards', { default: '4' }),
+      opt('chunk-size', { default: '12' }),
+      opt('out'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'merge-test-points',
+    help: '合并各分片的测试点产物',
+    run: _cmd_merge_test_points,
+    options: [opt('run-dir', { required: true }), opt('json', { kind: 'flag' })],
   },
   {
     name: 'merge-cases',
