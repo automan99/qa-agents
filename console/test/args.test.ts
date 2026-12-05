@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseArgs } from '../src/args.js';
+
+test('parses console CLI flags', () => {
+  assert.deepEqual(parseArgs([]), { writeInstance: true });
+  assert.deepEqual(
+    parseArgs([
+      '--root',
+      '/tmp/atd',
+      '--port',
+      '0',
+      '--token',
+      't1',
+      '--web-root',
+      '/tmp/web',
+      '--no-instance',
+    ]),
+    {
+      root: '/tmp/atd',
+      port: 0,
+      token: 't1',
+      webRoot: '/tmp/web',
+      writeInstance: false,
+    },
+  );
+});
+
+test('rejects unknown flags and invalid ports', () => {
+  assert.throws(() => parseArgs(['--nope']), /unknown argument/);
+  assert.throws(() => parseArgs(['--port', 'abc']), /invalid port/);
+  assert.throws(() => parseArgs(['--port']), /missing value/);
+});
