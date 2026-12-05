@@ -38,6 +38,7 @@ interface RunHandle {
   runDir: string;
   codeRoot: string;
   targetRoot: string;
+  baselineDir: string;
 }
 
 async function writeJson(path: string, value: unknown): Promise<void> {
@@ -148,7 +149,13 @@ async function makeRun(t: TestContext): Promise<RunHandle> {
     });
   }
 
-  return { root, runDir, codeRoot, targetRoot };
+  return {
+    root,
+    runDir,
+    codeRoot,
+    targetRoot,
+    baselineDir: join(root, 'baseline'),
+  };
 }
 
 /** E-C-G1 需要：change set、增量计划与完整计划。 */
@@ -340,6 +347,16 @@ test('E-G5 passes after apply and fails on dry-run or missing gates', async (t) 
     '--json',
   ]);
   assert.equal(applied.status, 0, applied.stderr);
+
+  const sealed = await cli([
+    'seal-automation-baseline',
+    '--run-dir',
+    handle.runDir,
+    '--baseline-dir',
+    handle.baselineDir,
+    '--json',
+  ]);
+  assert.equal(sealed.status, 0, sealed.stderr);
 
   const pass = await cli([
     'check-automation-gate',

@@ -253,7 +253,13 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" publish-automation-code \
   --apply \
   --json
 
-# 3. 发布记录落盘后计算 E-G5
+# 3. 封存已发布基线
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" seal-automation-baseline \
+  --run-dir "<run_dir>" \
+  --baseline-dir "<baseline>" \
+  --json
+
+# 4. 基线封存后计算 E-G5
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
   --gate E-G5 \
   --run-dir "<run_dir>" \
@@ -267,9 +273,15 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
 - 发布**拒绝冲突**：目标文件已存在且内容不同（哈希不一致）时不覆盖，命令退出码为 1，
   既有文件保持原样。只有内容完全相同的文件会记为 `skipped`。
 - 源文件哈希与 `code-manifest.json` 不一致时拒绝发布；发布失败不改动目标仓库。
+- **封存**把已发布 run 复制为不可变基线目录，并写 `artifacts/automation-baseline-ir.json`；
+  该产物绑定发布记录哈希、代码清单哈希与每个目标文件的哈希，缺一不可。
+- 可用 `verify-automation-baseline --baseline-dir "<baseline>" --target-root "<repo>"`
+  只读复核基线描述符与目标文件是否漂移；漂移时退出码为 1。
 - E-G5 要求 E-G1..E-G4 或 E-C-G1..E-C-G4 全部通过、评审通过、发布记录已 `apply`、
-  目标哈希未漂移；dry-run 记录会让 E-G5 失败。
-- 不要用 `cp` / `rsync` / 手工复制绕过 `publish-automation-code`，也不要手工改发布记录。
+  **已存在绑定当前发布记录与代码清单的封存基线**、目标哈希未漂移；dry-run 记录或未封存
+  基线都会让 E-G5 失败。
+- 不要用 `cp` / `rsync` / 手工复制绕过 `publish-automation-code`，不要手工改发布记录，
+  也不要跳过 `seal-automation-baseline` 直接跑 E-G5。
 
 ## 最终报告
 
@@ -283,5 +295,6 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
   stub 的产物数量；
 - `validate-code` 的状态，E-G1 与 E-G2 的状态及阻断/警告；
 - 明确写出：代码只在 staging workspace；**默认没有发布到目标仓库**。若执行了第 10 步，
-  写明 `publish-record-ir.json` 的路径、`applied` 状态与 E-G5 结论，并说明这是显式发布。
+  写明 `publish-record-ir.json` 与 `automation-baseline-ir.json` 的路径、`applied` 状态、
+  基线描述符路径与 E-G5 结论，并说明这是显式发布与封存。
   本命令**没有执行任何测试**；执行本地 pytest 请用 `/automation-run`（需 Python + pytest）。

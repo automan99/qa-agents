@@ -9,6 +9,7 @@ import {
   checkAutomationPublishGate,
   publishAutomationCode,
 } from '../automation_publish.js';
+import { sealAutomationBaseline } from '../automation_baseline.js';
 import { sha256File } from '../common.js';
 import { validateArtifact } from '../validate.js';
 import { repoPath, tempDir } from './helpers.js';
@@ -44,8 +45,23 @@ const DEFAULT_FILES: PublishFileSpec[] = [
 
 type Dict = Record<string, unknown>;
 
+interface KeywordSpec {
+  id: string;
+  path: string;
+  /** 默认 implemented。 */
+  status?: 'implemented' | 'verified' | 'scaffolded' | 'missing' | 'failed';
+  /** 默认 true：写入 automation-plan-ir.items[].keyword_ids。 */
+  planned?: boolean;
+  /** 默认 true：写入 keyword-ir。 */
+  includeInIr?: boolean;
+  source?: string;
+  /** 覆盖 keyword-ir 中的 implementation_hash；null 表示省略。 */
+  implementationHash?: string | null;
+}
+
 interface MakeRunOptions {
   files?: PublishFileSpec[];
+  keywords?: KeywordSpec[];
   /** `null` 省略评审报告；对象为对默认通过报告的覆盖。 */
   review?: Dict | null;
   /** 默认写入 targetRoot；`null` 显式写 null。 */
@@ -121,6 +137,7 @@ async function makeRun(
   await mkdir(targetRoot, { recursive: true });
 
   const files = options.files ?? DEFAULT_FILES;
+  const keywords = options.keywords ?? [];
   const artifacts: Dict[] = [];
   const planItems: Dict[] = [];
   for (const file of files) {
@@ -153,6 +170,48 @@ async function makeRun(
       automation_disposition: 'auto',
       depends_on: [],
     });
+  }
+
+  const keywordEntries: Dict[] = [];
+  for (const keyword of keywords) {
+    const sourcePath = join(runDir, 'workspace', keyword.path);
+    const functionName =
+      'kw_' + keyword.id.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    const source =
+      keyword.source ?? `def ${functionName}():\n    return True\n`;
+    await mkdir(dirname(sourcePath), { recursive: true });
+    await writeFile(sourcePath, source, 'utf8');
+    if (keyword.includeInIr === false) continue;
+    const implementationHash =
+      keyword.implementationHash === undefined
+        ? sha256File(sourcePath)
+        : keyword.implementationHash;
+    keywordEntries.push({
+      keyword_id: keyword.id,
+      signature: `def ${functionName}() -> bool`,
+      path: keyword.path,
+      namespace: 'keywords',
+      status: keyword.status ?? 'implemented',
+      origin: 'generated',
+      ...(implementationHash === null
+        ? {}
+        : { implementation_hash: implementationHash }),
+      case_ids: [],
+      source_refs: [{}],
+    });
+  }
+  if (keywords.length > 0) {
+    await writeJson(join(artifactsDir, 'keyword-ir.json'), {
+      ...envelope('keyword_ir'),
+      keywords: keywordEntries,
+    });
+  }
+  const plannedKeywordIds = keywords
+    .filter((keyword) => keyword.planned !== false)
+    .map((keyword) => keyword.id);
+  if (planItems.length > 0 && plannedKeywordIds.length > 0) {
+    planItems[0]['keyword_ids'] = plannedKeywordIds;
+    artifacts[0]['keyword_ids'] = plannedKeywordIds;
   }
 
   const planTargetRoot =
@@ -221,6 +280,13 @@ function targetPath(targetRoot: string, relative: string): string {
   return join(targetRoot, relative);
 }
 
+function sealRun(run: RunHandle): void {
+  sealAutomationBaseline({
+    runDir: run.runDir,
+    baselineDir: join(run.root, 'baseline'),
+  });
+}
+
 async function setArtifactHash(
   runDir: string,
   relativeIndex: number,
@@ -263,6 +329,10 @@ test('dry-run records would_copy without touching the target', async (t) => {
     skipped: 0,
     would_copy: 2,
     conflicts: 0,
+    test_code_copied: 0,
+    keyword_copied: 0,
+    keyword_skipped: 0,
+    keyword_conflicts: 0,
   });
 });
 
@@ -295,6 +365,10 @@ test('apply copies files and records target hashes', async (t) => {
     skipped: 0,
     would_copy: 0,
     conflicts: 0,
+    test_code_copied: 2,
+    keyword_copied: 0,
+    keyword_skipped: 0,
+    keyword_conflicts: 0,
   });
 });
 
@@ -414,11 +488,131 @@ test('missing targetRoot and plan target_root is rejected', async (t) => {
 });
 
 /* ------------------------------------------------------------------ */
+/* 关键字发布                                                          */
+/* ------------------------------------------------------------------ */
+
+test('planned implemented keyword is copied and recorded as kind keyword', async (t) => {
+  const { runDir, targetRoot } = await makeRun(t, {
+    keywords: [{ id: 'KW-LOGIN', path: 'keywords/order/login.py' }],
+  });
+
+  const result = publishAutomationCode({ runDir, targetRoot, apply: true });
+  assert.equal(result.copied, 3);
+
+  const record = await readJson(result.recordPath);
+  const files = record['files'] as Dict[];
+  const keyword = files.find((file) => file['kind'] === 'keyword');
+  assert.ok(keyword, 'expected a keyword file entry');
+  assert.equal(keyword['path'], 'keywords/order/login.py');
+  assert.equal(keyword['status'], 'copied');
+  assert.equal(
+    keyword['target_hash'],
+    sha256File(join(targetRoot, 'keywords/order/login.py')),
+  );
+  assert.equal(
+    files.filter((file) => file['kind'] === 'test_code').length,
+    2,
+  );
+
+  const summary = record['summary'] as Dict;
+  assert.equal(summary['test_code_copied'], 2);
+  assert.equal(summary['keyword_copied'], 1);
+  assert.equal(summary['keyword_skipped'], 0);
+  assert.equal(summary['keyword_conflicts'], 0);
+});
+
+test('planned but scaffolded keyword rejects the publish before any copy', async (t) => {
+  const { runDir, targetRoot } = await makeRun(t, {
+    keywords: [
+      { id: 'KW-LOGIN', path: 'keywords/order/login.py', status: 'scaffolded' },
+    ],
+  });
+
+  assert.throws(
+    () => publishAutomationCode({ runDir, targetRoot, apply: true }),
+    /keyword not implemented: KW-LOGIN/,
+  );
+  assert.equal(existsSync(join(targetRoot, 'keywords/order/login.py')), false);
+  assert.equal(existsSync(join(targetRoot, DEFAULT_FILES[0].dest)), false);
+});
+
+test('planned keyword missing from keyword-ir is rejected', async (t) => {
+  const { runDir, targetRoot } = await makeRun(t, {
+    keywords: [
+      { id: 'KW-LOGIN', path: 'keywords/order/login.py', includeInIr: false },
+    ],
+  });
+
+  assert.throws(
+    () => publishAutomationCode({ runDir, targetRoot }),
+    /planned keyword missing from keyword-ir/,
+  );
+});
+
+test('keyword implementation hash mismatch is rejected', async (t) => {
+  const { runDir, targetRoot } = await makeRun(t, {
+    keywords: [
+      {
+        id: 'KW-LOGIN',
+        path: 'keywords/order/login.py',
+        implementationHash: OTHER_HASH,
+      },
+    ],
+  });
+
+  assert.throws(
+    () => publishAutomationCode({ runDir, targetRoot }),
+    /keyword implementation hash mismatch/,
+  );
+});
+
+test('unplanned keyword files are not published', async (t) => {
+  const { runDir, targetRoot } = await makeRun(t, {
+    keywords: [
+      {
+        id: 'KW-UNPLANNED',
+        path: 'keywords/order/unused.py',
+        planned: false,
+      },
+    ],
+  });
+
+  const result = publishAutomationCode({ runDir, targetRoot, apply: true });
+
+  assert.equal(result.copied, 2);
+  assert.equal(existsSync(join(targetRoot, 'keywords/order/unused.py')), false);
+  const record = await readJson(result.recordPath);
+  assert.equal(
+    (record['files'] as Dict[]).some((file) => file['kind'] === 'keyword'),
+    false,
+  );
+  const summary = record['summary'] as Dict;
+  assert.equal(summary['keyword_copied'], 0);
+});
+
+test('identical existing keyword target file is skipped', async (t) => {
+  const { runDir, targetRoot } = await makeRun(t, {
+    keywords: [{ id: 'KW-LOGIN', path: 'keywords/order/login.py' }],
+  });
+  const destination = join(targetRoot, 'keywords/order/login.py');
+  await mkdir(dirname(destination), { recursive: true });
+  await cp(join(runDir, 'workspace', 'keywords/order/login.py'), destination);
+
+  const result = publishAutomationCode({ runDir, targetRoot, apply: true });
+  const record = await readJson(result.recordPath);
+  const keyword = (record['files'] as Dict[]).find(
+    (file) => file['kind'] === 'keyword',
+  );
+  assert.equal(keyword?.['status'], 'skipped');
+  assert.equal((record['summary'] as Dict)['keyword_skipped'], 1);
+});
+
+/* ------------------------------------------------------------------ */
 /* E-G5                                                                */
 /* ------------------------------------------------------------------ */
 
-test('E-G5 passes with stage gates, applied publish, and verified coverage', async (t) => {
-  const { runDir, targetRoot } = await makeRun(t, {
+test('E-G5 passes with stage gates, applied publish, sealed baseline, and verified coverage', async (t) => {
+  const run = await makeRun(t, {
     gates: STAGE_GATES,
     coverage: coverageIr([
       {
@@ -429,9 +623,14 @@ test('E-G5 passes with stage gates, applied publish, and verified coverage', asy
       },
     ]),
   });
-  publishAutomationCode({ runDir, targetRoot, apply: true });
+  publishAutomationCode({
+    runDir: run.runDir,
+    targetRoot: run.targetRoot,
+    apply: true,
+  });
+  sealRun(run);
 
-  const gate = checkAutomationPublishGate(runDir);
+  const gate = checkAutomationPublishGate(run.runDir);
 
   assert.equal(gate.gate, 'E-G5');
   assert.equal(gate.status, 'pass');
@@ -440,29 +639,80 @@ test('E-G5 passes with stage gates, applied publish, and verified coverage', asy
 });
 
 test('E-G5 accepts the change gate family E-C-G1..E-C-G4', async (t) => {
-  const { runDir, targetRoot } = await makeRun(t, {
+  const run = await makeRun(t, {
     gates: CHANGE_STAGE_GATES,
   });
-  publishAutomationCode({ runDir, targetRoot, apply: true });
+  publishAutomationCode({
+    runDir: run.runDir,
+    targetRoot: run.targetRoot,
+    apply: true,
+  });
+  sealRun(run);
 
-  const gate = checkAutomationPublishGate(runDir);
+  const gate = checkAutomationPublishGate(run.runDir);
   assert.equal(gate.status, 'pass');
 });
 
 test('E-G5 fails when neither stage gate family is complete', async (t) => {
-  const { runDir, targetRoot } = await makeRun(t, {
+  const run = await makeRun(t, {
     gates: ['E-G1', 'E-G2'],
     failedGates: ['E-G3'],
   });
-  publishAutomationCode({ runDir, targetRoot, apply: true });
+  publishAutomationCode({
+    runDir: run.runDir,
+    targetRoot: run.targetRoot,
+    apply: true,
+  });
+  sealRun(run);
 
-  const gate = checkAutomationPublishGate(runDir);
+  const gate = checkAutomationPublishGate(run.runDir);
   assert.equal(gate.status, 'fail');
   assert.ok(
     gate.blockers.some((blocker) =>
       blocker.startsWith('stage_gates_not_passed:'),
     ),
   );
+});
+
+test('E-G5 fails without a sealed baseline and passes after sealing', async (t) => {
+  const run = await makeRun(t, { gates: STAGE_GATES });
+  publishAutomationCode({
+    runDir: run.runDir,
+    targetRoot: run.targetRoot,
+    apply: true,
+  });
+
+  const before = checkAutomationPublishGate(run.runDir);
+  assert.equal(before.status, 'fail');
+  assert.ok(before.blockers.includes('missing_automation_baseline_ir'));
+
+  sealRun(run);
+
+  const after = checkAutomationPublishGate(run.runDir);
+  assert.equal(after.status, 'pass', after.blockers.join('; '));
+});
+
+test('E-G5 blocks a planned scaffolded keyword', async (t) => {
+  const run = await makeRun(t, {
+    gates: STAGE_GATES,
+    keywords: [{ id: 'KW-LOGIN', path: 'keywords/order/login.py' }],
+  });
+  publishAutomationCode({
+    runDir: run.runDir,
+    targetRoot: run.targetRoot,
+    apply: true,
+  });
+  sealRun(run);
+
+  // 封存后把关键字降级为骨架状态，模拟实现回退。
+  const keywordIrPath = join(run.runDir, 'artifacts', 'keyword-ir.json');
+  const keywordIr = await readJson(keywordIrPath);
+  (keywordIr['keywords'] as Dict[])[0]['status'] = 'scaffolded';
+  await writeJson(keywordIrPath, keywordIr);
+
+  const gate = checkAutomationPublishGate(run.runDir);
+  assert.equal(gate.status, 'fail');
+  assert.ok(gate.blockers.includes('keyword_not_implemented: KW-LOGIN'));
 });
 
 test('E-G5 fails on a dry-run publish record and warns', async (t) => {
@@ -494,16 +744,21 @@ test('E-G5 fails when the publish record contains a conflict entry', async (t) =
   );
 });
 
-test('E-G5 fails when a published target hash drifts', async (t) => {
-  const { runDir, targetRoot } = await makeRun(t, { gates: STAGE_GATES });
-  publishAutomationCode({ runDir, targetRoot, apply: true });
+test('E-G5 fails when a published target hash drifts after sealing', async (t) => {
+  const run = await makeRun(t, { gates: STAGE_GATES });
+  publishAutomationCode({
+    runDir: run.runDir,
+    targetRoot: run.targetRoot,
+    apply: true,
+  });
+  sealRun(run);
   await writeFile(
-    targetPath(targetRoot, DEFAULT_FILES[0].dest),
+    targetPath(run.targetRoot, DEFAULT_FILES[0].dest),
     '# edited after publish\n',
     'utf8',
   );
 
-  const gate = checkAutomationPublishGate(runDir);
+  const gate = checkAutomationPublishGate(run.runDir);
   assert.equal(gate.status, 'fail');
   assert.ok(
     gate.blockers.includes(
@@ -513,7 +768,7 @@ test('E-G5 fails when a published target hash drifts', async (t) => {
 });
 
 test('E-G5 fails on unverified HIGH coverage without a waiver', async (t) => {
-  const { runDir, targetRoot } = await makeRun(t, {
+  const run = await makeRun(t, {
     gates: STAGE_GATES,
     coverage: coverageIr([
       {
@@ -524,15 +779,20 @@ test('E-G5 fails on unverified HIGH coverage without a waiver', async (t) => {
       },
     ]),
   });
-  publishAutomationCode({ runDir, targetRoot, apply: true });
+  publishAutomationCode({
+    runDir: run.runDir,
+    targetRoot: run.targetRoot,
+    apply: true,
+  });
+  sealRun(run);
 
-  const gate = checkAutomationPublishGate(runDir);
+  const gate = checkAutomationPublishGate(run.runDir);
   assert.equal(gate.status, 'fail');
   assert.ok(gate.blockers.includes('coverage_unverified: OB-HIGH'));
 });
 
 test('E-G5 passes when unverified HIGH coverage is waived', async (t) => {
-  const { runDir, targetRoot } = await makeRun(t, {
+  const run = await makeRun(t, {
     gates: STAGE_GATES,
     coverage: coverageIr([
       {
@@ -543,14 +803,19 @@ test('E-G5 passes when unverified HIGH coverage is waived', async (t) => {
       },
     ]),
   });
-  publishAutomationCode({ runDir, targetRoot, apply: true });
+  publishAutomationCode({
+    runDir: run.runDir,
+    targetRoot: run.targetRoot,
+    apply: true,
+  });
+  sealRun(run);
 
-  const gate = checkAutomationPublishGate(runDir);
+  const gate = checkAutomationPublishGate(run.runDir);
   assert.equal(gate.status, 'pass');
 });
 
 test('E-G5 warns but passes on unverified low-risk coverage', async (t) => {
-  const { runDir, targetRoot } = await makeRun(t, {
+  const run = await makeRun(t, {
     gates: STAGE_GATES,
     coverage: coverageIr([
       {
@@ -561,9 +826,14 @@ test('E-G5 warns but passes on unverified low-risk coverage', async (t) => {
       },
     ]),
   });
-  publishAutomationCode({ runDir, targetRoot, apply: true });
+  publishAutomationCode({
+    runDir: run.runDir,
+    targetRoot: run.targetRoot,
+    apply: true,
+  });
+  sealRun(run);
 
-  const gate = checkAutomationPublishGate(runDir);
+  const gate = checkAutomationPublishGate(run.runDir);
   assert.equal(gate.status, 'pass');
   assert.ok(gate.warnings.includes('coverage_unverified_low_risk: OB-LOW'));
 });

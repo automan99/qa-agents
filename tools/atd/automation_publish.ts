@@ -29,6 +29,7 @@ import {
   writeJsonAtomic,
 } from './common.js';
 import { allowedRoots, isWithin } from './security.js';
+import { baselineContentHash } from './automation_baseline.js';
 
 type Dict = Record<string, unknown>;
 
@@ -64,7 +65,11 @@ const REVIEW = 'automation-review-report.json';
 const EXECUTION = 'execution-report-ir.json';
 const COVERAGE = 'automation-coverage-ir.json';
 const RECORD = 'publish-record-ir.json';
+const KEYWORD_IR = 'keyword-ir.json';
+const BASELINE_IR = 'automation-baseline-ir.json';
 const DEFAULT_CODE_ROOT = join('workspace', 'code');
+const DEFAULT_KEYWORDS_ROOT = 'workspace';
+const BASELINE_DESCRIPTOR = 'automation-baseline.json';
 
 const HIGH_RISK = new Set(['HIGH', 'CRITICAL']);
 const WAIVING_DISPOSITIONS = new Set(['not_applicable', 'waived']);
@@ -75,8 +80,10 @@ const STAGE_GATE_FAMILIES = [
 ];
 
 type PublishFileStatus = 'would_copy' | 'copied' | 'skipped' | 'conflict';
+type PublishFileKind = 'test_code' | 'keyword';
 
 interface PlannedFile {
+  kind: PublishFileKind;
   path: string;
   sourcePath: string;
   targetPath: string;
@@ -258,6 +265,7 @@ function planFiles(
     }
     if (!isFile(targetPath)) {
       planned.push({
+        kind: 'test_code',
         path: relativePath,
         sourcePath,
         targetPath,
@@ -269,6 +277,128 @@ function planFiles(
     }
     const targetHash = sha256File(targetPath);
     planned.push({
+      kind: 'test_code',
+      path: relativePath,
+      sourcePath,
+      targetPath,
+      sourceHash,
+      targetHash,
+      status: targetHash === sourceHash ? 'skipped' : 'conflict',
+    });
+  }
+  return planned;
+}
+
+/** 按首次出现顺序收集计划中引用的关键字 ID（去重）。 */
+function plannedKeywordIds(plan: Dict | null): string[] {
+  const items = Array.isArray(plan?.['items']) ? (plan as Dict)['items'] : [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const item of items as unknown[]) {
+    if (!isDict(item)) continue;
+    const list = item['keyword_ids'];
+    if (!Array.isArray(list)) continue;
+    for (const value of list) {
+      const id = nonEmptyString(value);
+      if (id !== null && !seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    }
+  }
+  return ids;
+}
+
+/** 规划关键字文件的发布；未计划的关键字永不发布。
+ *
+ * 只发布 `implemented`/`verified` 且实现哈希与 `keyword-ir` 一致的条目；
+ * 源文件位于 `<runDir>/workspace/<path>`，目标位于 `<targetRoot>/<path>`。
+ */
+function planKeywordFiles(
+  runDir: string,
+  plan: Dict | null,
+  targetRoot: string,
+): PlannedFile[] {
+  const keywordIds = plannedKeywordIds(plan);
+  if (keywordIds.length === 0) return [];
+
+  const irState = readArtifact(runDir, KEYWORD_IR);
+  if (!irState.present) {
+    throw new ValueError(
+      `planned keyword missing from keyword-ir: ${keywordIds.join(', ')}`,
+    );
+  }
+  if (!irState.valid || irState.data === null) {
+    throw new ValueError(`invalid keyword-ir：${artifactPath(runDir, KEYWORD_IR)}`);
+  }
+  const entries = Array.isArray(irState.data['keywords'])
+    ? irState.data['keywords']
+    : [];
+  const byId = new Map<string, Dict>();
+  for (const entry of entries) {
+    if (!isDict(entry)) continue;
+    const id = nonEmptyString(entry['keyword_id']);
+    if (id !== null) byId.set(id, entry);
+  }
+
+  const keywordsRoot = resolve(runDir, DEFAULT_KEYWORDS_ROOT);
+  const planned: PlannedFile[] = [];
+  for (const id of keywordIds) {
+    const entry = byId.get(id);
+    if (entry === undefined) {
+      throw new ValueError(`planned keyword missing from keyword-ir: ${id}`);
+    }
+    const status = nonEmptyString(entry['status']) ?? '';
+    if (status !== 'implemented' && status !== 'verified') {
+      throw new ValueError(`keyword not implemented: ${id}`);
+    }
+    const relativePath = nonEmptyString(entry['path']);
+    if (relativePath === null) {
+      throw new ValueError(`keyword path missing: ${id}`);
+    }
+    if (
+      relativePath.startsWith('/') ||
+      relativePath.includes('\\') ||
+      /^[A-Za-z]:/.test(relativePath)
+    ) {
+      throw new ValueError(`invalid keyword path: ${relativePath}`);
+    }
+
+    const sourcePath = resolve(keywordsRoot, ...relativePath.split('/'));
+    if (!isWithin(keywordsRoot, sourcePath) || sourcePath === keywordsRoot) {
+      throw new ValueError(`关键字源文件必须位于 workspace 内：${relativePath}`);
+    }
+    if (!isFile(sourcePath)) {
+      throw new ValueError(`keyword source file missing: ${relativePath}`);
+    }
+    const sourceHash = sha256File(sourcePath);
+    const declaredHash = nonEmptyString(entry['implementation_hash']);
+    if (declaredHash === null || declaredHash !== sourceHash) {
+      throw new ValueError(`keyword implementation hash mismatch: ${id}`);
+    }
+
+    const targetPath = resolve(targetRoot, ...relativePath.split('/'));
+    if (!isWithin(targetRoot, targetPath) || targetPath === resolve(targetRoot)) {
+      throw new ValueError(`关键字目标文件必须位于 targetRoot 内：${relativePath}`);
+    }
+    if (existsSync(targetPath) && !isFile(targetPath)) {
+      throw new ValueError(`目标路径不是文件：${relativePath}`);
+    }
+    if (!isFile(targetPath)) {
+      planned.push({
+        kind: 'keyword',
+        path: relativePath,
+        sourcePath,
+        targetPath,
+        sourceHash,
+        targetHash: null,
+        status: 'would_copy',
+      });
+      continue;
+    }
+    const targetHash = sha256File(targetPath);
+    planned.push({
+      kind: 'keyword',
       path: relativePath,
       sourcePath,
       targetPath,
@@ -346,6 +476,7 @@ export function publishAutomationCode(
   const targetRoot = resolveTargetRoot(runDir, options, plan, codeRoot);
 
   const planned = planFiles(runDir, manifest, codeRoot, targetRoot);
+  planned.push(...planKeywordFiles(runDir, plan, targetRoot));
   if (shouldApply) {
     for (const file of planned) {
       if (file.status !== 'would_copy') continue;
@@ -356,7 +487,14 @@ export function publishAutomationCode(
   }
 
   const counts = countStatuses(planned);
+  const testCodeCounts = countStatuses(
+    planned.filter((file) => file.kind === 'test_code'),
+  );
+  const keywordCounts = countStatuses(
+    planned.filter((file) => file.kind === 'keyword'),
+  );
   const files = planned.map((file) => ({
+    kind: file.kind,
     path: file.path,
     source_hash: file.sourceHash,
     target_hash: file.targetHash,
@@ -368,6 +506,10 @@ export function publishAutomationCode(
     skipped: counts.skipped,
     would_copy: counts.wouldCopy,
     conflicts: counts.conflicts,
+    test_code_copied: testCodeCounts.copied,
+    keyword_copied: keywordCounts.copied,
+    keyword_skipped: keywordCounts.skipped,
+    keyword_conflicts: keywordCounts.conflicts,
   };
 
   const core: Dict = {
@@ -599,11 +741,129 @@ function checkCoverage(
 }
 
 /**
+ * 计划引用的关键字必须在 `keyword-ir` 中存在且已实现/已验证。
+ * 未计划的关键字不参与门禁。
+ */
+function checkKeywords(runDir: string, blockers: string[]): void {
+  const planState = readArtifact(runDir, PLAN);
+  const plan = planState.present && planState.valid ? planState.data : null;
+  const keywordIds = plannedKeywordIds(plan);
+  if (keywordIds.length === 0) return;
+
+  const irState = readArtifact(runDir, KEYWORD_IR);
+  if (!irState.present) {
+    blockers.push('missing_keyword_ir');
+    return;
+  }
+  if (!irState.valid || irState.data === null) {
+    blockers.push('invalid_keyword_ir');
+    return;
+  }
+  const entries = Array.isArray(irState.data['keywords'])
+    ? irState.data['keywords']
+    : [];
+  const byId = new Map<string, Dict>();
+  for (const entry of entries) {
+    if (!isDict(entry)) continue;
+    const id = nonEmptyString(entry['keyword_id']);
+    if (id !== null) byId.set(id, entry);
+  }
+
+  for (const id of keywordIds) {
+    const entry = byId.get(id);
+    if (entry === undefined) {
+      blockers.push(`planned_keyword_missing: ${id}`);
+      continue;
+    }
+    const status = nonEmptyString(entry['status']) ?? '';
+    if (status !== 'implemented' && status !== 'verified') {
+      blockers.push(`keyword_not_implemented: ${id}`);
+    }
+  }
+}
+
+/**
+ * 发布记录必须由已封存的 `automation-baseline-ir` 绑定；基线产物引用的
+ * 发布记录与代码清单哈希必须等于当前产物。条件满足时再校验基线描述符。
+ */
+function checkBaseline(
+  runDir: string,
+  record: Dict | null,
+  manifest: Dict | null,
+  blockers: string[],
+  warnings: string[],
+): void {
+  const baseline = readArtifact(runDir, BASELINE_IR);
+  if (!baseline.present) {
+    blockers.push('missing_automation_baseline_ir');
+    return;
+  }
+  if (!baseline.valid || baseline.data === null) {
+    blockers.push('invalid_automation_baseline_ir');
+    return;
+  }
+  const data = baseline.data;
+  if (data['sealed'] !== true) {
+    blockers.push('automation_baseline_not_sealed');
+  }
+
+  const declaredHash = nonEmptyString(data['content_hash']);
+  if (declaredHash === null || declaredHash !== baselineContentHash(data)) {
+    blockers.push('automation_baseline_artifact_hash_mismatch');
+  }
+
+  const recordHash = nonEmptyString(record?.['content_hash']);
+  const manifestHash = nonEmptyString(manifest?.['content_hash']);
+  if (recordHash === null || data['publish_record_hash'] !== recordHash) {
+    blockers.push('automation_baseline_publish_record_mismatch');
+  }
+  if (manifestHash === null || data['code_manifest_hash'] !== manifestHash) {
+    blockers.push('automation_baseline_code_manifest_mismatch');
+  }
+
+  const baselineDir = nonEmptyString(data['baseline_dir']);
+  if (baselineDir === null) {
+    blockers.push('automation_baseline_dir_invalid');
+    return;
+  }
+  const descriptorPath = join(baselineDir, BASELINE_DESCRIPTOR);
+  if (!isFile(descriptorPath)) {
+    warnings.push('automation_baseline_descriptor_missing');
+    return;
+  }
+
+  let descriptor: Dict;
+  try {
+    descriptor = loadJson(descriptorPath);
+  } catch {
+    blockers.push('invalid_automation_baseline_descriptor');
+    return;
+  }
+  const descriptorHash = nonEmptyString(descriptor['content_hash']);
+  if (
+    descriptorHash === null ||
+    descriptorHash !== baselineContentHash(descriptor)
+  ) {
+    blockers.push('automation_baseline_descriptor_hash_mismatch');
+  }
+  if (recordHash !== null && descriptor['publish_record_hash'] !== recordHash) {
+    blockers.push('automation_baseline_descriptor_publish_record_mismatch');
+  }
+  if (
+    manifestHash !== null &&
+    descriptor['code_manifest_hash'] !== manifestHash
+  ) {
+    blockers.push('automation_baseline_descriptor_code_manifest_mismatch');
+  }
+}
+
+/**
  * 计算 E-G5 发布门禁。
  *
  * 要求：E-G1..E-G4 或 E-C-G1..E-C-G4 全部通过；评审通过；发布记录已 apply；
- * 所有文件为 copied/skipped 且目标哈希未漂移；HIGH/CRITICAL 覆盖义务已验证
- * 或合法豁免。只读，不写 `gates/E-G5.json`。
+ * 所有文件为 copied/skipped 且目标哈希未漂移；计划关键字已实现/已验证；
+ * 存在绑定当前发布记录与代码清单的已封存自动化基线；HIGH/CRITICAL 覆盖义务
+ * 已验证或合法豁免。只读，不写 `gates/E-G5.json`。
  */
 export function checkAutomationPublishGate(
   runDirInput: string,
@@ -638,6 +898,15 @@ export function checkAutomationPublishGate(
   } else {
     checkPublishRecord(runDir, recordState.data, blockers, warnings);
   }
+
+  checkKeywords(runDir, blockers);
+
+  const manifestState = readArtifact(runDir, MANIFEST);
+  const recordData =
+    recordState.present && recordState.valid ? recordState.data : null;
+  const manifestData =
+    manifestState.present && manifestState.valid ? manifestState.data : null;
+  checkBaseline(runDir, recordData, manifestData, blockers, warnings);
 
   checkCoverage(readArtifact(runDir, COVERAGE), blockers, warnings);
 

@@ -16,8 +16,14 @@ import type { PreflightCheck, PreflightResult } from './execution_types.js';
 export interface PreflightExecutionOptions {
   runDir: string;
   codeRoot: string;
+  /** Optional explicit environment profile path forwarded to the adapter. */
+  environmentProfilePath?: string;
   adapter: {
-    preflight(input: { runDir: string; codeRoot: string }): PreflightResult;
+    preflight(input: {
+      runDir: string;
+      codeRoot: string;
+      environmentProfilePath?: string;
+    }): PreflightResult;
   };
 }
 
@@ -54,6 +60,9 @@ export function preflightExecution(
   const result = options.adapter.preflight({
     runDir: options.runDir,
     codeRoot: options.codeRoot,
+    ...(options.environmentProfilePath !== undefined
+      ? { environmentProfilePath: options.environmentProfilePath }
+      : {}),
   });
   const { projectId, taskId } = readRunMeta(options.runDir);
 

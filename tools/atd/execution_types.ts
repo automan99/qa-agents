@@ -92,6 +92,11 @@ export interface ExecutionPlanItem {
 export interface ExecuteInput {
   runDir: string;
   codeRoot: string;
+  /**
+   * Optional explicit environment profile path. When omitted the adapter looks
+   * for `<runDir>/artifacts/environment-profile-ir.json`.
+   */
+  environmentProfilePath?: string;
   plan: {
     code_root?: string;
     items: ExecutionPlanItem[];
@@ -111,6 +116,11 @@ export interface ExecuteInput {
 export interface PreflightInput {
   runDir: string;
   codeRoot: string;
+  /**
+   * Optional explicit environment profile path. When omitted the adapter looks
+   * for `<runDir>/artifacts/environment-profile-ir.json`.
+   */
+  environmentProfilePath?: string;
 }
 
 export interface ExecutionAdapter {

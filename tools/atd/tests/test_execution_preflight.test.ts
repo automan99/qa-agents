@@ -89,6 +89,66 @@ test('the preflight report validates against its schema', async (t) => {
   assert.deepEqual(validateArtifact(report, SCHEMA_PATH, SCHEMAS), []);
 });
 
+test('preflightExecution forwards the environment profile path and keeps profile checks', async (t) => {
+  const dir = await tempDir(t);
+  const seen: Array<{
+    runDir: string;
+    codeRoot: string;
+    environmentProfilePath?: string;
+  }> = [];
+  const profileResult: PreflightResult = {
+    ...passingResult(),
+    checks: [
+      ...passingResult().checks,
+      {
+        check: 'environment_profile',
+        status: 'pass',
+        detail: 'environment profile valid',
+      },
+      {
+        check: 'default_env_type',
+        status: 'pass',
+        detail: 'default env type: common',
+      },
+      {
+        check: 'executor_url',
+        status: 'pass',
+        detail: 'executor url: http://127.0.0.1:8123',
+      },
+      {
+        check: 'secret_ref',
+        status: 'skipped',
+        detail: 'secret ref not set: CS_TOKEN',
+      },
+    ],
+    env_fingerprint: 'sha256:' + 'b'.repeat(64),
+  };
+  const adapter = {
+    preflight: (input: {
+      runDir: string;
+      codeRoot: string;
+      environmentProfilePath?: string;
+    }) => {
+      seen.push(input);
+      return profileResult;
+    },
+  };
+
+  const { report, result } = preflightExecution({
+    runDir: dir.path,
+    codeRoot: dir.path,
+    environmentProfilePath: '/tmp/env-profile.json',
+    adapter,
+  });
+
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].environmentProfilePath, '/tmp/env-profile.json');
+  assert.equal(result, profileResult);
+  assert.deepEqual(report['checks'], profileResult.checks);
+  assert.equal(report['env_fingerprint'], 'sha256:' + 'b'.repeat(64));
+  assert.deepEqual(validateArtifact(report, SCHEMA_PATH, SCHEMAS), []);
+});
+
 test('a failing preflight is preserved in the report', async (t) => {
   const dir = await tempDir(t);
   const failing: PreflightResult = {

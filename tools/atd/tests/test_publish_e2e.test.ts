@@ -6,6 +6,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { sha256File } from '../common.js';
+import { sealAutomationBaseline } from '../automation_baseline.js';
 import { repoPath, runCli } from './helpers.js';
 
 type Dict = Record<string, unknown>;
@@ -230,6 +231,13 @@ async function publishApply(run: RunHandle) {
   ]);
 }
 
+function seal(run: RunHandle) {
+  return sealAutomationBaseline({
+    runDir: run.runDir,
+    baselineDir: join(run.root, 'baseline'),
+  });
+}
+
 async function checkE5(run: RunHandle) {
   return runCli([
     'check-automation-gate',
@@ -241,11 +249,12 @@ async function checkE5(run: RunHandle) {
   ]);
 }
 
-test('E2E: apply publish then E-G5 passes', async (t) => {
+test('E2E: apply publish then seal then E-G5 passes', async (t) => {
   const run = await makeRun(t);
 
   const published = await publishApply(run);
   assert.equal(published.status, 0, published.stderr);
+  seal(run);
 
   const gate = await checkE5(run);
   assert.equal(gate.status, 0, gate.stderr);
@@ -255,10 +264,25 @@ test('E2E: apply publish then E-G5 passes', async (t) => {
   assert.deepEqual(result['blockers'], []);
 });
 
-test('E2E: target hash drift after publish fails E-G5', async (t) => {
+test('E2E: E-G5 fails without a sealed baseline', async (t) => {
   const run = await makeRun(t);
   const published = await publishApply(run);
   assert.equal(published.status, 0, published.stderr);
+
+  const gate = await checkE5(run);
+  assert.equal(gate.status, 1);
+  const result = await readJson(join(run.runDir, 'gates', 'E-G5.json'));
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['blockers'] as string[]).includes('missing_automation_baseline_ir'),
+  );
+});
+
+test('E2E: target hash drift after seal fails E-G5', async (t) => {
+  const run = await makeRun(t);
+  const published = await publishApply(run);
+  assert.equal(published.status, 0, published.stderr);
+  seal(run);
 
   const drifted = join(run.targetRoot, FILES[0].dest);
   await appendFile(drifted, '\n# post-publish drift\n', 'utf8');
@@ -278,6 +302,7 @@ test('E2E: a missing stage gate fails E-G5', async (t) => {
   const run = await makeRun(t);
   const published = await publishApply(run);
   assert.equal(published.status, 0, published.stderr);
+  seal(run);
 
   await rm(join(run.runDir, 'gates', 'E-G2.json'));
 

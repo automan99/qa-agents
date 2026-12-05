@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.19",
+  "contract_version": "1.20",
   "tools": [
     {
       "name": "atd.init_run",
@@ -248,13 +248,13 @@
     {
       "name": "atd.preflight_execution",
       "argv": ["node", "tools/atd/cli.js", "preflight-execution"],
-      "inputs": ["run_dir", "provider?", "code_root?"],
+      "inputs": ["run_dir", "provider?", "code_root?", "env_profile?"],
       "outputs": ["preflight-report-ir.json"]
     },
     {
       "name": "atd.execute_automation",
       "argv": ["node", "tools/atd/cli.js", "execute-automation"],
-      "inputs": ["run_dir", "provider?", "code_root?", "mock_results?", "timeout_ms?", "append?"],
+      "inputs": ["run_dir", "provider?", "code_root?", "env_profile?", "mock_results?", "timeout_ms?", "append?"],
       "outputs": ["execution-report-ir.json", "preflight-report-ir.json"]
     },
     {
@@ -381,6 +381,18 @@
       "argv": ["node", "tools/atd/cli.js", "publish-automation-code"],
       "inputs": ["run_dir", "target_root?", "apply?"],
       "outputs": ["publish-record-ir.json"]
+    },
+    {
+      "name": "atd.seal_automation_baseline",
+      "argv": ["node", "tools/atd/cli.js", "seal-automation-baseline"],
+      "inputs": ["run_dir", "baseline_dir"],
+      "outputs": ["automation-baseline-ir.json", "automation-baseline.json"]
+    },
+    {
+      "name": "atd.verify_automation_baseline",
+      "argv": ["node", "tools/atd/cli.js", "verify-automation-baseline"],
+      "inputs": ["baseline_dir", "target_root?"],
+      "outputs": ["baseline verification report"]
     },
     {
       "name": "atd.import_environment_profile",

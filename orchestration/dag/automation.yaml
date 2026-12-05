@@ -107,8 +107,8 @@ nodes:
     depends_on:
       - E11
     outputs:
-      - automation-baseline-manifest.json
       - publish-record-ir.json
+      - automation-baseline-ir.json
     gate_after: E-G5
 gates:
   - id: E-G1
@@ -132,6 +132,6 @@ repair_loop:
     - E10
   gate: E-G4
 notes:
-  - E12 由 publish-automation-code 写 publish-record-ir.json，再由 E-G5 计算发布门禁；发布是显式步骤，默认 dry-run。
+  - E12 由 publish-automation-code 写 publish-record-ir.json，再由 seal-automation-baseline 写 automation-baseline-ir.json 封存已发布基线，最后由 E-G5 计算发布门禁；发布是显式步骤，默认 dry-run。
   - E4/E8/E9 目前由 CLI 驱动（scaffold-automation / preflight-execution / execute-automation），尚未由工具平面编排。
   - 本 DAG 是目标编排形态；当前可执行路径是 packaging/dsh/workflows/automation.workflow.js 的顺序工作流。

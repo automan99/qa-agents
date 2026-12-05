@@ -157,8 +157,9 @@ export function apply(ctx) {
       name: 'atd_run_automation_workflow',
       description:
         '以原生 DSH 工作流运行 ATD E1–E12 自动化流水线：设计、规划、' +
-        '脚手架、代码生成、静态校验、预检、执行与评审。默认 provider 为 ' +
-        'mock-pytest（仅契约演示）；真实执行请传 pytest-local。',
+        '脚手架、代码生成、静态校验、预检、执行、评审，以及可选的发布、' +
+        '基线封存与 E-G5。默认 provider 为 mock-pytest（仅契约演示）；' +
+        '真实执行请传 pytest-local。',
       parameters: {
         run_dir: { type: 'string', required: true, description: 'ATD 运行目录' },
         project: { type: 'string', required: true, description: '项目标识' },
@@ -181,6 +182,11 @@ export function apply(ctx) {
         target_root: {
           type: 'string',
           description: 'publish=true 时的目标仓库根目录',
+        },
+        baseline_dir: {
+          type: 'string',
+          description:
+            'publish=true 时的新基线目录；publish 与 seal 都成功后由封存步骤写入',
         },
         code_root: {
           type: 'string',

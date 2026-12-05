@@ -1,0 +1,29 @@
+{
+  "artifact_type": "environment_profile_ir",
+  "schema_version": "1.0",
+  "env_types": ["common", "order-test"],
+  "default_env_type": "order-test",
+  "testbeds": [
+    {
+      "name": "tb-order-01",
+      "env_type": "order-test",
+      "variables": {
+        "base_url": "https://order.example.test",
+        "tenant": "qa-01"
+      },
+      "secret_refs": ["ORDER_API_TOKEN"],
+      "capabilities": ["common", "mcp"]
+    }
+  ],
+  "executors": [
+    {
+      "name": "cs-01",
+      "http_base_url": "http://127.0.0.1:8123",
+      "token_ref": "CS_TOKEN",
+      "headless": true
+    }
+  ],
+  "mcp_endpoints": ["http://127.0.0.1:9000"],
+  "redaction": { "mode": "secrets" },
+  "env_fingerprint": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+}
