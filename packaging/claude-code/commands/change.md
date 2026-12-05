@@ -77,11 +77,27 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C2 --status passed --agent change-analyzer
 ```
 
-如果任何变更属于 `CONFLICT` 且 `requires_confirmation: true`，先记录待决策事件，再停止并请用户确认业务事实：
+如果任何变更属于 `CONFLICT` 且 `requires_confirmation: true`，先创建决策：
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" emit-event --run-dir "<run_dir>" --event decision_required --phase C2 --agent change-analyzer --message "<冲突变更摘要>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" ask-decision \
+  --run-dir "<run_dir>" --phase C2 --agent change-analyzer \
+  --kind choose --question "<冲突变更摘要>" \
+  --option "accept=接受变更" --option "reject=拒绝变更" \
+  --allow-custom --source-ref '{"artifact":"change-ir.json","ref":"CHG-001"}' \
+  --dedupe-key "C2:change-ir:CHG-001" --json
 ```
+
+在对话里用文本列出问题与选项，等待用户回答。回答后记录：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" answer-decision \
+  --run-dir "<run_dir>" --id "<decision_id>" --option-id accept --via cli --json
+```
+
+如果返回 `already_answered`，使用返回的 `decision`；然后按答案更新
+`change-ir.json` 的确认字段，重跑 `check-gate C-G1`。在阶段边界运行
+`list-decisions --status open --json`。
 
 ## C3 —— 影响分析
 

@@ -38,6 +38,18 @@ version: 1.0.0
 - 豁免只能通过独立授权进程中的 `node --import tsx tools/atd/cli.ts approve-waiver` 批准；
   代理运行环境不得持有 `ATD_LEDGER_KEY`，也不得自行调用批准命令。
 
+## 人工决策
+
+- 决策点由编排层创建，子代理不得创建或代答。`ask-decision` 写入运行目录的
+  `decisions/<id>.json`，并发出 `decision_required` 事件。
+- 在会话里用文本列出问题和选项，等待用户回答，再用
+  `answer-decision --via cli` 记录；也可以由用户在控制台回答。
+- 在阶段开始、阶段结束和收到“继续”后运行 `list-decisions --status open --json`；
+  有 open 决策就先处理，answered 未消费就 `get-decision` / `consume-decision`。
+- 先答先赢：`answer-decision` 返回 `already_answered` 时使用返回的 decision，不要覆盖。
+- 代理不得自答；决策回答不改变门禁结论，门禁仍由 `check-gate` 计算。
+- waiver 仍由独立进程批准；控制台或决策记录不能代替 waiver 签名。
+
 ## 首次设计（A1–A9）
 
 1. 用项目、文档和 `dag=first-design` 调用 `atd_init_run`。

@@ -74,13 +74,27 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G1 --run-dir "<r
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 ```
 
-如果 G1 失败，先记录待决策事件，再报告未解决的歧义/冲突并停止：
+如果 G1 失败，先把未解决的歧义/冲突变成一条决策记录：
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" emit-event --run-dir "<run_dir>" --event decision_required --phase A1 --agent requirement-analyzer --message "<未解决歧义/冲突摘要>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" ask-decision \
+  --run-dir "<run_dir>" --phase A1 --agent requirement-analyzer \
+  --kind choose --question "<未解决歧义/冲突问题>" \
+  --option "fix=修正来源" --option "accept=按现状继续" \
+  --allow-custom --source-ref '{"artifact":"conflict-ir.json","ref":"CF-003"}' \
+  --dedupe-key "A1:conflict-ir:CF-003" --json
 ```
 
-请用户确认或修正来源后再继续。
+在对话里用文本列出问题与选项，等待用户回答。回答后记录：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" answer-decision \
+  --run-dir "<run_dir>" --id "<decision_id>" --option-id fix --via cli --json
+```
+
+如果返回 `already_answered`，说明控制台已经回答：使用返回的 `decision`，不要覆盖。
+然后按答案修改 conflict IR，重跑 `validate` 和 `check-gate G1`；决策记录本身不改变门禁结论。
+在阶段边界运行 `list-decisions --status open --json`，有 open 决策就先处理。
 
 ## A2 —— 经验检索
 

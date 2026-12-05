@@ -212,3 +212,23 @@ test('console command and card wiring', () => {
     assert.ok(consoleCommand.includes(needle), needle);
   }
 });
+
+test('claude commands use the decision loop', () => {
+  for (const file of [
+    'packaging/claude-code/commands/design.md',
+    'packaging/claude-code/commands/change.md',
+  ]) {
+    const text = readFileSync(repoPath(file), 'utf8');
+    assert.ok(text.includes('ask-decision'), file);
+    assert.ok(text.includes('answer-decision'), file);
+    assert.ok(text.includes('--via cli'), file);
+    assert.ok(!text.includes('--event decision_required'), file);
+  }
+});
+
+test('pipeline skill documents decision ownership', () => {
+  const text = readFileSync(repoPath('skills/atd-pipeline/SKILL.md'), 'utf8');
+  assert.ok(text.includes('ask-decision'));
+  assert.ok(text.includes('list-decisions'));
+  assert.ok(text.includes('代理不得自答'));
+});
