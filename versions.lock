@@ -1,6 +1,6 @@
 core_schema_version = "1.9"
 tool_contract_version = "1.17"
-skill_registry_version = "1.7"
+skill_registry_version = "1.8"
 adapter_claude_code = "0.7.1"
 adapter_dsh = "0.8.1"
 host_claude_code = "unverified"
