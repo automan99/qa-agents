@@ -129,8 +129,11 @@ function resolveKeywordPath(keywordsRoot: string, rawPath: unknown): string {
 
 function functionNameFromSignature(signature: unknown): string | undefined {
   if (typeof signature !== 'string') return undefined;
-  const match = /\b(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(signature);
-  return match ? match[1] : undefined;
+  const defMatch = /\b(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(signature);
+  if (defMatch) return defMatch[1];
+  // 设计文档里也允许裸签名：create_order(sku, quantity)
+  const bareMatch = /^\s*(?:async\s+)?(?:def\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(signature);
+  return bareMatch ? bareMatch[1] : undefined;
 }
 
 /** 没有签名时从 keyword_id 推导合法的 snake_case 函数名。 */
