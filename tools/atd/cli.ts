@@ -50,6 +50,8 @@ import {
 } from './decisions.js';
 import { buildDocumentDiffIr } from './doc_diff.js';
 import { buildDocumentIr, buildInterfaceIr, extractText } from './documents.js';
+import { validateEnvelope } from './envelope.js';
+import type { AgentEnvelope } from './envelope.js';
 import { evaluate_run } from './evaluate.js';
 import { EVENT_KINDS, emitEvent } from './events.js';
 import { checkGate } from './gate.js';
@@ -74,6 +76,7 @@ import { validateModelOutput } from './model_output.js';
 import { buildModulePlan, groupTestPoints } from './modules.js';
 import { updateModule } from './progress.js';
 import { loadPatterns, patternsFromEnv, redactText } from './redaction.js';
+import { reduceStage } from './reducer.js';
 import { render_document } from './render.js';
 import { verifyUnaffected } from './regression.js';
 import {
@@ -89,6 +92,13 @@ import { buildPlan, loadDag } from './scheduler.js';
 import { allowedRoots, checkPath, enforceArgs } from './security.js';
 import { partitionObligations, partitionTestPoints } from './shards.js';
 import { buildRunStatus } from './status.js';
+import {
+  claimTask,
+  completeTask,
+  enqueueTask,
+  failTask,
+  listTasks,
+} from './task_queue.js';
 import { build_traceability } from './traceability.js';
 import { buildTimingReport } from './timing.js';
 import { schemaForArtifact, validateArtifact } from './validate.js';
@@ -1318,6 +1328,138 @@ function _cmd_merge_cases(args: Args): number {
   return 0;
 }
 
+/** 读取并校验一份代理信封（任务或结果）。 */
+function _load_envelope_file(path: string, label: string): AgentEnvelope {
+  let data: unknown;
+  try {
+    data = loadJson(path);
+  } catch (error) {
+    throw new ValueError(`${label}：无法读取 ${path}：${errText(error)}`);
+  }
+  if (!isDict(data)) {
+    throw new ValueError(`${label}：${path} 必须是 JSON 对象`);
+  }
+  const errors = validateEnvelope(data);
+  if (errors.length > 0) {
+    throw new ValueError(`${label}：${path} 不是合法的信封：${errors.join('；')}`);
+  }
+  return data as unknown as AgentEnvelope;
+}
+
+function _cmd_enqueue_task(args: Args): number {
+  try {
+    const stage = String(args.stage);
+    const envelope = _load_envelope_file(String(args.input), 'enqueue-task');
+    if (envelope.stage !== stage) {
+      throw new ValueError(
+        `enqueue-task：信封 stage ${envelope.stage} 与 --stage ${stage} 不一致`,
+      );
+    }
+    const status = enqueueTask(String(args.run_dir), envelope);
+    console.log(
+      pyJsonDumps({ status, task_id: envelope.task_id, stage }, { indent: 2 }),
+    );
+    return 0;
+  } catch (error) {
+    console.error(`enqueue-task：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_claim_task(args: Args): number {
+  try {
+    const claimed = claimTask(String(args.run_dir), String(args.stage), {
+      workerId: String(args.worker),
+      leaseMs: Number(args.lease_ms),
+    });
+    if (args.json) {
+      console.log(pyJsonDumps(claimed, { indent: 2 }));
+    } else if (claimed) {
+      console.log(`${claimed.task_id} claimed by ${String(args.worker)}`);
+    } else {
+      console.log('no claimable task');
+    }
+    return 0;
+  } catch (error) {
+    console.error(`claim-task：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_complete_task(args: Args): number {
+  try {
+    const taskId = String(args.id);
+    const result = _load_envelope_file(String(args.result), 'complete-task');
+    completeTask(String(args.run_dir), String(args.stage), taskId, result);
+    console.log(pyJsonDumps({ status: 'done', task_id: taskId }, { indent: 2 }));
+    return 0;
+  } catch (error) {
+    console.error(`complete-task：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_fail_task(args: Args): number {
+  try {
+    const taskId = String(args.id);
+    const status = failTask(
+      String(args.run_dir),
+      String(args.stage),
+      taskId,
+      String(args.error),
+      Number(args.max_attempts),
+    );
+    console.log(pyJsonDumps({ status, task_id: taskId }, { indent: 2 }));
+    return 0;
+  } catch (error) {
+    console.error(`fail-task：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_list_tasks(args: Args): number {
+  try {
+    const tasks = listTasks(String(args.run_dir), String(args.stage));
+    if (args.json) {
+      console.log(pyJsonDumps(tasks, { indent: 2 }));
+    } else {
+      for (const [state, ids] of Object.entries(tasks)) {
+        console.log(`${state}: ${ids.length > 0 ? ids.join(', ') : '-'}`);
+      }
+    }
+    return 0;
+  } catch (error) {
+    console.error(`list-tasks：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_reduce_stage(args: Args): number {
+  try {
+    const expected = String(args.expected)
+      .split(',')
+      .map((id) => id.trim())
+      .filter((id) => id.length > 0);
+    const reduction = reduceStage(
+      String(args.run_dir),
+      String(args.stage),
+      expected,
+    );
+    if (args.json) {
+      console.log(pyJsonDumps(reduction, { indent: 2 }));
+    } else {
+      console.log(
+        `${reduction.stage}: ${reduction.status} ` +
+          `（完成 ${reduction.completed.length}/${expected.length}）`,
+      );
+    }
+    return 0;
+  } catch (error) {
+    console.error(`reduce-stage：${errText(error)}`);
+    return 1;
+  }
+}
+
 function _cmd_change_set(args: Args): number {
   const base = loadJson(String(args.base)) as Obj;
   const candidate = loadJson(String(args.candidate)) as Obj;
@@ -2518,6 +2660,72 @@ const COMMANDS: CliCommand[] = [
     help: '合并各模块的用例产物',
     run: _cmd_merge_cases,
     options: [opt('run-dir', { required: true })],
+  },
+  {
+    name: 'enqueue-task',
+    help: '把任务信封加入阶段文件队列',
+    run: _cmd_enqueue_task,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('stage', { required: true }),
+      opt('input', { required: true }),
+    ],
+  },
+  {
+    name: 'claim-task',
+    help: 'CAS 认领一个 pending 任务',
+    run: _cmd_claim_task,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('stage', { required: true }),
+      opt('worker', { required: true }),
+      opt('lease-ms', { kind: 'int', required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'complete-task',
+    help: '完成一个已认领任务并追加结果信封',
+    run: _cmd_complete_task,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('stage', { required: true }),
+      opt('id', { required: true }),
+      opt('result', { required: true }),
+    ],
+  },
+  {
+    name: 'fail-task',
+    help: '失败一个已认领任务（重试或进入死信）',
+    run: _cmd_fail_task,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('stage', { required: true }),
+      opt('id', { required: true }),
+      opt('error', { required: true }),
+      opt('max-attempts', { kind: 'int', required: true }),
+    ],
+  },
+  {
+    name: 'list-tasks',
+    help: '按状态列出阶段队列任务',
+    run: _cmd_list_tasks,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('stage', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'reduce-stage',
+    help: '按预期任务集合归约阶段状态',
+    run: _cmd_reduce_stage,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('stage', { required: true }),
+      opt('expected', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
   },
   {
     name: 'change-set',
