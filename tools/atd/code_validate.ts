@@ -18,6 +18,7 @@ import {
   writeJsonAtomic,
 } from './common.js';
 import { SECRET_PATTERNS } from './redaction.js';
+import { isWithin } from './security.js';
 
 export interface ValidateCodeOptions {
   runDir: string;
@@ -695,7 +696,7 @@ export function validateCode(options: ValidateCodeOptions): CodeValidationResult
   const manifestPath = options.manifestPath
     ? resolve(runDir, options.manifestPath)
     : join(runDir, DEFAULT_MANIFEST);
-  const codeRoot = options.codeRoot
+  let codeRoot = options.codeRoot
     ? resolve(runDir, options.codeRoot)
     : join(runDir, DEFAULT_CODE_ROOT);
   const reportPath = join(runDir, REPORT_RELATIVE);
@@ -713,10 +714,23 @@ export function validateCode(options: ValidateCodeOptions): CodeValidationResult
   } else {
     try {
       const manifest = loadJson(manifestPath);
+      if (
+        !options.codeRoot &&
+        typeof manifest['code_root'] === 'string' &&
+        manifest['code_root'].trim() !== ''
+      ) {
+        codeRoot = resolve(runDir, manifest['code_root']);
+      }
+      const codeRootEscapesRun = !isWithin(runDir, codeRoot);
+      if (codeRootEscapesRun) {
+        blockers.push(`code_root_outside_run: ${codeRoot}`);
+      }
       const normalized = normalizeManifestArtifacts(manifest, manifestDisplay);
       blockers.push(...normalized.blockers);
-      for (const artifact of normalized.artifacts) {
-        files.push(validateFile(codeRoot, artifact, allowedImports));
+      if (!codeRootEscapesRun) {
+        for (const artifact of normalized.artifacts) {
+          files.push(validateFile(codeRoot, artifact, allowedImports));
+        }
       }
     } catch (error) {
       blockers.push(`invalid_manifest: ${manifestDisplay}: ${messageOf(error)}`);
@@ -846,6 +860,13 @@ function collectCaseFiles(
   if (existsSync(manifestPath)) {
     try {
       const manifest = loadJson(manifestPath);
+      if (
+        codeRoot === defaultCodeRoot &&
+        typeof manifest['code_root'] === 'string' &&
+        manifest['code_root'].trim() !== ''
+      ) {
+        codeRoot = resolve(runDir, manifest['code_root']);
+      }
       const artifacts = Array.isArray(manifest['artifacts']) ? manifest['artifacts'] : [];
       for (const artifact of artifacts) {
         if (!isDict(artifact) || typeof artifact['path'] !== 'string') continue;
