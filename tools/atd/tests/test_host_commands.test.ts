@@ -20,3 +20,12 @@ test('design command wires HITL at G1-G4 and not G5', () => {
   assert.ok(text.includes('get-review'));
   assert.ok(!/open-review[\s\S]{0,200}G5/.test(text));
 });
+
+test('change command wires only C2 and C6 reviews', () => {
+  const text = command('change.md');
+  assert.ok(text.includes('--stage requirement') && text.includes('--phase C2'));
+  assert.ok(text.includes('--stage cases') && text.includes('--phase C6'));
+  assert.ok(!text.includes('--stage test_points'));
+  assert.ok(!text.includes('--stage strategy'));
+  assert.ok(text.includes('reopen-review'));
+});
