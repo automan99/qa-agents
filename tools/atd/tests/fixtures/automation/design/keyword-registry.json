@@ -1,0 +1,19 @@
+{
+  "keywords": [
+    {
+      "keyword_id": "OPS-KW-1",
+      "signature": "async def ops_kw_1(lingce, payload: dict) -> dict",
+      "path": "keywords/order/ops_kw_1.py",
+      "namespace": "order",
+      "status": "implemented",
+      "implementation_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    {
+      "keyword_id": "OPS-KW-2",
+      "signature": "async def ops_kw_2(lingce, payload: dict) -> dict",
+      "path": "keywords/order/ops_kw_2.py",
+      "namespace": "order",
+      "status": "missing"
+    }
+  ]
+}

@@ -78,9 +78,11 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" plan-workflow \
    记下 `<run_dir>` 和 `<baseline_dir>`，然后按 `/atd-test-design:change` 的 C1–C7 步骤执行。
 3. 进行中（`resume`）：直接使用计划中的现有运行，从 `current_step` 继续，不要重新执行
    已完成的 step。
-4. 自动化（`automation` / `automation-change`）：本版本的宿主命令只执行首次设计与变更
-   子工作流；如果计划包含自动化 step，把它原样展示给用户并说明该子工作流尚未接线，
-   不要声称已执行，也不要用设计/变更 step 冒充自动化。
+4. 自动化（`automation` / `automation-change`）：如果计划包含自动化 step，改用
+   `/atd-test-design:automate --run-dir "<run_dir>" --project "<project>"` 执行其静态部分：
+   设计 → 规划 → 骨架 → 静态校验 → E-G1/E-G2。该命令只把代码写到 run-local staging
+   workspace，不发布、也不执行测试。执行（pytest/lingce）仍未接线，必须如实说明，
+   不要声称测试已运行，也不要用设计/变更 step 冒充自动化。
 5. 用例来源：如果项目已有 Case YAML（例如 `cases/**/*.yaml`），或用户指定了用例源，
    在创建运行后先运行 `import-cases --source "<cases>" --run-dir "<run_dir>" --project "<project>"`
    （见 `/atd-test-design:cases`），导入的 `test-case-ir.json` 与 `import-report-ir.json`
@@ -102,4 +104,4 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" plan-workflow \
 ## 最终报告
 
 报告计划 ID、`intent`、实际执行的 step 及其门禁状态、运行目录、产物路径、未解决的
-决策和阻塞项。自动化 step 未执行时必须明确写出。
+决策和阻塞项。自动化 step 只执行了静态链（或未执行）时，必须明确写出测试尚未运行。
