@@ -26,7 +26,7 @@ test('A4.5 and A6 planning are folded into A5', () => {
 test('omission hunt derivation starts after A7 and overlaps module case design', () => {
   const text = WORKFLOW();
   const pass1Index = text.indexOf("ask('A8-pass1'");
-  const loopIndex = text.indexOf('for (const batch of chunk(modules, cap))');
+  const loopIndex = text.indexOf('for (const batch of chunk(');
   const awaitIndex = text.indexOf('await pass1Promise');
   assert.ok(pass1Index > -1 && pass1Index < loopIndex);
   assert.ok(awaitIndex > loopIndex);
@@ -52,4 +52,13 @@ test('A5 is sharded and merged deterministically', () => {
   assert.ok(text.includes('artifacts/test-points/'));
   assert.ok(text.includes("ask('A5-plan'"));
   assert.ok(text.includes("ask('A5-merge'"));
+});
+
+test('A6 fans out by test-point chunks with unique case prefixes', () => {
+  const text = WORKFLOW();
+  assert.ok(text.includes('atd_partition_test_points'));
+  assert.ok(text.includes('artifacts/cases/'));
+  assert.ok(text.includes('case_id_prefix'));
+  assert.ok(!text.includes("ask('A6-plan'"));
+  assert.ok(text.includes('chunks'));
 });

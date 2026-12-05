@@ -138,8 +138,10 @@ const a5 = requirePass(
         `然后调用 atd_update_phase --phase A5 --status passed --agent test-point-designer，` +
         `再调用 atd_validate、atd_check_coverage、atd_check_gate G3。` +
         `G3 通过后调用 atd_update_phase --phase A6 --status running --agent module-case-designer，` +
-        `调用 atd_group_modules --run-dir ${runDir}，读取 artifacts/module-plan.json。` +
-        `返回 {"gate":"G3","status":"pass|fail","blockers":[],"modules":[{"name":"...","case_id_prefix":"...","test_point_ids":["..."]}],"max_parallel":${maxParallel}}。`,
+        `调用 atd_group_modules --run-dir ${runDir}，读取 artifacts/module-plan.json，` +
+        `再调用 atd_partition_test_points --run-dir ${runDir} --max-shards ${maxParallel} --chunk-size 12，` +
+        `读取 artifacts/test-point-shards.json。` +
+        `返回 {"gate":"G3","status":"pass|fail","blockers":[],"modules":[{"name":"...","case_id_prefix":"...","test_point_ids":["..."]}],"chunks":[{"shard_id":"...","module":"...","ids":["..."],"case_id_prefix":"..."}],"max_parallel":${maxParallel}}。`,
     ),
   ),
   'A5-merge',
@@ -149,13 +151,23 @@ gates.G3 = a5.gate || 'G3'
 const modules = Array.isArray(a5.modules) ? a5.modules : []
 if (!modules.length) throw new Error('A5-merge 没有返回模块')
 const cap = Math.max(1, Math.min(maxParallel, Number(a5.max_parallel) || maxParallel))
+const chunks =
+  Array.isArray(a5.chunks) && a5.chunks.length > 0
+    ? a5.chunks
+    : modules.map((module) => ({
+        shard_id: module.name,
+        module: module.name,
+        ids: module.test_point_ids || [],
+        case_id_prefix: module.case_id_prefix,
+      }))
 
-function modulePrompt(module) {
-  const points = (module.test_point_ids || []).join(', ')
-  return `${rolePrompt('a6')}\n先调用 atd_update_module --phase A6 --module ${module.name} --status running --agent module-case-designer。模块：${module.name}\n用例 ID 前缀：` +
-    `${module.case_id_prefix}\n测试点 ID：${points}\n只把本模块的用例写到 ` +
-    `artifacts/cases/${module.name}.json，然后调用 atd_update_module --phase A6 --module ${module.name} --status passed --agent module-case-designer。返回 ` +
-    `{"status":"pass","module":"${module.name}"}。`
+function chunkPrompt(chunkItem) {
+  const points = (chunkItem.ids || []).join(', ')
+  const moduleName = chunkItem.module || 'unassigned'
+  return `${rolePrompt('a6')}\n先调用 atd_update_module --phase A6 --module ${moduleName} --status running --agent module-case-designer。模块：${moduleName}\n分片：${chunkItem.shard_id}\n用例 ID 前缀：` +
+    `${chunkItem.case_id_prefix}\n测试点 ID：${points}\n只把本分片的用例写到 ` +
+    `artifacts/cases/${chunkItem.shard_id}.json，然后调用 atd_update_module --phase A6 --module ${moduleName} --status passed --agent module-case-designer。返回 ` +
+    `{"status":"pass","shard_id":"${chunkItem.shard_id}"}。`
 }
 
 const riskPromise = ask(
@@ -173,15 +185,15 @@ const pass1Promise = (async () => {
   return await ask('A8-pass1', sanitizePrompt)
 })()
 
-for (const batch of chunk(modules, cap)) {
-  phase('A6 模块用例')
+for (const batch of chunk(chunks, cap)) {
+  phase('A6 分片用例')
   const results = await parallel(
-    batch.map((module) => () => ask(`A6:${module.name}`, modulePrompt(module))),
+    batch.map((item) => () => ask(`A6:${item.shard_id}`, chunkPrompt(item))),
   )
   results.forEach((text, index) => {
-    requirePass(parseJson(text), `A6:${batch[index].name}`)
+    requirePass(parseJson(text), `A6:${batch[index].shard_id}`)
   })
-  log(`已完成 ${batch.length} 个模块设计器`)
+  log(`已完成 ${batch.length} 个用例分片`)
 }
 
 requirePass(parseJson(await pass1Promise), 'A8-pass1')
