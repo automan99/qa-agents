@@ -153,3 +153,19 @@ test('review, hitl, and phase-advance semantics are in the contract', () => {
     assert.ok(names.has(name), name);
   }
 });
+
+test('automation coverage tool is in the contract', () => {
+  const contract = JSON.parse(
+    readFileSync(repoPath('tools', 'atd', 'tool_contract.json'), 'utf8'),
+  ) as {
+    contract_version: string;
+    tools: Array<{ name: string; inputs: string[]; outputs: string[] }>;
+  };
+  assert.equal(contract.contract_version, '1.17');
+  const coverage = contract.tools.find(
+    (tool) => tool.name === 'atd.build_automation_coverage',
+  );
+  assert.ok(coverage);
+  assert.ok(coverage.inputs.includes('run_dir'));
+  assert.ok(coverage.outputs.includes('automation-coverage-ir.json'));
+});

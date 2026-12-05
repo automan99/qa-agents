@@ -1,0 +1,53 @@
+{
+  "artifact_id": "EXIR-COV-1",
+  "artifact_type": "execution_report_ir",
+  "schema_version": "1.0",
+  "project_id": "P-COV",
+  "task_id": "T-COV",
+  "source_refs": [{ "artifact_type": "code_manifest", "path": "artifacts/code-manifest.json" }],
+  "created_by": "test",
+  "created_at": "2026-12-05T10:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "status": "draft",
+  "quality_status": "pending",
+  "runs": [
+    {
+      "run_id": "RUN-1",
+      "adapter": "mock-pytest",
+      "adapter_version": "1",
+      "engine": "pytest",
+      "engine_version": null,
+      "env_fingerprint": null,
+      "code_manifest_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "started_at": "2026-12-05T10:00:00Z",
+      "finished_at": "2026-12-05T10:01:00Z",
+      "results": [
+        {
+          "case_id": "TC-1",
+          "code_artifact": "tests/orders/test_tc_1.py",
+          "status": "passed",
+          "duration_ms": 1,
+          "failure_category": null,
+          "skip_reason": null,
+          "message": null,
+          "evidence": [],
+          "retry_of": null
+        },
+        {
+          "case_id": "TC-2",
+          "code_artifact": "tests/orders/test_tc_2.py",
+          "status": "passed",
+          "duration_ms": 1,
+          "failure_category": null,
+          "skip_reason": null,
+          "message": null,
+          "evidence": [],
+          "retry_of": null
+        }
+      ],
+      "artifacts": [],
+      "metadata": {}
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+agent:
+  id: automation-keyword-implementer
+  name: 自动化关键字实现器（Automation Keyword Implementer）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - automation-code-standard
+      - automation-design
+    optional:
+      - automation-planning
+  methods:
+    required: []
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - keyword_ir
+      - interface_ir
+      - automation_design_ir
+      - automation_plan_ir
+      - code_manifest
+    exclude:
+      - full_conversation
+      - other_modules_cases
+      - designer_rationale
+  output:
+    schema: keyword-ir.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 1

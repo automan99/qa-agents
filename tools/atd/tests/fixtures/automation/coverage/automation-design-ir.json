@@ -1,0 +1,18 @@
+{
+  "artifact_id": "ADIR-COV-1",
+  "artifact_type": "automation_design_ir",
+  "schema_version": "1.0",
+  "project_id": "P-COV",
+  "task_id": "T-COV",
+  "source_refs": [{ "artifact_type": "test_case_ir", "path": "artifacts/test-case-ir.json" }],
+  "created_by": "test",
+  "created_at": "2026-12-05T10:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "status": "draft",
+  "quality_status": "pending",
+  "capabilities": [],
+  "bindings": [],
+  "case_dispositions": [],
+  "unresolved": []
+}

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { loadRunArtifacts } from './artifacts.js';
 import { appendEvent } from './audit.js';
 import { buildAutomationChangeSet } from './automation_change.js';
+import { buildAutomationCoverage } from './automation_coverage.js';
 import { deriveAutomationDesign, checkAutomationDesignGate } from './automation_design.js';
 import { planIncrementalAutomation } from './automation_incremental.js';
 import { planAutomation } from './automation_plan.js';
@@ -2926,6 +2927,40 @@ function _cmd_automation_change_set(args: Args): number {
   }
 }
 
+/** 把 0..1 的比例输出为整数百分比；非数值按 0 处理。 */
+function _coveragePercent(value: unknown): string {
+  const ratio =
+    typeof value === 'number' && Number.isFinite(value) ? value : 0;
+  return `${Math.round(ratio * 100)}%`;
+}
+
+function _cmd_build_automation_coverage(args: Args): number {
+  try {
+    const { reportPath, report } = buildAutomationCoverage({
+      runDir: String(args.run_dir),
+    });
+    const summary = isDict(report['summary']) ? report['summary'] : {};
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          { report_path: reportPath, summary, report },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(reportPath);
+      console.log(`覆盖义务：共 ${summary['total'] ?? 0} 条`);
+      console.log(`设计覆盖：${_coveragePercent(summary['designed'])}`);
+      console.log(`自动化：${_coveragePercent(summary['automated'])}`);
+      console.log(`验证：${_coveragePercent(summary['verified'])}`);
+    }
+    return 0;
+  } catch (error) {
+    console.error(`build-automation-coverage：${errText(error)}`);
+    return 1;
+  }
+}
+
 /** 读取运行内产物记录的 `code_root`（相对 runDir）；缺失时返回 undefined。 */
 function _artifactCodeRoot(
   runDir: string,
@@ -4444,6 +4479,15 @@ const COMMANDS: CliCommand[] = [
     run: _cmd_automation_change_set,
     options: [
       opt('baseline-dir', { required: true }),
+      opt('run-dir', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'build-automation-coverage',
+    help: '从既有产物推导 designed/automated/verified 三层覆盖台账',
+    run: _cmd_build_automation_coverage,
+    options: [
       opt('run-dir', { required: true }),
       opt('json', { kind: 'flag' }),
     ],

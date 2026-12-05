@@ -367,6 +367,12 @@
       "argv": ["node", "tools/atd/cli.js", "set-hitl"],
       "inputs": ["root", "project_id", "enable?", "disable?"],
       "outputs": ["hitl_config"]
+    },
+    {
+      "name": "atd.build_automation_coverage",
+      "argv": ["node", "tools/atd/cli.js", "build-automation-coverage"],
+      "inputs": ["run_dir"],
+      "outputs": ["automation-coverage-ir.json"]
     }
   ]
 }

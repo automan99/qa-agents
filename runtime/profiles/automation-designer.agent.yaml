@@ -1,0 +1,40 @@
+agent:
+  id: automation-designer
+  name: 自动化设计器（Automation Designer）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - automation-design
+      - automation-planning
+    optional:
+      - coverage-analysis
+  methods:
+    required: []
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - test_case_ir
+      - interface_ir
+      - keyword_ir
+      - automation_design_ir
+    exclude:
+      - full_conversation
+      - other_modules_cases
+      - designer_rationale
+  output:
+    schema: automation-design-ir.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 1

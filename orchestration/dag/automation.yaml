@@ -1,0 +1,137 @@
+id: automation
+version: 1.0.0
+description: 自动化测试设计、生成、执行与证据回灌 DAG（目标编排形态）。
+nodes:
+  - id: E1
+    name: automation-design
+    agent: automation-designer
+    depends_on: []
+    outputs:
+      - automation-design-ir.json
+    gate_after: E-G1
+  - id: E2
+    name: capability-resolution
+    agent: tool-plane
+    depends_on:
+      - E1
+    outputs:
+      - automation-design-ir.json
+      - keyword-ir.json
+  - id: E3
+    name: automation-plan
+    agent: tool-plane
+    depends_on:
+      - E2
+    outputs:
+      - automation-plan-ir.json
+    gate_after: E-G1
+  - id: E3.5
+    name: environment-profile
+    agent: automation-designer
+    depends_on:
+      - E1
+    status: pending
+    note: environment-profile-ir 尚未接入工具平面；节点保留为目标形态，执行时跳过。
+    outputs:
+      - environment-profile-ir.json
+  - id: E4
+    name: scaffold
+    agent: tool-plane
+    depends_on:
+      - E3
+    outputs:
+      - code-manifest.json
+  - id: E5
+    name: code-generation
+    agent: automation-code-generator
+    depends_on:
+      - E4
+    parallel_group: modules
+    fan_out: by_module
+    outputs:
+      - code-manifest.json
+      - workspace/code/
+  - id: E6
+    name: keyword-implementation
+    agent: automation-keyword-implementer
+    depends_on:
+      - E4
+    parallel_group: keywords
+    fan_out: by_keyword
+    outputs:
+      - keyword-ir.json
+  - id: E7
+    name: code-validation
+    agent: tool-plane
+    depends_on:
+      - E5
+      - E6
+    outputs:
+      - code-manifest.json
+    gate_after: E-G2
+  - id: E8
+    name: environment-preflight
+    agent: tool-plane
+    depends_on:
+      - E3.5
+      - E7
+    outputs:
+      - preflight-report-ir.json
+  - id: E9
+    name: execution
+    agent: automation-execution-analyst
+    depends_on:
+      - E8
+    outputs:
+      - execution-report-ir.json
+    gate_after: E-G3
+  - id: E10
+    name: failure-triage
+    agent: automation-debugger
+    depends_on:
+      - E9
+    outputs:
+      - execution-report-ir.json
+      - code-manifest.json
+  - id: E11
+    name: automation-review
+    agent: automation-reviewer
+    depends_on:
+      - E10
+    outputs:
+      - automation-review-report.json
+    gate_after: E-G4
+  - id: E12
+    name: seal-and-publish
+    agent: tool-plane
+    depends_on:
+      - E11
+    outputs:
+      - automation-baseline-manifest.json
+      - publish-record.json
+    gate_after: E-G5
+gates:
+  - id: E-G1
+    after:
+      - E1
+      - E3
+  - id: E-G2
+    after: E7
+  - id: E-G3
+    after: E9
+  - id: E-G4
+    after: E11
+  - id: E-G5
+    after: E12
+repair_loop:
+  after: E11
+  max_rounds: 2
+  targets:
+    - E7
+    - E8
+    - E10
+  gate: E-G4
+notes:
+  - E-G5 与发布（E12）尚未实现；当前工具平面只计算到 E-G4。
+  - E4/E8/E9 目前由 CLI 驱动（scaffold-automation / preflight-execution / execute-automation），尚未由工具平面编排。
+  - 本 DAG 是目标编排形态；当前可执行路径是 packaging/dsh/workflows/automation.workflow.js 的顺序工作流。

@@ -52,7 +52,7 @@
     },
     "plugin_composition": {
       "status": "native",
-      "note": "已使用 @deepseek-ai/dsh@0.2.2-rc.5 和 dsh-tools 0.0.1-rc.1 验证 profile 组合与真实 apply()（当前 registry 为 76 个工具、65 个技能、2 个 hook、5 个工作流工具；atd_console 加入后需重跑宿主级 apply）。"
+      "note": "已使用 @deepseek-ai/dsh@0.2.2-rc.5 和 dsh-tools 0.0.1-rc.1 验证 profile 组合与真实 apply()（当前 registry 为 77 个工具、67 个技能、2 个 hook、7 个工作流工具；atd_console 加入后需重跑宿主级 apply）。"
     },
     "compaction": {
       "status": "native",

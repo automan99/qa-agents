@@ -1,0 +1,53 @@
+{
+  "artifact_id": "COIR-COV-1",
+  "artifact_type": "coverage_obligation_ir",
+  "schema_version": "1.0",
+  "project_id": "P-COV",
+  "task_id": "T-COV",
+  "source_refs": [{ "document": "PRD-1" }],
+  "created_by": "test",
+  "created_at": "2026-12-05T10:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "status": "draft",
+  "quality_status": "pending",
+  "catalog_version": "1",
+  "generator_version": "1",
+  "generated_at": "2026-12-05T10:00:00Z",
+  "obligations": [
+    {
+      "obligation_id": "COB-FUNCTIONAL-001",
+      "origin": "catalog",
+      "family": "FUNCTIONAL",
+      "dimension_id": "DIM-ORDER-CREATE",
+      "coverage_item": "Create an order",
+      "technique": "equivalence",
+      "target": { "module": "orders" },
+      "risk_level": "HIGH",
+      "required_evidence": [],
+      "source_refs": [{ "document": "PRD-1" }],
+      "status": "covered",
+      "covered_by": { "test_point_ids": ["TP-1"], "test_case_ids": ["TC-1"] },
+      "disposition": null
+    },
+    {
+      "obligation_id": "COB-FUNCTIONAL-002",
+      "origin": "catalog",
+      "family": "FUNCTIONAL",
+      "dimension_id": "DIM-ORDER-VALIDATE",
+      "coverage_item": "Reject an empty order",
+      "technique": "boundary-value",
+      "target": { "module": "orders" },
+      "risk_level": "MEDIUM",
+      "required_evidence": [],
+      "source_refs": [{ "document": "PRD-1" }],
+      "status": "covered",
+      "covered_by": { "test_point_ids": ["TP-2"], "test_case_ids": ["TC-2"] },
+      "disposition": null
+    }
+  ],
+  "summary": { "total": 2, "covered": 2 },
+  "gaps": [],
+  "exclusions": [],
+  "source_artifact_hashes": {}
+}
