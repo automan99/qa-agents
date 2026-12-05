@@ -289,8 +289,11 @@ function readRun(runDir) {
   if (!existsSync(file)) return null
   try {
     return JSON.parse(readFileSync(file, 'utf8'))
-  } catch {
-    return null
+  } catch (error) {
+    throw new Error(
+      `run.json 不可读（${file}）：` +
+        `${error instanceof Error ? error.message : String(error)}`,
+    )
   }
 }
 
@@ -797,20 +800,13 @@ async function resumeWorkflow(config, ctx, exec, args) {
     )
   }
 
-  const stoppedSegment = config.segments.find(
-    (segment) => segment.stage === stage && segment.phase === phase,
+  // 用 run.json.phases 重新推导首个未完成段，而不是简单地取“评审段之后”。
+  // 这样重复调用 resume 不会重跑已完成的段；stale 重审后也能直接跳到
+  // seg4 中尚未完成的 A8。
+  const runAfter = readRun(runDir)
+  const nextIndex = config.segments.findIndex(
+    (segment) => !segmentDone(runAfter, segment),
   )
-  let nextIndex
-  if (stoppedSegment) {
-    nextIndex = config.segments.indexOf(stoppedSegment) + 1
-  } else if (targetSegment) {
-    nextIndex = config.segments.indexOf(targetSegment)
-  } else {
-    const runAfter = readRun(runDir)
-    nextIndex = config.segments.findIndex(
-      (segment) => !segmentDone(runAfter, segment),
-    )
-  }
 
   if (nextIndex === -1 || nextIndex >= config.segments.length) {
     return {
@@ -821,7 +817,6 @@ async function resumeWorkflow(config, ctx, exec, args) {
     }
   }
 
-  const runAfter = readRun(runDir)
   const nextSegment = config.segments[nextIndex]
   const firstUnpassed = nextSegment.phases.find(
     (item) => phaseStatus(runAfter, item) !== 'passed',

@@ -312,6 +312,20 @@ test('design run stops at an enabled requirement gate and resume continues', asy
     'design-seg5',
   ]);
   assert.equal(phaseStatus(runDir, 'A1'), 'passed');
+
+  // 重复调用 resume 不应重跑已完成的段。
+  const repeated = await resumeDesignWorkflow(engine.ctx, exec, {
+    run_dir: runDir,
+    segment: 'seg1',
+  });
+  assert.equal(repeated.status, 'completed');
+  assert.deepEqual(engine.started, [
+    'design-seg1',
+    'design-seg2',
+    'design-seg3',
+    'design-seg4',
+    'design-seg5',
+  ]);
 });
 
 test('design run starts at the first unfinished segment', async (t) => {
