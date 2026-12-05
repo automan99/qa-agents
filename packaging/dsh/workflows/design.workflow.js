@@ -1,3 +1,7 @@
+// LEGACY-COMPAT：本文件是冻结的兼容性遗留脚本，当前 DSH 运行时不再加载它。
+// lib/workflow.js 使用 design-seg1..seg5 分段执行；保留本文件仅供历史参考与
+// bundle 检查。HITL 阶段（A1/A3/A5/A8）的 passed 迁移必须由 open-review
+// 和 resume 工具完成，不得在评审通过前写入。
 const runDir = args.run_dir
 const prompts = args.prompts || {}
 const maxParallel = Math.max(1, Number(args.max_parallel) || 4)
@@ -87,8 +91,8 @@ const a3a4 = requirePass(
         `先调用 atd_update_phase --phase A3 --status running --agent test-strategist，` +
         `调用 atd_select_methods --run-dir ${runDir}，写出 strategy-ir.json，` +
         `调用 atd_validate 和 atd_check_gate G2。` +
-        `只有 G2 通过才调用 atd_update_phase A3 passed、` +
-        `atd_update_phase --phase A4 --status running --agent test-modeler，` +
+        `只有 G2 通过才继续；A3 的阶段状态由 open-review 或 resume 推进，不要提前写入。` +
+        `随后调用 atd_update_phase --phase A4 --status running --agent test-modeler，` +
         `写出 test-model-ir.json，调用 atd_validate，再调用 atd_update_phase A4 passed。` +
         `返回 {"gate":"G2","status":"pass|fail","blockers":[]}。`,
     ),
@@ -137,7 +141,7 @@ const a5 = requirePass(
   parseJson(
     await ask('A5-merge',
       `${common}\n调用 atd_merge_test_points --run-dir ${runDir}，` +
-        `然后调用 atd_update_phase --phase A5 --status passed --agent test-point-designer，` +
+        `A5 的阶段状态由 open-review 或 resume 推进，不要提前写入；` +
         `再调用 atd_validate、atd_check_coverage、atd_check_gate G3。` +
         `G3 通过后调用 atd_update_phase --phase A6 --status running --agent module-case-designer，` +
         `调用 atd_group_modules --run-dir ${runDir}，读取 artifacts/module-plan.json，` +
