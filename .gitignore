@@ -2,6 +2,7 @@ dist/
 node_modules/
 tools/atd/dist/
 .atd/
+lingce-report/
 .superpowers/
 console/node_modules/
 console/dist/

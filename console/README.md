@@ -1,6 +1,27 @@
 # ATD Console
 
-本地 Web 控制台：运行/代理/产物/规则/能力/设置。它只读运行数据，规则编辑是唯一写操作。
+本地 Web 控制台：运行 / 产品 / Agent / 技能 / 规则 / 设置。
+运行态只读工具面；规则编辑是唯一写操作；产品页只读仓库根目录中的正式产物。
+
+## 产品根与产品页
+
+- `--root` 必须是 `<productRoot>/.atd`；`productRoot = dirname(root)` 是启动时的工作仓库。
+- `pluginRoot` 是插件资产根（`tools/atd`、内置 `rules/`、`console/web/dist`、capabilities、agents/skills），与控制台源码分离。
+- 产品页读取 `productRoot` 下的四个目录，默认 `cases/`、`specs/`、`keywords/`、`resources/`；可用
+  `--product-dirs cases,specs,keywords,resources` 改名。
+- 产品面只读：控制台不编辑正式产物、不执行 pytest、不写 `.atd` 或产品目录。
+- 只读 API：
+  - `GET /api/product/overview`
+  - `GET /api/product/requirements`
+  - `GET /api/product/requirement?path=<需求>`
+  - `GET /api/product/cases?requirement=<需求>`
+  - `GET /api/product/case?requirement=<需求>&file=<文件>&id=<用例>`
+  - `GET /api/product/script?requirement=<需求>&file=<文件>`
+  - `GET /api/product/file?kind=design|keyword|resource&path=<文件>`
+- 所有产品 API 都要求 `x-atd-token`；相对路径经安全校验，拒绝 `..` 和符号链接逃逸。
+- P0 不做入库 / promotion；`draftCount` / `publishedCount` / `linkedRun` 为 `null`，页面显示
+  「未知 / 未关联」。
+- 内容区全宽；默认首页暂为运行列表，P1 会切到工作台。
 
 ## 规则来源与写入
 
@@ -40,8 +61,12 @@ npm --prefix console/web run dev    # 前端，Vite 代理 /api 到 5174
 ```bash
 npm --prefix console run build        # esbuild 单文件 dist/main.js
 npm --prefix console/web run build    # 前端静态资源 dist/
-node console/dist/main.js --root .atd --rules-root ./rules
+node console/dist/main.js --root /path/to/product/.atd
+node console/dist/main.js --root /path/to/product/.atd \
+  --product-dirs cases,specs,keywords,resources
 ```
+
+`--rules-root` 可覆盖规则覆盖层，默认是 `productRoot/rules`。
 
 `main.js` 会写入 `.atd/console.json`（0600）：
 

@@ -1,0 +1,2955 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>灵测平台 · 需求确认原型</title>
+<style>
+  :root {
+    --bg: #0a0a0b;
+    --canvas: #0a0a0b;
+    --surface: #141416;
+    --surface-2: #19191c;
+    --surface-muted: #1e1e21;
+    --sidebar: #0f0f11;
+    --border: #2a2a2d;
+    --border-strong: #3a3a3d;
+    --text: #f5f5f7;
+    --text-muted: #98989f;
+    --text-faint: #77777e;
+    --accent: #4a6cf7;
+    --accent-soft: #1b2340;
+    --accent-ink: #b4c4ff;
+    --success: #30d158;
+    --success-soft: #12301f;
+    --warning: #ffd60a;
+    --warning-soft: #332b0d;
+    --danger: #ff453a;
+    --danger-soft: #3a1614;
+    --neutral: #b6b6bd;
+    --neutral-soft: #26262a;
+    --track: #3c4047;
+    --radius: 14px;
+    --radius-lg: 20px;
+    --sidebar-width: 232px;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 14px 40px rgba(0,0,0,.35);
+    --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+  html[data-theme="light"] {
+    --bg: #f5f5f7;
+    --canvas: #f5f5f7;
+    --surface: #ffffff;
+    --surface-2: #fafafc;
+    --surface-muted: #f0f0f3;
+    --sidebar: #fbfbfd;
+    --border: #e5e5ea;
+    --border-strong: #d2d2d7;
+    --text: #1d1d1f;
+    --text-muted: #6e6e73;
+    --text-faint: #86868b;
+    --accent: #2b5ce6;
+    --accent-soft: #eaf0ff;
+    --accent-ink: #1e47c7;
+    --success: #248a3d;
+    --success-soft: #e8f8ee;
+    --warning: #9a5b00;
+    --warning-soft: #fff4dc;
+    --danger: #d70015;
+    --danger-soft: #ffe9e9;
+    --neutral: #6e6e73;
+    --neutral-soft: #ececef;
+    --track: #c7c7cd;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 10px 30px rgba(0,0,0,.05);
+  }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  *::-webkit-scrollbar { width: 10px; height: 10px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: var(--border-strong); background-clip: padding-box; }
+  html { scroll-behavior: smooth; color-scheme: dark; }
+  html[data-theme="light"] { color-scheme: light; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: var(--font-sans); font-size: 13.5px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: inherit; text-decoration: none; }
+  ::selection { background: var(--accent-soft); color: var(--accent-ink); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mono { font-family: var(--font-mono); font-variant-ligatures: none; }
+  .muted { color: var(--text-muted); }
+  .faint { color: var(--text-faint); }
+  .app { display: flex; min-height: 100vh; }
+  .sidebar {
+    position: sticky; top: 0; display: flex; height: 100vh; width: var(--sidebar-width);
+    flex-shrink: 0; flex-direction: column; border-right: 1px solid var(--border);
+    background: var(--sidebar); padding: 16px 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 20px; }
+  .brand-mark {
+    display: grid; width: 32px; height: 32px; place-items: center; border-radius: 10px;
+    background: var(--accent); color: #fff; font-size: 13px; font-weight: 600;
+  }
+  .brand-name { font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
+  .brand-sub { font-size: 10.5px; color: var(--text-muted); }
+  .nav { display: flex; flex: 1; flex-direction: column; gap: 20px; }
+  .nav-group { display: flex; flex-direction: column; gap: 2px; }
+  .nav-label { padding: 0 10px 6px; font-size: 10px; font-weight: 500; letter-spacing: .04em; color: var(--text-faint); }
+  .nav-link {
+    display: flex; height: 34px; align-items: center; gap: 10px; border: 1px solid transparent;
+    border-radius: 9px; padding: 0 10px; font-size: 13px; color: var(--text-muted);
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
+  }
+  .nav-link:hover { background: var(--surface-muted); color: var(--text); }
+  .nav-link.active {
+    border-color: var(--border); background: var(--surface); color: var(--text);
+    font-weight: 500; box-shadow: 0 1px 2px rgba(0,0,0,.08);
+  }
+  .nav-link svg { flex-shrink: 0; opacity: .9; }
+  .nav-count {
+    margin-left: auto; border-radius: 999px; background: var(--warning-soft); color: var(--warning);
+    padding: 0 7px; font-size: 10.5px; font-weight: 600; line-height: 17px;
+  }
+  .nav-count.accent { background: var(--accent-soft); color: var(--accent-ink); }
+  .sidebar-foot { border-top: 1px solid var(--border); padding-top: 10px; }
+  .foot-user { display: flex; align-items: center; gap: 8px; padding: 8px 10px 0; font-size: 10.5px; color: var(--text-muted); }
+  .avatar {
+    display: grid; width: 22px; height: 22px; place-items: center; border-radius: 50%;
+    background: var(--text); color: var(--bg); font-size: 9px; font-weight: 600;
+  }
+  .main { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+  .topbar {
+    position: sticky; top: 0; z-index: 20; display: flex; height: 52px; align-items: center;
+    justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--border);
+    padding: 0 28px; background: color-mix(in srgb, var(--canvas) 80%, transparent);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  }
+  .crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; color: var(--text-muted); }
+  .crumbs b { font-weight: 500; color: var(--text); }
+  .crumb-sep { color: var(--text-faint); }
+  .top-actions { display: flex; flex-shrink: 0; align-items: center; gap: 8px; }
+  .proto-tag {
+    border: 1px dashed var(--border-strong); border-radius: 999px; padding: 2px 8px;
+    font-size: 10.5px; color: var(--text-faint); white-space: nowrap;
+  }
+  .search-btn {
+    display: flex; height: 30px; width: 200px; align-items: center; gap: 8px;
+    border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2);
+    padding: 0 10px; font-size: 11.5px; color: var(--text-faint);
+  }
+  .search-btn:hover { border-color: var(--border-strong); color: var(--text-muted); }
+  .search-btn kbd { margin-left: auto; border: 1px solid var(--border); border-radius: 5px; padding: 0 5px; font-family: var(--font-mono); font-size: 9px; }
+  .icon-btn {
+    display: grid; width: 30px; height: 30px; place-items: center; border: 1px solid var(--border);
+    border-radius: 9px; background: transparent; color: var(--text-muted);
+  }
+  .icon-btn:hover { background: var(--surface-muted); color: var(--text); }
+  .content { width: 100%; margin: 0 auto; padding: 24px 28px 48px; }
+  .content.wide { max-width: none; padding: 24px 28px 48px; }
+  .run-main { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .artifact-review { display: grid; grid-template-columns: 200px minmax(0,1fr); min-height: 300px; }
+  .artifact-tree { border-right: 1px solid var(--border); padding: 10px 8px; }
+  .tree-root, .tree-node { display: flex; align-items: center; gap: 7px; border-radius: 7px; padding: 6px 7px; cursor: pointer; font-size: 12px; color: var(--text-muted); }
+  .tree-root:hover, .tree-node:hover { background: var(--surface-muted); color: var(--text); }
+  .tree-root.active, .tree-node.active { background: var(--accent-soft); color: var(--accent-ink); }
+  .tree-chevron { width: 10px; flex-shrink: 0; font-size: 9px; color: var(--text-faint); }
+  .tree-label { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tree-count { font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); }
+  .tree-module { margin-left: 14px; }
+  .tree-leaves { display: flex; flex-direction: column; gap: 1px; margin: 2px 0 4px 18px; }
+  .tree-leaf { border: none; border-radius: 6px; background: transparent; padding: 3px 6px; font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); text-align: left; }
+  .tree-leaf:hover { background: var(--surface-muted); color: var(--text); }
+  .artifact-items { min-width: 0; display: flex; flex-direction: column; }
+  .artifact-items-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 500; }
+  .artifact-items .table { flex: 1; }
+  .artifact-items-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--border); }
+  .selected-row { background: var(--surface-muted); }
+  .gate-item { border-bottom: 1px solid var(--border); }
+  .gate-item:last-child { border-bottom: none; }
+  .gate-summary { display: flex; align-items: center; gap: 10px; width: 100%; border: none; background: transparent; padding: 11px 16px; text-align: left; }
+  .gate-summary:hover { background: var(--surface-muted); }
+  .gate-id { width: 40px; flex-shrink: 0; font-size: 10.5px; color: var(--text-muted); }
+  .gate-name { width: 90px; flex-shrink: 0; font-size: 12.5px; }
+  .gate-chevron { width: 16px; flex-shrink: 0; text-align: center; color: var(--text-faint); }
+  .gate-detail { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border); background: var(--surface-muted); padding: 12px 16px; }
+  .gate-text { font-size: 11.5px; color: var(--text-muted); }
+  .gate-block-title { margin-bottom: 5px; font-size: 10.5px; color: var(--text-faint); }
+  .gate-check { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; }
+  .gate-mark { width: 14px; flex-shrink: 0; font-weight: 600; }
+  .gate-check.fail .gate-mark { color: var(--danger); }
+  .gate-check.pass .gate-mark { color: var(--success); }
+  .gate-check.warn .gate-mark { color: var(--warning); }
+  .gate-table { margin-top: 6px; }
+  .gate-table th, .gate-table td { padding: 7px 8px; }
+  /* 运行页：横向流水线 */
+  .run-tabs { margin: 0 0 14px; }
+  .tab-count { display: inline-flex; min-width: 16px; height: 16px; align-items: center; justify-content: center; margin-left: 5px; border-radius: 999px; background: var(--surface-muted); padding: 0 4px; font-family: var(--font-mono); font-size: 9.5px; color: var(--text-muted); }
+  .tab-count.danger { background: var(--danger-soft); color: var(--danger); }
+  .tab-count.warning { background: var(--warning-soft); color: var(--warning); }
+  .run-stack { display: flex; flex-direction: column; gap: 14px; }
+  .overview-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(330px, 1fr); gap: 14px; align-items: start; }
+  .overview-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .stage-ribbon { display: flex; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+  .stage-chip { flex: 1 0 132px; border: none; border-right: 1px solid var(--border); background: transparent; padding: 12px 14px; text-align: left; }
+  .stage-chip:last-child { border-right: none; }
+  .stage-chip.current { background: var(--accent-soft); }
+  .stage-chip b { display: block; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+  .stage-chip.current b, .stage-chip.done b { color: var(--text); }
+  .stage-chip small { display: block; margin-top: 3px; font-size: 10.5px; color: var(--text-faint); }
+  .stage-chip .gate { margin-top: 7px; padding: 2px 7px; font-size: 10px; }
+  .gate-overview { margin-bottom: 14px; }
+  .gate-summary-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 18px; }
+  .gate-summary-line .item { display: flex; align-items: baseline; gap: 6px; font-size: 12px; color: var(--text-muted); }
+  .gate-summary-line b { font-size: 20px; font-weight: 600; letter-spacing: -.02em; color: var(--text); }
+  .gate-summary-line .item.fail b { color: var(--danger); }
+  .exec-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--border); }
+  .exec-stats > div { background: var(--surface); padding: 11px 14px; }
+  .exec-stats b { display: block; font-size: 21px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; }
+  .exec-stats span { display: block; margin-top: 2px; font-size: 10.5px; color: var(--text-muted); }
+  .exec-modules { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .exec-module { display: grid; grid-template-columns: 88px minmax(80px, 1fr) 64px; align-items: center; gap: 12px; font-size: 11.5px; color: var(--text-muted); }
+  .exec-module .name { color: var(--text); }
+  .exec-module .count { text-align: right; font-family: var(--font-mono); font-size: 10.5px; }
+  .split-bar { display: flex; height: 6px; overflow: hidden; border-radius: 999px; background: var(--track); }
+  .split-bar i { display: block; height: 100%; }
+  .split-bar i.pass { background: var(--success); }
+  .split-bar i.fail { background: var(--danger); }
+  .split-bar i.skip { background: var(--warning); }
+  .split-bar i.idle { background: var(--track); }
+  .exec-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
+  .report-paths { display: flex; flex-direction: column; gap: 2px; }
+  .artifact-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+  .artifact-tile { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); padding: 11px 12px; }
+  .artifact-tile .t-label { font-size: 10.5px; color: var(--text-muted); }
+  .artifact-tile .t-num { margin-top: 6px; font-size: 22px; font-weight: 600; letter-spacing: -.03em; line-height: 1.1; }
+  .artifact-tile .t-meta { margin-top: 3px; font-size: 10px; color: var(--text-faint); }
+  .file-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .file-card { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); padding: 12px 14px; }
+  .file-card .fc-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; }
+  .file-card .fc-head .badge { margin-left: auto; }
+  .file-card .fc-meta { display: flex; gap: 12px; font-size: 10.5px; color: var(--text-faint); }
+  /* 产品 · 仓库用例浏览 */
+  .case-browser { display: grid; grid-template-columns: 288px minmax(0, 1fr); }
+  .case-tree { overflow: auto; max-height: calc(100vh - 240px); border-right: 1px solid var(--border); padding: 10px 8px; }
+  .case-tree .tree-module { margin-left: 4px; }
+  .case-tree .tree-depth-2 { margin-left: 18px; }
+  .case-leaf { display: flex; width: 100%; align-items: baseline; gap: 6px; text-align: left; }
+  .case-leaf.active { background: var(--accent-soft); color: var(--accent-ink); }
+  .case-leaf-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-sans); font-size: 10.5px; color: var(--text-faint); }
+  .case-pane { display: flex; min-width: 0; flex-direction: column; }
+  .case-pane-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border); padding: 15px 18px; }
+  .case-pane-head h2 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
+  .case-pane-head .btn.ghost.sm { margin-bottom: 6px; }
+  .case-pane-body { padding: 16px 18px; }
+  .case-pane-list { flex: 1; min-width: 0; overflow-x: auto; }
+  .case-pane-list .table { min-width: 700px; }
+  .case-list-row { cursor: pointer; }
+  .case-pane-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; border-top: 1px solid var(--border); padding: 10px 18px; }
+  .cd-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; font-size: 11.5px; color: var(--text-muted); }
+  .cd-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-bottom: 16px; }
+  .cd-section { margin-bottom: 16px; }
+  .cd-section h3 { margin: 0 0 6px; font-size: 11px; font-weight: 500; color: var(--text-muted); }
+  .cd-list { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.7; }
+  .cd-list.mono { font-family: var(--font-mono); font-size: 11px; }
+  .cd-kv { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border); padding: 6px 0; font-size: 12px; }
+  .cd-kv:last-child { border-bottom: none; }
+  .cd-kv .k { color: var(--text-muted); }
+  .cd-kv .v { text-align: right; }
+  .cd-steps td { font-size: 12px; }
+  .cd-script-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border: 1px solid var(--border); border-bottom: none; border-radius: 9px 9px 0 0; background: var(--surface-muted); padding: 9px 12px; }
+  .cd-script { margin-top: 0; border-radius: 0 0 9px 9px; max-height: 56vh; }
+  /* 能力 · 方法 / 设置 */
+  .method-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .method-card .card-body { padding: 14px 16px; }
+  .method-card h3 { margin: 0; font-size: 14px; font-weight: 600; }
+  .method-desc { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
+  .method-use { margin-top: 10px; font-size: 11px; color: var(--text-muted); }
+  .method-use .k { margin-right: 6px; color: var(--text-faint); }
+  .method-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
+  .method-foot { display: flex; justify-content: flex-end; margin-top: 10px; }
+  .method-card.is-off { opacity: .6; }
+  .flow-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; }
+  .flow-step { flex: 1 1 200px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted); padding: 10px 12px; }
+  .flow-step b { display: block; font-size: 12px; font-weight: 500; }
+  .flow-step span { display: block; margin-top: 3px; font-size: 11px; color: var(--text-muted); }
+  .flow-arrow { align-self: center; color: var(--text-faint); }
+  .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .settings-diag { grid-column: 1 / -1; }
+  .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); padding: 9px 0; font-size: 12px; }
+  .set-row:last-child { border-bottom: none; }
+  .set-row .k { width: 88px; flex-shrink: 0; color: var(--text-muted); }
+  .set-row .v { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .set-row .btn { margin-left: auto; }
+  .diag-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); padding: 7px 0; font-size: 12px; }
+  .diag-row:last-child { border-bottom: none; }
+  .diag-mark { display: flex; color: var(--success); }
+  .diag-name { width: 110px; flex-shrink: 0; }
+  .diag-detail { color: var(--text-muted); font-size: 11.5px; }
+  /* 能力 · 工作流 / 门禁 / Agent */
+  .stage-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .stage-flow.flow-4col { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .stage-card { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); padding: 12px 14px; }
+  .stage-top { display: flex; align-items: baseline; gap: 8px; }
+  .stage-code { font-size: 10px; color: var(--text-faint); }
+  .stage-card h3 { margin: 0; font-size: 13px; font-weight: 500; }
+  .stage-out { margin: 6px 0 0; font-size: 11.5px; line-height: 1.55; color: var(--text-muted); }
+  .stage-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+  .maintain-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .maintain-item h3 { margin: 0; font-size: 12.5px; font-weight: 500; }
+  .maintain-item p { margin: 5px 0 0; font-size: 11.5px; line-height: 1.6; color: var(--text-muted); }
+  .coverage-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .chain-step { flex: 1 1 120px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted); padding: 9px 12px; }
+  .chain-step b { display: block; font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
+  .chain-step span { display: block; margin-top: 2px; font-size: 10.5px; color: var(--text-muted); }
+  .chain-arrow { color: var(--text-faint); }
+  .gate-catalog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .gate-profile { border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px; }
+  .gate-profile-head { display: flex; align-items: center; gap: 8px; }
+  .gate-profile-head h3 { margin: 0; font-size: 13px; font-weight: 500; }
+  .gate-profile-head .sub { margin-left: auto; font-size: 10.5px; color: var(--text-faint); }
+  .gate-checks { margin: 9px 0 0; padding-left: 17px; font-size: 11.5px; line-height: 1.7; color: var(--text-muted); }
+  .gate-block { margin-top: 9px; font-size: 11.5px; color: var(--text-muted); }
+  .gate-block b { color: var(--danger); font-weight: 500; }
+  .coverage-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .coverage-item { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); padding: 12px 14px; }
+  .coverage-item h3 { margin: 0; font-size: 12px; font-weight: 500; }
+  .coverage-item p { margin: 6px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-muted); }
+  .agent-principles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .agent-principle { border: 1px solid var(--border); border-radius: 10px; background: var(--surface-muted); padding: 12px 14px; }
+  .agent-principle h3 { margin: 0; font-size: 12.5px; font-weight: 500; }
+  .agent-principle p { margin: 6px 0 0; font-size: 11.5px; line-height: 1.6; color: var(--text-muted); }
+  .agent-profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .agent-profile { border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px; }
+  .agent-profile-head { display: flex; align-items: baseline; gap: 8px; }
+  .agent-profile-head .code { font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); }
+  .agent-profile h3 { margin: 0; font-size: 13px; font-weight: 500; }
+  .agent-profile .duty { margin: 7px 0 0; font-size: 12px; line-height: 1.55; color: var(--text-muted); }
+  .agent-rows { display: grid; gap: 4px; margin-top: 10px; }
+  .agent-row { display: flex; gap: 10px; font-size: 11px; }
+  .agent-row .k { width: 36px; flex-shrink: 0; color: var(--text-faint); }
+  .agent-row .v { color: var(--text-muted); }
+  /* 能力 · 经验 */
+  .exp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .exp-card { border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px; }
+  .exp-card h3 { margin: 7px 0 0; font-size: 13.5px; font-weight: 500; }
+  .exp-row { display: flex; gap: 10px; margin-top: 7px; font-size: 11.5px; line-height: 1.6; color: var(--text-muted); }
+  .exp-row .k { width: 32px; flex-shrink: 0; color: var(--text-faint); }
+  .exp-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 10px; }
+  .exp-source { margin-left: auto; }
+
+
+  .fail-list { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+  .fail-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: 11.5px; color: var(--text-muted); }
+  .fail-row .fid { font-family: var(--font-mono); font-size: 10.5px; color: var(--danger); }
+  .artifact-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+  .as-block { display: flex; flex-direction: column; gap: 8px; }
+  .as-title { display: flex; align-items: baseline; justify-content: space-between; font-size: 12.5px; font-weight: 500; }
+  .as-title .mono { font-weight: 400; font-size: 11px; color: var(--text-muted); }
+  .as-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 10.5px; color: var(--text-muted); }
+  .page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+  h1 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 600; letter-spacing: -.03em; }
+  .page-desc { margin: 6px 0 0; max-width: 620px; color: var(--text-muted); font-size: 13px; }
+  .head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .btn {
+    display: inline-flex; height: 34px; align-items: center; justify-content: center; gap: 7px;
+    border: 1px solid transparent; border-radius: 9px; padding: 0 13px; font-size: 12.5px;
+    font-weight: 500; white-space: nowrap; background: transparent; color: var(--text);
+    transition: filter .15s ease, background .15s ease;
+  }
+  .btn.primary { background: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.16); }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.secondary { border-color: var(--border-strong); background: var(--surface); }
+  .btn.secondary:hover { background: var(--surface-muted); }
+  .btn.ghost { color: var(--text-muted); }
+  .btn.ghost:hover { background: var(--surface-muted); color: var(--text); }
+  .btn.danger { background: var(--danger); color: #fff; }
+  .btn.sm { height: 28px; padding: 0 10px; font-size: 11.5px; border-radius: 8px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .grid-2 { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(300px,1fr); gap: 16px; align-items: start; }
+  .stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .card { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border); padding: 14px 18px; }
+  .card-head h2 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+  .card-head .sub { font-size: 11.5px; color: var(--text-muted); }
+  .card-body { padding: 16px 18px; }
+  .card-body.tight { padding: 8px 10px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 2px 8px;
+    font-size: 10.5px; font-weight: 500; white-space: nowrap;
+  }
+  .badge.neutral { background: var(--neutral-soft); color: var(--neutral); }
+  .badge.success { background: var(--success-soft); color: var(--success); }
+  .badge.warning { background: var(--warning-soft); color: var(--warning); }
+  .badge.danger { background: var(--danger-soft); color: var(--danger); }
+  .badge.accent { background: var(--accent-soft); color: var(--accent-ink); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--neutral); }
+  .dot.success { background: var(--success); }
+  .dot.warning { background: var(--warning); }
+  .dot.danger { background: var(--danger); }
+  .dot.accent { background: var(--accent); }
+  .dot.faint { background: var(--track); }
+  .metric-strip { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-bottom: 16px; }
+  .metric { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 12px 14px; }
+  .metric .num { font-size: 22px; font-weight: 600; letter-spacing: -.03em; line-height: 1.1; }
+  .metric .lab { margin-top: 3px; font-size: 11px; color: var(--text-muted); }
+  .todo { display: flex; gap: 12px; align-items: flex-start; padding: 13px 18px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .todo:last-child { border-bottom: none; }
+  .todo:hover { background: var(--surface-muted); }
+  .todo-icon { display: grid; width: 30px; height: 30px; flex-shrink: 0; place-items: center; border-radius: 9px; }
+  .todo-icon.warning { background: var(--warning-soft); color: var(--warning); }
+  .todo-icon.accent { background: var(--accent-soft); color: var(--accent-ink); }
+  .todo-icon.danger { background: var(--danger-soft); color: var(--danger); }
+  .todo-main { min-width: 0; flex: 1; }
+  .todo-title { font-size: 13px; font-weight: 500; }
+  .todo-meta { margin-top: 2px; font-size: 11.5px; color: var(--text-muted); }
+  .todo-side { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .run-row { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .run-row:last-child { border-bottom: none; }
+  .run-row:hover { background: var(--surface-muted); }
+  .run-main { min-width: 0; flex: 1; }
+  .run-title { display: flex; align-items: center; gap: 8px; }
+  .run-title .id { font-size: 11.5px; font-weight: 500; }
+  .run-sub { margin-top: 3px; font-size: 11.5px; color: var(--text-muted); }
+  .meter { height: 4px; overflow: hidden; border-radius: 999px; background: var(--track); }
+  .meter > span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+  .meter.success > span { background: var(--success); }
+  .meter.warning > span { background: var(--warning); }
+  .kv { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .kv:last-child { border-bottom: none; }
+  .kv .k { color: var(--text-muted); }
+  .kv .v { text-align: right; }
+  .table { width: 100%; border-collapse: collapse; }
+  .table th {
+    border-bottom: 1px solid var(--border); padding: 9px 10px; text-align: left;
+    font-size: 10.5px; font-weight: 500; color: var(--text-faint);
+  }
+  .table td { border-bottom: 1px solid var(--border); padding: 11px 10px; font-size: 12.5px; vertical-align: middle; }
+  .table tbody tr { cursor: pointer; }
+  .table tbody tr:hover { background: var(--surface-muted); }
+  .table tbody tr:last-child td { border-bottom: none; }
+  .table .num { text-align: right; }
+  .table .id { font-family: var(--font-mono); font-size: 11.5px; }
+  .run-id { display: flex; flex-direction: column; gap: 1px; }
+  .run-dag { font-size: 10.5px; color: var(--text-faint); }
+  .group-head { display: flex; align-items: center; gap: 8px; padding: 10px 18px 6px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+  .table .group-row td { padding: 9px 18px; border-bottom: 1px solid var(--border); background: var(--surface-muted); font-size: 11px; font-weight: 600; color: var(--text-muted); cursor: default; }
+  .table .group-row .faint { margin-left: 8px; font-weight: 400; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 2px; overflow: hidden; scrollbar-width: none; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+  .tabs::-webkit-scrollbar { display: none; width: 0; height: 0; }
+  .tab {
+    position: relative; border: none; background: transparent; padding: 9px 12px 10px;
+    font-size: 12.5px; color: var(--text-muted); white-space: nowrap;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); font-weight: 500; }
+  .tab.active::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--accent); }
+  .filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .input, .select {
+    height: 32px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+    padding: 0 10px; font-size: 12px; outline: none;
+  }
+  .input:focus, .select:focus { border-color: var(--accent); }
+  .input::placeholder { color: var(--text-faint); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); padding: 2px; }
+  .seg button { border: none; background: transparent; border-radius: 7px; padding: 4px 9px; font-size: 11.5px; color: var(--text-muted); }
+  .seg button.active { background: var(--surface-muted); color: var(--text); font-weight: 500; }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); }
+  .check input { accent-color: var(--accent); }
+  input[type="checkbox"] { display: inline-grid; width: 14px; height: 14px; margin: 0; appearance: none; place-content: center; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface); }
+  input[type="checkbox"]:checked { border-color: var(--accent); background: var(--accent); }
+  input[type="checkbox"]:checked::after { content: ""; width: 7px; height: 4px; border-left: 2px solid #fff; border-bottom: 2px solid #fff; transform: rotate(-45deg) translateY(-1px); }
+  input[type="checkbox"]:disabled { opacity: .45; }
+  .stage-rail { display: flex; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+  .stage { position: relative; min-width: 132px; flex: 1; padding: 20px 14px 14px; border-right: 1px solid var(--border); }
+  .stage:last-child { border-right: none; }
+  .stage .node { position: absolute; top: -5px; left: 14px; width: 9px; height: 9px; border: 1.5px solid var(--track); border-radius: 50%; background: var(--surface); }
+  .stage.done .node { border-color: var(--success); background: var(--success); }
+  .stage.current .node { border-color: var(--accent); background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+  .stage-name { font-size: 12.5px; font-weight: 500; }
+  .stage-meta { margin-top: 3px; font-size: 10.5px; color: var(--text-muted); }
+  .gate-strip { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+  .gate { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; border: 1px solid var(--border); padding: 4px 10px; font-size: 11px; color: var(--text-muted); }
+  .gate.pass { border-color: transparent; background: var(--success-soft); color: var(--success); }
+  .gate.fail { border-color: transparent; background: var(--danger-soft); color: var(--danger); }
+  .gate.running { border-color: transparent; background: var(--accent-soft); color: var(--accent-ink); }
+  .gate.pending { border-color: var(--border); color: var(--text-faint); }
+  .callout { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-muted); padding: 12px 14px; font-size: 12px; color: var(--text-muted); }
+  .callout.warning { border-color: var(--warning); background: var(--warning-soft); color: var(--text); }
+  .callout.danger { border-color: var(--danger); background: var(--danger-soft); color: var(--text); }
+  .callout.success { border-color: var(--success); background: var(--success-soft); color: var(--text); }
+  .review-row { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--border); }
+  .review-row:last-child { border-bottom: none; }
+  .review-row:hover { background: var(--surface-muted); }
+  .review-row .rid { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+  .review-row .rtitle { min-width: 0; flex: 1; font-size: 12.5px; }
+  .mark-btn {
+    display: grid; width: 26px; height: 26px; flex-shrink: 0; place-items: center;
+    border: 1px solid var(--border-strong); border-radius: 50%; background: transparent;
+    color: var(--text-muted); font-size: 14px;
+  }
+  .mark-btn.marked { border-color: var(--danger); color: var(--danger); background: var(--danger-soft); }
+  .review-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 12px 16px; margin-top: 14px; }
+  .artifact-layout { display: grid; grid-template-columns: 150px minmax(0,1fr); gap: 16px; }
+  .artifact-nav { display: flex; flex-direction: column; gap: 4px; }
+  .artifact-item { display: flex; align-items: center; justify-content: space-between; border: 1px solid transparent; border-radius: 8px; padding: 7px 9px; font-size: 12px; color: var(--text-muted); text-align: left; }
+  .artifact-item:hover { background: var(--surface-muted); color: var(--text); }
+  .artifact-item.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
+  .log-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; border-bottom: 1px solid var(--border); padding: 8px 4px; font-size: 11.5px; }
+  .log-row:nth-child(odd) { background: var(--surface-muted); }
+  .log-row:last-child { border-bottom: none; }
+  .log-time { font-family: var(--font-mono); color: var(--text-muted); }
+  .agent-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+  .agent-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-muted); padding: 13px 14px; }
+  .agent-card h3 { margin: 0; font-size: 12.5px; font-weight: 500; }
+  .agent-card .role { margin-top: 2px; font-size: 11px; color: var(--text-muted); }
+  .agent-card .task { margin-top: 9px; font-size: 11.5px; }
+  .req-row { display: flex; align-items: center; gap: 14px; padding: 13px 18px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .req-row:last-child { border-bottom: none; }
+  .req-row:hover { background: var(--surface-muted); }
+  .req-path { min-width: 0; flex: 1.2; }
+  .req-path .p { font-size: 12.5px; font-weight: 500; }
+  .req-path .s { margin-top: 2px; font-size: 11px; color: var(--text-muted); }
+  .req-cell { width: 96px; flex-shrink: 0; font-size: 11.5px; color: var(--text-muted); }
+  .req-cell b { display: block; font-size: 12.5px; font-weight: 500; color: var(--text); }
+  .req-cell .meter { margin-top: 5px; }
+  .req-flag { width: 84px; flex-shrink: 0; }
+  .doc-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+  .doc-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-muted); padding: 14px; }
+  .doc-card .file { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
+  .doc-card h3 { margin: 5px 0 0; font-size: 13px; font-weight: 500; }
+  .doc-card .preview { margin-top: 8px; font-size: 11.5px; line-height: 1.55; color: var(--text-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .doc-card .foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 10.5px; color: var(--text-faint); }
+  .case-row { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--border); padding: 10px 18px; cursor: pointer; }
+  .case-row:last-child { border-bottom: none; }
+  .case-row:hover { background: var(--surface-muted); }
+  .case-row .cid { width: 82px; flex-shrink: 0; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted); }
+  .case-row .ctitle { min-width: 0; flex: 1; font-size: 12.5px; }
+  .case-row .cmod { width: 88px; flex-shrink: 0; font-size: 11px; color: var(--text-muted); }
+  .script-row { border-bottom: 1px solid var(--border); padding: 12px 18px; }
+  .script-row:last-child { border-bottom: none; }
+  .script-row .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .script-row .fname { font-family: var(--font-mono); font-size: 11.5px; }
+  .code {
+    margin: 9px 0 0; overflow-x: auto; border: 1px solid var(--border); border-radius: 9px;
+    background: var(--bg); padding: 10px 12px; font-family: var(--font-mono); font-size: 10.5px;
+    line-height: 1.6; color: var(--text-muted); white-space: pre;
+  }
+  .code .k { color: var(--accent-ink); }
+  .code .s { color: var(--success); }
+  .provenance { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-muted); padding: 9px 12px; font-size: 11px; color: var(--text-muted); }
+  .provenance .mono { color: var(--text); }
+  .promo-layout { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(280px,.85fr); gap: 16px; align-items: start; }
+  .promo-section { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+  .promo-section + .promo-section { margin-top: 14px; }
+  .promo-section .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--border); padding: 13px 16px; }
+  .promo-section .head h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .promo-section .body { padding: 14px 16px; }
+  .promo-group { display: flex; align-items: flex-start; gap: 10px; border-bottom: 1px solid var(--border); padding: 10px 0; }
+  .promo-group:first-child { padding-top: 0; }
+  .promo-group:last-child { border-bottom: none; padding-bottom: 0; }
+  .promo-group.disabled { opacity: .55; }
+  .promo-group .gmain { min-width: 0; flex: 1; }
+  .promo-group .gtitle { font-size: 12.5px; font-weight: 500; }
+  .promo-group .gtarget { margin-top: 2px; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); overflow-wrap: anywhere; }
+  .promo-group .gcount { font-size: 11px; color: var(--text-muted); }
+  .summary-card { position: sticky; top: 72px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); padding: 16px; }
+  .summary-card h2 { margin: 0 0 12px; font-size: 14px; font-weight: 600; }
+  .summary-num { font-size: 30px; font-weight: 600; letter-spacing: -.04em; line-height: 1; }
+  .summary-lab { margin-top: 3px; font-size: 11px; color: var(--text-muted); }
+  .textarea { width: 100%; min-height: 64px; resize: vertical; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 8px 10px; font-size: 12px; outline: none; }
+  .textarea:focus { border-color: var(--accent); }
+  .empty { display: grid; place-items: center; padding: 36px 20px; text-align: center; color: var(--text-muted); }
+  .empty h3 { margin: 0 0 4px; font-size: 13.5px; color: var(--text); }
+  .empty p { margin: 0; font-size: 12px; max-width: 320px; }
+  .overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding-top: 80px; }
+  .overlay[hidden] { display: none; }
+  .overlay-backdrop { position: absolute; inset: 0; border: none; background: rgba(0,0,0,.38); }
+  .palette { position: relative; width: min(600px, 92vw); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
+  .palette input { width: 100%; border: none; border-bottom: 1px solid var(--border); background: transparent; padding: 13px 15px; font-size: 13px; outline: none; }
+  .palette ul { margin: 0; max-height: 340px; overflow-y: auto; padding: 6px; list-style: none; }
+  .palette li button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; border: none; border-radius: 8px; background: transparent; padding: 8px 10px; text-align: left; font-size: 12.5px; }
+  .palette li button:hover { background: var(--surface-muted); }
+  .palette .kind { font-size: 10px; color: var(--text-faint); }
+  .drawer-layer { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: flex-end; }
+  .drawer-layer[hidden] { display: none; }
+  .drawer-backdrop { position: absolute; inset: 0; border: none; background: rgba(0,0,0,.38); }
+  .drawer { position: relative; display: flex; width: min(560px, 94vw); height: 100%; flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow); }
+  .drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border); padding: 16px 18px; }
+  .drawer-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+  .drawer-head .sub { margin-top: 3px; font-size: 11.5px; color: var(--text-muted); }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 18px; }
+  .drawer-foot { border-top: 1px solid var(--border); padding: 14px 18px; }
+  .modal-layer { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; }
+  .modal-layer[hidden] { display: none; }
+  .modal { position: relative; width: min(460px, 94vw); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); padding: 20px; }
+  .modal h2 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+  .modal p { margin: 0; color: var(--text-muted); font-size: 12.5px; }
+  .modal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .toast { position: fixed; right: 20px; bottom: 20px; z-index: 80; max-width: 360px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); padding: 11px 14px; font-size: 12px; }
+  .toast[hidden] { display: none; }
+  .inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .spacer { flex: 1; }
+  .divider { height: 1px; background: var(--border); margin: 14px 0; }
+  .small { font-size: 11px; }
+  .right { text-align: right; }
+  .nowrap { white-space: nowrap; }
+  @media (max-width: 980px) {
+    .artifact-review { grid-template-columns: 1fr; }
+    .artifact-tree { border-right: none; border-bottom: 1px solid var(--border); }
+    .case-browser { grid-template-columns: 1fr; }
+    .case-tree { max-height: 220px; border-right: none; border-bottom: 1px solid var(--border); }
+    .cd-cols { grid-template-columns: 1fr; gap: 0; }
+  }
+  @media (max-width: 1080px) {
+    .grid-2, .promo-layout { grid-template-columns: 1fr; }
+    .overview-grid { grid-template-columns: 1fr; }
+    .artifact-tiles { grid-template-columns: repeat(3, minmax(0,1fr)); }
+    .method-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .stage-flow, .stage-flow.flow-4col { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .maintain-grid { grid-template-columns: 1fr; }
+    .coverage-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .gate-catalog { grid-template-columns: 1fr; }
+    .agent-principles { grid-template-columns: 1fr; }
+    .agent-profile-grid { grid-template-columns: 1fr; }
+    .exp-grid { grid-template-columns: 1fr; }
+    .settings-grid { grid-template-columns: 1fr; }
+    .summary-card { position: static; }
+    .metric-strip { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .doc-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 760px) {
+    .app { flex-direction: column; }
+    .sidebar { position: static; width: 100%; height: auto; flex-direction: row; align-items: center; overflow-x: auto; padding: 8px 10px; }
+    .brand { padding: 0 10px 0 0; }
+    .brand-sub, .nav-label, .sidebar-foot, .nav-count { display: none; }
+    .nav { flex-direction: row; gap: 2px; }
+    .nav-group { flex-direction: row; }
+    .nav-link { height: 32px; padding: 0 9px; }
+    .nav-link span { display: none; }
+    .topbar { padding: 0 14px; }
+    .search-btn { width: 34px; padding: 0; justify-content: center; }
+    .search-btn span, .search-btn kbd, .proto-tag { display: none; }
+    .content { padding: 20px 14px 40px; }
+    .content.wide { padding: 20px 14px 40px; }
+    .artifact-summary { grid-template-columns: 1fr; }
+    .artifact-tiles { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .method-grid { grid-template-columns: 1fr; }
+    .stage-flow, .stage-flow.flow-4col { grid-template-columns: 1fr; }
+    .coverage-grid { grid-template-columns: 1fr; }
+    .file-grid { grid-template-columns: 1fr; }
+    .exec-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    h1 { font-size: 24px; }
+    .artifact-layout { grid-template-columns: 1fr; }
+    .agent-grid { grid-template-columns: 1fr; }
+    .req-row { flex-wrap: wrap; }
+    .req-cell { width: 80px; }
+    .req-flag { width: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">灵</div>
+      <div>
+        <div class="brand-name">灵测平台</div>
+        <div class="brand-sub">本地工作台</div>
+      </div>
+    </div>
+    <nav class="nav" aria-label="主导航">
+      <div class="nav-group">
+        <div class="nav-label">概览</div>
+        <a class="nav-link" data-nav="#/workbench" data-key="workbench" href="#/workbench"><span class="nav-icon" data-icon="inbox"></span><span>工作台</span><span class="nav-count">3</span></a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">工作</div>
+        <a class="nav-link" data-nav="#/runs" data-key="runs" href="#/runs"><span class="nav-icon" data-icon="play"></span><span>运行</span></a>
+        <a class="nav-link" data-nav="#/products" data-key="products" href="#/products"><span class="nav-icon" data-icon="layers"></span><span>产品</span></a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">能力</div>
+        <a class="nav-link" data-nav="#/workflows" data-key="workflows" href="#/workflows"><span class="nav-icon" data-icon="play"></span><span>工作流</span></a>
+        <a class="nav-link" data-nav="#/gates" data-key="gates" href="#/gates"><span class="nav-icon" data-icon="check"></span><span>门禁</span></a>
+        <a class="nav-link" data-nav="#/methods" data-key="methods" href="#/methods"><span class="nav-icon" data-icon="layers"></span><span>方法</span></a>
+        <a class="nav-link" data-nav="#/experiences" data-key="experiences" href="#/experiences"><span class="nav-icon" data-icon="file"></span><span>经验</span></a>
+        <a class="nav-link" data-nav="#/agents" data-key="agents" href="#/agents"><span class="nav-icon" data-icon="users"></span><span>Agent</span></a>
+        <a class="nav-link" data-nav="#/rules" data-key="rules" href="#/rules"><span class="nav-icon" data-icon="list"></span><span>规则</span></a>
+      </div>
+    </nav>
+    <div class="sidebar-foot">
+      <a class="nav-link" data-nav="#/settings" data-key="settings" href="#/settings"><span class="nav-icon" data-icon="settings"></span><span>设置</span></a>
+      <div class="foot-user"><span class="dot success"></span><span>本地工作台</span><span class="avatar">灵</span></div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="crumbs" id="crumbs"></div>
+      <div class="top-actions">
+        <span class="proto-tag">需求确认原型</span>
+        <button class="search-btn" data-act="open-palette" aria-label="打开命令面板">
+          <span data-icon="search"></span><span>搜索运行、需求、用例</span><kbd>⌘K</kbd>
+        </button>
+        <button class="icon-btn" data-act="theme" aria-label="切换主题"><span data-icon="sun"></span></button>
+      </div>
+    </header>
+    <main id="view" class="content" aria-live="polite"></main>
+  </div>
+</div>
+
+<div class="overlay" id="palette" hidden>
+  <button class="overlay-backdrop" data-act="close-palette" aria-label="关闭命令面板"></button>
+  <div class="palette" role="dialog" aria-modal="true" aria-label="命令面板">
+    <input id="palette-input" autocomplete="off" placeholder="搜索页面、运行、需求或用例…" />
+    <ul id="palette-results"></ul>
+  </div>
+</div>
+
+<div class="drawer-layer" id="drawer" hidden>
+  <button class="drawer-backdrop" data-act="close-drawer" aria-label="关闭详情"></button>
+  <div class="drawer" role="dialog" aria-modal="true" aria-label="详情">
+    <div id="drawer-head" class="drawer-head"></div>
+    <div id="drawer-body" class="drawer-body"></div>
+    <div id="drawer-foot" class="drawer-foot"></div>
+  </div>
+</div>
+
+<div class="modal-layer" id="modal" hidden>
+  <button class="overlay-backdrop" data-act="close-modal" aria-label="关闭对话框"></button>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="提示">
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+/* ------------------------------------------------------------------ */
+/* Mock data                                                           */
+/* ------------------------------------------------------------------ */
+const RUNS = [
+  { id: 'run-20261205-001', project: '交易', dag: 'first-design', state: 'running', stateLabel: '进行中', phase: 'A6 用例生成', updated: '2 分钟前', pendingReviews: 18, pendingDecisions: 2, failedGates: 0, promoted: false, ready: false },
+  { id: 'run-20261204-007', project: '会员', dag: 'change', state: 'blocked', stateLabel: '阻塞', phase: 'A8 覆盖校验', updated: '1 小时前', pendingReviews: 0, pendingDecisions: 1, failedGates: 1, promoted: false, ready: false },
+  { id: 'run-20261204-003', project: '交易', dag: 'first-design', state: 'completed', stateLabel: '已完成', phase: '已完成', updated: '昨天 18:20', pendingReviews: 0, pendingDecisions: 0, failedGates: 0, promoted: false, ready: true },
+  { id: 'run-20261203-011', project: '交易', dag: 'change', state: 'completed', stateLabel: '已完成', phase: '已完成', updated: '昨天 11:04', pendingReviews: 0, pendingDecisions: 0, failedGates: 0, promoted: true, ready: false },
+  { id: 'run-20261202-004', project: '营销', dag: 'first-design', state: 'failed', stateLabel: '失败', phase: 'A5 测试点', updated: '2 天前', pendingReviews: 0, pendingDecisions: 0, failedGates: 1, promoted: false, ready: false }
+];
+
+const DETAILS = {
+  'run-20261205-001': {
+    progress: '3 / 8 模块',
+    lastEvent: '2 分钟前',
+    phases: [
+      { id: 'A1', name: '文档解析', status: 'done', gate: 'G1' },
+      { id: 'A2', name: '需求分析', status: 'done', gate: 'G2' },
+      { id: 'A3', name: '测试策略', status: 'done', gate: '' },
+      { id: 'A5', name: '测试点', status: 'done', gate: 'G3' },
+      { id: 'A6', name: '用例生成', status: 'current', gate: '' },
+      { id: 'A7', name: '独立评审', status: 'pending', gate: 'G4' },
+      { id: 'A8', name: '覆盖校验', status: 'pending', gate: 'G5' }
+    ],
+    gates: [
+      { id: 'G1', status: 'pass' }, { id: 'G2', status: 'pass' }, { id: 'G3', status: 'pass' },
+      { id: 'G4', status: 'pending' }, { id: 'G5', status: 'pending' }
+    ],
+    decisions: [
+      { id: 'dec-001', kind: '选择', phase: 'A6', question: '用例按模块分片，还是按测试点分片？', context: '当前 8 个模块、42 个测试点；按模块分片可并行 4 路。', options: [
+        { id: 'mod', label: '按模块分片', desc: '4 路并行，单块 10–12 条用例' },
+        { id: 'tp', label: '按测试点分片', desc: '更均匀，但跨模块追溯较弱' }
+      ], allowCustom: true },
+      { id: 'dec-002', kind: '确认', phase: 'A4', question: '退款金额的边界是否包含 0 元？', context: '需求文档只写了“不超过实付金额”。', options: [
+        { id: 'yes', label: '包含 0 元' }, { id: 'no', label: '不包含，最小 0.01 元' }
+      ], allowCustom: false }
+    ]
+  },
+  'run-20261204-007': {
+    progress: '6 / 8 模块',
+    lastEvent: '1 小时前',
+    phases: [
+      { id: 'C1', name: '文档差异', status: 'done', gate: '' },
+      { id: 'C2', name: '变更分析', status: 'done', gate: 'G1' },
+      { id: 'C3', name: '影响传播', status: 'done', gate: 'G2' },
+      { id: 'C4', name: '增量用例', status: 'done', gate: 'C-G4' },
+      { id: 'C5', name: '覆盖校验', status: 'current', gate: 'G3' },
+      { id: 'C6', name: '回归门禁', status: 'pending', gate: 'G5' }
+    ],
+    gates: [
+      { id: 'G1', status: 'pass' }, { id: 'G2', status: 'pass' }, { id: 'G3', status: 'fail' },
+      { id: 'C-G4', status: 'pass' }, { id: 'G5', status: 'pending' }
+    ],
+    decisions: [
+      { id: 'dec-101', kind: '澄清', phase: 'C5', question: '会员等级变更是否影响退款审批链路？', context: '变更集包含等级权益，但未出现退款相关接口。', options: [
+        { id: 'yes', label: '影响，补充用例' }, { id: 'no', label: '不影响，跳过' }
+      ], allowCustom: false }
+    ]
+  },
+  'run-20261204-003': {
+    progress: '8 / 8 模块',
+    lastEvent: '昨天 18:20',
+    phases: [
+      { id: 'A1', name: '文档解析', status: 'done', gate: 'G1' },
+      { id: 'A2', name: '需求分析', status: 'done', gate: 'G2' },
+      { id: 'A3', name: '测试策略', status: 'done', gate: '' },
+      { id: 'A5', name: '测试点', status: 'done', gate: 'G3' },
+      { id: 'A6', name: '用例生成', status: 'done', gate: '' },
+      { id: 'A7', name: '独立评审', status: 'done', gate: 'G4' },
+      { id: 'A8', name: '覆盖校验', status: 'done', gate: 'G5' }
+    ],
+    gates: [
+      { id: 'G1', status: 'pass' }, { id: 'G2', status: 'pass' }, { id: 'G3', status: 'pass' },
+      { id: 'G4', status: 'pass' }, { id: 'G5', status: 'pass' }
+    ],
+    decisions: []
+  }
+};
+
+const REVIEW_CASES = [
+  { id: 'TC-RF-001', title: '全额退款后订单状态变为已退款', module: '退款流程', priority: 'P0', risk: '高' },
+  { id: 'TC-RF-002', title: '部分退款金额不超过实付金额', module: '退款金额', priority: 'P0', risk: '高' },
+  { id: 'TC-RF-003', title: '退款申请重复提交返回既有记录', module: '退款流程', priority: 'P1', risk: '中' },
+  { id: 'TC-RF-004', title: '退款审批中取消申请回到待支付', module: '退款审批', priority: 'P1', risk: '中' },
+  { id: 'TC-RF-005', title: '超过售后期发起退款被拒绝', module: '退款校验', priority: 'P2', risk: '低' },
+  { id: 'TC-RF-006', title: '退款金额为 0 元时拒绝提交', module: '退款金额', priority: 'P2', risk: '低' },
+  { id: 'TC-RF-007', title: '重复退款请求幂等返回同一退款单', module: '退款流程', priority: 'P1', risk: '高' },
+  { id: 'TC-RF-008', title: '退款成功后库存回补', module: '退款流程', priority: 'P0', risk: '高' }
+];
+
+const LOGS = [
+  { t: '18:42:10', phase: 'A6', event: '模块开始', detail: '退款审批' },
+  { t: '18:41:02', phase: 'A6', event: '产物写入', detail: 'artifacts/cases/module-03.json' },
+  { t: '18:39:55', phase: 'A6', event: '模块完成', detail: '退款金额 · 5 条用例' },
+  { t: '18:37:20', phase: 'A6', event: '模块开始', detail: '退款金额' },
+  { t: '18:36:44', phase: 'A6', event: '决策需要', detail: 'dec-001 用例分片方式' },
+  { t: '18:35:12', phase: 'A5', event: '门禁评估', detail: 'G3 通过 · 42/42 覆盖' }
+];
+
+const TEST_POINTS = [
+  { id: 'TP-RF-001', title: '全额退款后订单状态迁移', module: '退款流程', category: '状态迁移', risk: 'HIGH', status: 'covered' },
+  { id: 'TP-RF-002', title: '部分退款金额边界', module: '退款金额', category: '边界', risk: 'HIGH', status: 'covered' },
+  { id: 'TP-RF-003', title: '重复退款幂等', module: '退款流程', category: '异常', risk: 'HIGH', status: 'covered' },
+  { id: 'TP-RF-004', title: '退款审批撤销回补', module: '退款审批', category: '状态迁移', risk: 'MEDIUM', status: 'covered' },
+  { id: 'TP-RF-005', title: '超过售后期拒绝', module: '退款校验', category: '边界', risk: 'LOW', status: 'covered' },
+  { id: 'TP-RF-006', title: '退款金额为 0 元', module: '退款金额', category: '边界', risk: 'LOW', status: 'covered' },
+  { id: 'TP-RF-007', title: '退款成功后库存回补', module: '退款流程', category: '状态迁移', risk: 'HIGH', status: 'uncovered' },
+  { id: 'TP-RF-008', title: '审批权限越权校验', module: '退款审批', category: '权限', risk: 'MEDIUM', status: 'pending' }
+];
+
+const ARTIFACT_TREE = {
+  test_cases: {
+    total: 18,
+    modules: [
+      { id: '退款流程', label: '退款流程', count: 7, risk: 'HIGH', ids: ['TC-RF-001', 'TC-RF-002', 'TC-RF-003', 'TC-RF-007', 'TC-RF-008'] },
+      { id: '退款金额', label: '退款金额', count: 5, risk: 'HIGH', ids: ['TC-RF-002', 'TC-RF-006'] },
+      { id: '退款审批', label: '退款审批', count: 4, risk: 'MEDIUM', ids: ['TC-RF-004'] },
+      { id: '退款校验', label: '退款校验', count: 2, risk: 'LOW', ids: ['TC-RF-005'] }
+    ]
+  },
+  test_points: {
+    total: 42,
+    modules: [
+      { id: '退款流程', label: '退款流程', count: 18, risk: 'HIGH', ids: ['TP-RF-001', 'TP-RF-003', 'TP-RF-007'] },
+      { id: '退款金额', label: '退款金额', count: 12, risk: 'HIGH', ids: ['TP-RF-002', 'TP-RF-006'] },
+      { id: '退款审批', label: '退款审批', count: 7, risk: 'MEDIUM', ids: ['TP-RF-004', 'TP-RF-008'] },
+      { id: '退款校验', label: '退款校验', count: 5, risk: 'LOW', ids: ['TP-RF-005'] }
+    ]
+  }
+};
+
+const PRODUCT_CASE_TREE = {
+  total: 42,
+  modules: [
+    { id: '退款流程', label: '退款流程', count: 18, risk: 'HIGH', ids: ['TC-RF-001', 'TC-RF-003', 'TC-RF-007', 'TC-RF-008'] },
+    { id: '退款金额', label: '退款金额', count: 12, risk: 'HIGH', ids: ['TC-RF-002', 'TC-RF-006'] },
+    { id: '退款审批', label: '退款审批', count: 7, risk: 'MEDIUM', ids: ['TC-RF-004'] },
+    { id: '退款校验', label: '退款校验', count: 5, risk: 'LOW', ids: ['TC-RF-005'] }
+  ]
+};
+
+const GATE_NAMES = { G1: '文档与需求', G2: '策略', G3: '覆盖校验', G4: '独立评审', G5: '发布', 'C-G4': '回归门禁' };
+
+const GATE_DETAILS = {
+  'run-20261205-001': {
+    G1: { checked_at: '18:12:04', blockers: [], warnings: [], summary: '需求 12 条 · 输入文档已解析' },
+    G2: { checked_at: '18:19:30', blockers: [], warnings: [], summary: '风险 HIGH · 方法 4 类 · 覆盖目标已定义' },
+    G3: {
+      checked_at: '18:35:12', blockers: [], warnings: ['OB-004 采用 not_applicable：售后期边界由既有用例覆盖'],
+      summary: '覆盖义务 42 项 · covered 41 · not_applicable 1 · 阻塞 0',
+      obligations: [
+        { id: 'OB-001', item: '退款流程 · 全额退款', risk: 'HIGH', status: 'covered', coveredBy: 'TC-RF-001' },
+        { id: 'OB-002', item: '退款金额 · 边界值', risk: 'HIGH', status: 'covered', coveredBy: 'TC-RF-002' },
+        { id: 'OB-003', item: '退款审批 · 撤销', risk: 'MEDIUM', status: 'covered', coveredBy: 'TC-RF-004' },
+        { id: 'OB-004', item: '退款校验 · 售后期', risk: 'LOW', status: 'not_applicable', coveredBy: '—' }
+      ]
+    },
+    G4: { checked_at: null, blockers: [], warnings: [], summary: '等待独立评审（A7）' },
+    G5: { checked_at: null, blockers: [], warnings: [], summary: '等待覆盖校验（A8）' }
+  },
+  'run-20261204-007': {
+    G1: { checked_at: '16:02:10', blockers: [], warnings: [], summary: '变更集 1 份 · 文档差异已解析' },
+    G2: { checked_at: '16:10:44', blockers: [], warnings: [], summary: '影响传播 3 个模块' },
+    G3: {
+      checked_at: '17:10:22',
+      blockers: [
+        'OB-MEMBER-07：HIGH 义务在 G3 仍未覆盖（会员等级变更）',
+        '3 个模块缺少测试点：等级权益、积分抵扣、降级回滚'
+      ],
+      warnings: ['OB-MEMBER-02 采用 waived：抵扣上限由平台侧保证'],
+      summary: '覆盖义务 28 项 · covered 25 · waived 1 · uncovered 2 · 阻塞 2',
+      obligations: [
+        { id: 'OB-MEMBER-07', item: '会员等级 · 等级变更', risk: 'HIGH', status: 'uncovered', coveredBy: '—' },
+        { id: 'OB-MEMBER-02', item: '积分 · 抵扣上限', risk: 'MEDIUM', status: 'waived', coveredBy: '—' },
+        { id: 'OB-MEMBER-03', item: '权益 · 降级', risk: 'HIGH', status: 'covered', coveredBy: 'TC-MB-011' }
+      ]
+    },
+    'C-G4': { checked_at: '16:40:10', blockers: [], warnings: [], summary: '回归报告 verdict=pass · 未受影响资产未变化' },
+    G5: { checked_at: null, blockers: [], warnings: [], summary: '等待覆盖校验' }
+  }
+};
+
+const EXECUTION = {
+  'run-20261205-001': {
+    state: 'partial',
+    stateLabel: '部分通过',
+    scope: '已生成的模块 1–3',
+    started_at: '18:37:02',
+    duration: '2m 48s',
+    total: 12,
+    passed: 9,
+    failed: 3,
+    skipped: 0,
+    coverage: 58,
+    report: 'artifacts/execution/report-18-40.json',
+    junit: 'artifacts/execution/junit.xml',
+    modules: [
+      { name: '退款流程', total: 7, passed: 5, failed: 2 },
+      { name: '退款金额', total: 3, passed: 3, failed: 0 },
+      { name: '退款审批', total: 2, passed: 1, failed: 1 }
+    ],
+    failures: [
+      { id: 'TC-RF-007', reason: 'refund_id 不一致' },
+      { id: 'TC-RF-003', reason: '重复提交未返回既有记录' },
+      { id: 'TC-RF-004', reason: '取消后状态未回到待支付' }
+    ]
+  },
+  'run-20261204-003': {
+    state: 'pass',
+    stateLabel: '通过',
+    scope: '全量 8 个模块',
+    started_at: '昨天 18:02:11',
+    duration: '4m 05s',
+    total: 18,
+    passed: 17,
+    failed: 0,
+    skipped: 1,
+    coverage: 92,
+    report: 'artifacts/execution/report-final.json',
+    junit: 'artifacts/execution/junit.xml',
+    modules: [
+      { name: '退款流程', total: 7, passed: 7, failed: 0 },
+      { name: '退款金额', total: 5, passed: 4, failed: 0 },
+      { name: '退款审批', total: 4, passed: 4, failed: 0 },
+      { name: '退款校验', total: 2, passed: 2, failed: 0 }
+    ],
+    failures: []
+  }
+};
+
+const ARTIFACT_TILES = [
+  { label: '需求解析', count: 12, meta: '已解析' },
+  { label: '测试策略', count: 1, meta: '已生成' },
+  { label: '测试点', count: 42, meta: '已覆盖 41' },
+  { label: '用例', count: 18, meta: '待评审 18' },
+  { label: '自动化代码', count: 12, meta: '12 个文件' },
+  { label: '执行报告', count: 1, meta: '通过率 75%' }
+];
+
+const ARTIFACT_FILES = [
+  { icon: 'file', label: '需求解析', file: 'artifacts/requirements.json', size: '24 KB', at: '18:12' },
+  { icon: 'list', label: '测试策略', file: 'artifacts/strategy.json', size: '8 KB', at: '18:19' },
+  { icon: 'code', label: '自动化代码', file: 'artifacts/automation/', size: '12 个文件', at: '18:33' },
+  { icon: 'package', label: '执行报告', file: 'artifacts/execution/', size: '2 个文件', at: '18:40' }
+];
+
+const REQUIREMENTS = [
+  { slug: 'refund', path: '交易/订单退款', design: 3, designTotal: 3, cases: 42, scripts: 38, last: '今天 18:20', commit: 'a13f9c2', uncommitted: 4, run: 'run-20261205-001', flags: ['uncommitted', 'active'] },
+  { slug: 'coupon', path: '交易/优惠券核销', design: 2, designTotal: 3, cases: 18, scripts: 12, last: '昨天 16:10', commit: '7b2d1aa', uncommitted: 0, run: '', flags: ['missing-design'] },
+  { slug: 'paycall', path: '交易/支付回调', design: 3, designTotal: 3, cases: 31, scripts: 31, last: '2 天前', commit: 'c90e4f1', uncommitted: 0, run: '', flags: [] },
+  { slug: 'refund-approval', path: '交易/退款审批', design: 3, designTotal: 3, cases: 16, scripts: 9, last: '3 天前', commit: '31a8c07', uncommitted: 0, run: '', flags: ['unlinked'] },
+  { slug: 'level', path: '会员/等级体系', design: 3, designTotal: 3, cases: 27, scripts: 27, last: '3 天前', commit: '901bce2', uncommitted: 0, run: '', flags: [] },
+  { slug: 'points', path: '会员/积分抵扣', design: 3, designTotal: 3, cases: 22, scripts: 20, last: '5 天前', commit: '5fd7710', uncommitted: 0, run: '', flags: ['unlinked'] },
+  { slug: 'discount', path: '营销/满减规则', design: 1, designTotal: 3, cases: 0, scripts: 0, last: '—', commit: '—', uncommitted: 2, run: '', flags: ['missing-design', 'uncommitted'] },
+  { slug: 'coupon-stack', path: '营销/优惠券叠加', design: 3, designTotal: 3, cases: 14, scripts: 14, last: '1 周前', commit: 'e2c19b8', uncommitted: 0, run: '', flags: [] }
+];
+
+const DOCS = [
+  { file: '01-特性分析.md', title: '特性分析', version: 'v4', status: '已发布', quality: 96, updated: '今天 14:02', preview: '订单退款覆盖全额、部分退款与取消退款三类入口，涉及订单、支付、库存与财务四个域，退款审批是本期新增链路。' },
+  { file: '02-测试设计.md', title: '测试设计', version: 'v2', status: '已发布', quality: 88, updated: '今天 15:18', preview: '按退款流程、退款金额、退款审批与退款校验四个模块组织，共 42 条测试点，覆盖正常、异常与边界三类场景。' },
+  { file: '03-自动化测试设计.md', title: '自动化测试设计', version: 'v5', status: '已发布', quality: 92, updated: '今天 17:40', preview: '退款流程采用接口级关键字，审批状态使用数据驱动；共 38 个 pytest 脚本，未覆盖的 4 条用例集中在审批撤销。' },
+  { file: 'PRD-订单退款.md', title: '需求资料', version: '—', status: '已提交', quality: null, updated: '3 天前', preview: '来源：产品需求文档。包含 6 个用户故事、12 条验收标准，退款金额与审批时限仍有两处待澄清。' }
+];
+
+const CASES = [
+  { id: 'TC-RF-001', title: '全额退款后订单状态变为已退款', module: '退款流程', priority: 'P0', status: 'published', script: 'test_TC_RF_001.py', lastRun: '通过 · 2.1s' },
+  { id: 'TC-RF-002', title: '部分退款金额不超过实付金额', module: '退款金额', priority: 'P0', status: 'published', script: 'test_TC_RF_002.py', lastRun: '通过 · 1.8s' },
+  { id: 'TC-RF-003', title: '退款申请重复提交返回既有记录', module: '退款流程', priority: 'P1', status: 'published', script: 'test_TC_RF_003.py', lastRun: '失败 · 0.9s' },
+  { id: 'TC-RF-004', title: '退款审批中取消申请回到待支付', module: '退款审批', priority: 'P1', status: 'draft', script: '—', lastRun: '未执行' },
+  { id: 'TC-RF-005', title: '超过售后期发起退款被拒绝', module: '退款校验', priority: 'P2', status: 'published', script: 'test_TC_RF_005.py', lastRun: '通过 · 1.2s' },
+  { id: 'TC-RF-006', title: '退款金额为 0 元时拒绝提交', module: '退款金额', priority: 'P2', status: 'published', script: 'test_TC_RF_006.py', lastRun: '通过 · 0.8s' }
+];
+
+const CASE_DETAIL = {
+  'TC-RF-001': {
+    preconditions: ['订单已支付', '订单未超过售后期', '退款金额等于实付金额'],
+    steps: [
+      { action: '调用退款接口发起全额退款', expected: '退款申请创建成功，状态为“审核中”' },
+      { action: '等待退款审核通过', expected: '退款单状态变为“已退款”' },
+      { action: '查询订单状态', expected: '订单状态变为“已退款”' }
+    ],
+    data: ['pay_amount = 199.00', 'refund_amount = 199.00'],
+    trace: { requirement: 'REQ-REFUND-001', testPoint: 'TP-RF-001', method: '等价类 + 状态迁移' },
+    yaml: 'id: TC-RF-001\ntitle: 全额退款后订单状态变为已退款\npriority: P0\nmodule: 退款流程\npreconditions:\n  - 订单已支付\n  - 订单未超过售后期\n  - 退款金额等于实付金额\nsteps:\n  - action: 调用退款接口发起全额退款\n    expected: 退款申请创建成功，状态为“审核中”\n  - action: 等待退款审核通过\n    expected: 退款单状态变为“已退款”\n  - action: 查询订单状态\n    expected: 订单状态变为“已退款”',
+    pytest: '@case("TC-RF-001")\ndef test_full_refund_updates_order_status():\n    order = create_paid_order(amount=199.00)\n    refund = refund_service.apply(order.id, amount=order.paid)\n    assert refund.status == "accepted"\n    assert order.reload().status == "refunded"'
+  }
+};
+
+const SCRIPTS = [
+  { file: 'test_TC_RF_001.py', caseId: 'TC-RF-001', status: '通过', duration: '2.1s', lines: '@case("TC-RF-001")\ndef test_full_refund_updates_order_status():\n    order = create_paid_order(amount=199.00)\n    refund = refund_service.apply(order.id, amount=order.paid)\n    assert refund.status == "accepted"\n    assert order.reload().status == "refunded"' },
+  { file: 'test_TC_RF_002.py', caseId: 'TC-RF-002', status: '通过', duration: '1.8s', lines: '@case("TC-RF-002")\ndef test_partial_refund_never_exceeds_paid():\n    order = create_paid_order(amount=199.00)\n    refund = refund_service.apply(order.id, amount=100.00)\n    assert refund.amount == 100.00\n    assert refund.amount <= order.paid' },
+  { file: 'test_TC_RF_003.py', caseId: 'TC-RF-003', status: '失败', duration: '0.9s', lines: '@case("TC-RF-003")\ndef test_duplicate_refund_returns_existing():\n    order = create_paid_order(amount=199.00)\n    first = refund_service.apply(order.id, amount=50.00)\n    second = refund_service.apply(order.id, amount=50.00)\n    assert second.refund_id == first.refund_id\n    assert refund_service.count(order.id) == 1' },
+  { file: 'test_TC_RF_005.py', caseId: 'TC-RF-005', status: '通过', duration: '1.2s', lines: '@case("TC-RF-005")\ndef test_refund_after_window_rejected():\n    order = create_paid_order(days_ago=31)\n    resp = refund_service.apply(order.id, amount=order.paid)\n    assert resp.error == "REFUND_WINDOW_EXPIRED"' },
+  { file: 'test_TC_RF_006.py', caseId: 'TC-RF-006', status: '通过', duration: '0.8s', lines: '@case("TC-RF-006")\ndef test_zero_refund_rejected():\n    order = create_paid_order(amount=199.00)\n    resp = refund_service.apply(order.id, amount=0)\n    assert resp.error == "INVALID_AMOUNT"' },
+  { file: 'test_TC_RF_042.py', caseId: '—', status: '未关联', duration: '—', lines: 'def test_refund_legacy_flow():\n    # 未关联到任何 Case YAML\n    ...' }
+];
+
+const PROMOTIONS = [
+  { commit: 'a13f9c2', message: 'feat(test): 订单退款第三轮用例与脚本', files: 46, time: '今天 18:20', operator: '陈默', run: 'run-20261204-003' },
+  { commit: '8b31d40', message: 'test: 订单退款第二轮补充审批场景', files: 22, time: '昨天 11:04', operator: '陈默', run: 'run-20261203-011' }
+];
+
+const PROMO_GROUPS = [
+  { id: 'docs', label: '设计文档', target: 'specs/交易/订单退款/test_design/', count: 3, checked: true },
+  { id: 'cases', label: 'Case YAML', target: 'cases/交易/订单退款/', count: 42, checked: true },
+  { id: 'scripts', label: 'pytest 脚本', target: 'cases/交易/订单退款/', count: 38, checked: true },
+  { id: 'keywords', label: '关键字', target: 'keywords/lingce/refund/', count: 2, checked: false },
+  { id: 'resources', label: '资源', target: 'resources/退款账号.xlsx', count: 1, checked: false, disabled: true, note: '只读，不纳入提交' }
+];
+
+const DIFF = {
+  added: ['cases/交易/订单退款/TC-RF-039.yaml', 'cases/交易/订单退款/TC-RF-040.yaml', 'cases/交易/订单退款/test_TC_RF_039.py', 'cases/交易/订单退款/test_TC_RF_040.py'],
+  modified: ['specs/交易/订单退款/test_design/02-测试设计.md', 'specs/交易/订单退款/test_design/03-自动化测试设计.md'],
+  deleted: ['cases/交易/订单退款/TC-RF-018.yaml']
+};
+
+const CHECKS = [
+  { label: '运行已完成', ok: true, detail: 'run-20261204-003 · completed' },
+  { label: '门禁通过', ok: true, detail: 'G1–G5 全部通过' },
+  { label: '人工评审', ok: true, detail: '用例评审已通过 · 第 2 轮' },
+  { label: '产物生命周期', ok: true, detail: 'test-case-ir · published' }
+];
+
+/* ------------------------------------------------------------------ */
+/* State & helpers                                                     */
+/* ------------------------------------------------------------------ */
+const state = {
+  theme: (() => {
+    const param = new URLSearchParams(location.search).get('theme');
+    if (param === 'light' || param === 'dark') return param;
+    return localStorage.getItem('atd-proto-theme') || 'dark';
+  })(),
+  reviewMarks: new Set(),
+  markNote: '',
+  markSuggestion: '',
+  decisions: {},
+  caseTab: 'structured',
+  drawerCase: null,
+  drawerMode: null,
+  promoGroups: new Set(['docs', 'cases', 'scripts']),
+  promoMessage: 'feat(test): 订单退款第三轮用例与脚本',
+  runFilter: { project: '', state: '', todo: false },
+  productFilter: 'all',
+  productTab: 'cases',
+  productNode: 'all',
+  productOpen: new Set(['root', 'refund']),
+  productCaseView: 'text',
+  methodEditIndex: null,
+  workflowTab: 'design',
+  experienceFilter: 'all',
+  caseQuery: '',
+  caseStatus: 'all',
+  caseViewMode: 'tree',
+  artifactKind: 'test_cases',
+  selectedModule: 'all',
+  treeOpen: new Set(['all']),
+  selectedItem: null,
+  reviewKind: 'cases',
+  reviewModule: 'all',
+  reviewTreeOpen: new Set(['all']),
+  reviewItem: null,
+  expandedGate: 'G3',
+  paletteQuery: '',
+  paletteIndex: 0
+};
+
+const ICONS = {
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+  layers: '<path d="m12.83 2.18 8.5 4.25a1 1 0 0 1 0 1.79l-8.5 4.25a1.8 1.8 0 0 1-1.66 0L2.67 8.22a1 1 0 0 1 0-1.79l8.5-4.25a1.8 1.8 0 0 1 1.66 0Z"/><path d="m2.67 12.32 8.5 4.25a1.8 1.8 0 0 0 1.66 0l8.5-4.25"/><path d="m2.67 16.42 8.5 4.25a1.8 1.8 0 0 0 1.66 0l8.5-4.25"/>',
+  package: '<path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+  list: '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  arrow: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+  commit: '<circle cx="12" cy="12" r="3"/><path d="M3 12h6"/><path d="M15 12h6"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/>',
+  code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  refresh: '<path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2M20 20v-5h-5"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'
+};
+
+function icon(name, size = 16) {
+  return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+}
+
+function mountIcons(root = document) {
+  root.querySelectorAll('[data-icon]').forEach((el) => {
+    el.innerHTML = icon(el.dataset.icon, 16);
+  });
+}
+
+function badge(tone, text) {
+  return '<span class="badge ' + tone + '">' + text + '</span>';
+}
+
+function stateTone(stateName) {
+  if (stateName === 'running') return 'accent';
+  if (stateName === 'completed') return 'success';
+  if (stateName === 'failed' || stateName === 'blocked') return 'danger';
+  return 'neutral';
+}
+
+function priorityTone(p) {
+  return p === 'P0' ? 'danger' : p === 'P1' ? 'warning' : 'neutral';
+}
+
+function riskTone(r) {
+  return r === 'HIGH' || r === 'CRITICAL' ? 'danger' : r === 'MEDIUM' ? 'warning' : 'neutral';
+}
+
+function obligationText(status) {
+  return ({ covered: '已覆盖', uncovered: '未覆盖', not_applicable: '不适用', waived: '豁免', pending: '待确认', point_covered: '测试点覆盖', not_applicable_proposed: '待确认不适用', stale: '已过期' })[status] || status;
+}
+
+function parseHash() {
+  const raw = location.hash.replace(/^#\/?/, '');
+  return raw.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+}
+
+function nav(hash) {
+  location.hash = hash;
+}
+
+function showToast(message) {
+  const el = document.getElementById('toast');
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => { el.hidden = true; }, 3200);
+}
+
+function closeOverlays() {
+  document.getElementById('palette').hidden = true;
+  document.getElementById('drawer').hidden = true;
+  document.getElementById('modal').hidden = true;
+}
+
+function openPalette() {
+  document.getElementById('palette').hidden = false;
+  const input = document.getElementById('palette-input');
+  input.value = '';
+  state.paletteQuery = '';
+  renderPaletteResults('');
+  setTimeout(() => input.focus(), 20);
+}
+
+function closePalette() {
+  document.getElementById('palette').hidden = true;
+}
+
+/* ------------------------------------------------------------------ */
+/* Views                                                               */
+/* ------------------------------------------------------------------ */
+function viewWorkbench() {
+  const metrics = [
+    { num: '3', lab: '等你处理' },
+    { num: '2', lab: '进行中' },
+    { num: '2', lab: '已完成' },
+    { num: '4', lab: '未提交文件' }
+  ];
+  const todos = [
+    { tone: 'warning', icon: 'file', title: '用例评审有 18 条待确认', meta: '交易 · run-20261205-001 · 评审已打开 32 分钟', count: '18 条', href: '#/runs/run-20261205-001/review' },
+    { tone: 'accent', icon: 'alert', title: '有 2 个决策等你回答', meta: '交易 · run-20261205-001 · 影响 A6 的分片方式', count: '2 项', href: '#/runs/run-20261205-001/overview' },
+    { tone: 'danger', icon: 'alert', title: 'G3 覆盖门禁未通过', meta: '会员 · run-20261204-007 · 3 个模块缺少测试点', count: '1 项', href: '#/runs/run-20261204-007/gates' }
+  ];
+  const active = RUNS.filter((r) => r.state === 'running' || r.state === 'blocked');
+  const done = RUNS.filter((r) => r.state === 'completed');
+  const health = [
+    { tone: 'warning', title: '2 个需求缺少设计文档', detail: '营销 / 满减规则、交易 / 优惠券核销' },
+    { tone: 'warning', title: '4 个文件未提交', detail: '交易 / 订单退款 · 最近提交后修改' },
+    { tone: 'neutral', title: '1 个脚本未关联用例', detail: 'cases/交易/订单退款/test_TC_RF_042.py' }
+  ];
+  return `
+    <div class="page-head">
+      <div>
+        <h1>工作台</h1>
+        <p class="page-desc">3 件事在等你，2 个运行进行中，2 个已完成。先处理阻塞交付的事项。</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn secondary" data-act="refresh">${icon('refresh', 14)} 刷新</button>
+      </div>
+    </div>
+    <div class="metric-strip">
+      ${metrics.map((m) => `<div class="metric"><div class="num">${m.num}</div><div class="lab">${m.lab}</div></div>`).join('')}
+    </div>
+    <div class="grid-2">
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><h2>等你处理</h2><span class="sub">按阻塞程度排序</span></div>
+          ${todos.map((t) => `
+            <div class="todo" data-nav="${t.href}">
+              <div class="todo-icon ${t.tone}">${icon(t.icon, 15)}</div>
+              <div class="todo-main">
+                <div class="todo-title">${t.title}</div>
+                <div class="todo-meta">${t.meta}</div>
+              </div>
+              <div class="todo-side">${badge(t.tone, t.count)}${icon('arrow', 14)}</div>
+            </div>`).join('')}
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>进行中</h2><span class="sub">${active.length} 个运行</span></div>
+          ${active.map((r) => `
+            <div class="run-row" data-nav="#/runs/${r.id}/overview">
+              <div class="run-main">
+                <div class="run-title"><span class="mono id">${r.id}</span>${badge(stateTone(r.state), r.stateLabel)}</div>
+                <div class="run-sub">${r.project} · ${r.phase} · 最近更新 ${r.updated}</div>
+              </div>
+              <div style="width:120px"><div class="meter ${r.state === 'blocked' ? 'warning' : ''}"><span style="width:${r.id.endsWith('001') ? '38%' : '75%'}"></span></div></div>
+              <div class="muted small nowrap">${r.id.endsWith('001') ? '3 / 8 模块' : '6 / 8 模块'}</div>
+            </div>`).join('')}
+        </section>
+      </div>
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><h2>最近完成</h2><span class="sub">${done.length} 个运行</span></div>
+          ${done.map((r) => `
+            <div class="run-row" data-nav="#/runs/${r.id}/overview">
+              <div class="run-main">
+                <div class="run-title"><span class="mono id">${r.id}</span>${badge('success', '已完成')}</div>
+                <div class="run-sub">${r.project} · ${r.dag} · ${r.updated}</div>
+              </div>
+              ${icon('arrow', 14)}
+            </div>`).join('')}
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>仓库健康</h2><span class="sub">根目录</span></div>
+          ${health.map((h) => `
+            <div class="run-row" data-nav="#/products">
+              <div class="todo-icon ${h.tone}" style="width:28px;height:28px">${icon(h.tone === 'neutral' ? 'code' : 'alert', 14)}</div>
+              <div class="run-main">
+                <div class="todo-title" style="font-size:12.5px">${h.title}</div>
+                <div class="todo-meta">${h.detail}</div>
+              </div>
+              ${icon('arrow', 14)}
+            </div>`).join('')}
+        </section>
+      </div>
+    </div>`;
+}
+
+function viewRuns() {
+  const projectOptions = ['', '交易', '会员', '营销'].map((p) => `<option value="${p}" ${state.runFilter.project === p ? 'selected' : ''}>${p || '全部项目'}</option>`).join('');
+  const stateSelect = ['', 'running', 'blocked', 'completed', 'failed'].map((s) => `<option value="${s}" ${state.runFilter.state === s ? 'selected' : ''}>${s ? ({ running: '进行中', blocked: '阻塞', completed: '已完成', failed: '失败' })[s] : '全部状态'}</option>`).join('');
+  const filtered = RUNS.filter((r) =>
+    (!state.runFilter.project || r.project === state.runFilter.project) &&
+    (!state.runFilter.state || r.state === state.runFilter.state) &&
+    (!state.runFilter.todo || r.pendingReviews + r.pendingDecisions + r.failedGates > 0)
+  );
+  const groups = {};
+  filtered.forEach((r) => { (groups[r.project] = groups[r.project] || []).push(r); });
+  const todoCount = (r) => r.pendingReviews + r.pendingDecisions + r.failedGates;
+  const body = Object.keys(groups).length ? `<table class="table">
+      <thead><tr><th>运行</th><th>状态</th><th>当前阶段</th><th>待办</th><th>最近更新</th></tr></thead>
+      ${Object.keys(groups).map((project) => `<tbody>
+        <tr class="group-row"><td colspan="5">${project}<span class="faint">${groups[project].length} 个运行</span></td></tr>
+        ${groups[project].map((r) => {
+          const todo = todoCount(r);
+          const tone = r.failedGates ? 'danger' : r.pendingReviews ? 'warning' : r.pendingDecisions ? 'accent' : 'neutral';
+          return `<tr data-nav="#/runs/${r.id}/overview">
+            <td><div class="run-id"><span class="id">${r.id}</span><span class="run-dag">${r.dag}</span></div></td>
+            <td>${badge(stateTone(r.state), r.stateLabel)}</td>
+            <td>${r.state === 'completed' ? '<span class="faint">—</span>' : r.phase}</td>
+            <td title="待评审 ${r.pendingReviews} · 待决策 ${r.pendingDecisions} · 失败门禁 ${r.failedGates}">${todo ? badge(tone, todo + ' 项') : '<span class="faint">—</span>'}</td>
+            <td class="muted nowrap">${r.updated}</td>
+          </tr>`;
+        }).join('')}
+      </tbody>`).join('')}
+    </table>` : '<div class="empty"><div><h3>没有匹配的运行</h3><p>调整项目、状态或“只看有待办”筛选。</p></div></div>';
+  return `
+    <div class="page-head">
+      <div><h1>运行</h1><p class="page-desc">按项目分组。待办合并成一项，点进去看评审、决策和门禁明细。</p></div>
+    </div>
+    <div class="filterbar">
+      <select class="select" data-filter="run-project" aria-label="项目筛选">${projectOptions}</select>
+      <select class="select" data-filter="run-state" aria-label="状态筛选">${stateSelect}</select>
+      <label class="check"><input type="checkbox" data-filter="run-todo" ${state.runFilter.todo ? 'checked' : ''} /> 只看有待办</label>
+      <span class="spacer"></span>
+      <span class="faint small">${filtered.length} 个运行</span>
+    </div>
+    <section class="card">${body}</section>`;
+}
+
+function gateStatusText(status) {
+  return status === 'pass' ? '通过' : status === 'fail' ? '未通过' : status === 'running' ? '进行中' : '待定';
+}
+
+const RUN_TABS = [
+  ['overview', '概览'],
+  ['review', '评审'],
+  ['artifacts', '产物'],
+  ['gates', '门禁'],
+  ['logs', '日志']
+];
+
+function normalizeRunTab(tab) {
+  if (tab === 'stage') return 'overview';
+  return RUN_TABS.some(([key]) => key === tab) ? tab : 'overview';
+}
+
+function viewRun(id, tab) {
+  const run = RUNS.find((r) => r.id === id);
+  if (!run) return '<div class="empty"><div><h3>运行不存在</h3><p>返回运行列表重新选择。</p></div></div>';
+  const detail = DETAILS[id] || DETAILS['run-20261205-001'];
+  const activeTab = normalizeRunTab(tab);
+  return `${runHead(run)}<div class="run-stack">${stageRibbon(detail)}${runTabs(run, detail, activeTab, id)}<main class="run-main">${runTabContent(run, detail, activeTab)}</main></div>`;
+}
+
+function runHead(run) {
+  return `
+    <div class="page-head run-head">
+      <div>
+        <h1 class="mono" style="font-size:24px;letter-spacing:-.02em">${run.id}</h1>
+        <p class="page-desc">${run.project} · ${run.dag} · 最近更新 ${run.updated}</p>
+      </div>
+      <div class="head-actions">
+        ${badge(stateTone(run.state), run.stateLabel)}
+        <button class="btn secondary" data-nav="#/requirements/refund/design">打开需求</button>
+        <button class="btn ghost" data-act="copy">复制继续命令</button>
+      </div>
+    </div>`;
+}
+
+function runTabs(run, detail, activeTab, id) {
+  return `<nav class="tabs run-tabs">${RUN_TABS.map(([key, label]) => {
+    let count = '';
+    if (key === 'review' && run.pendingReviews) count = `<span class="tab-count warning">${run.pendingReviews}</span>`;
+    if (key === 'gates') {
+      const fail = detail.gates.filter((g) => g.status === 'fail').length;
+      if (fail) count = `<span class="tab-count danger">${fail}</span>`;
+    }
+    return `<button class="tab ${activeTab === key ? 'active' : ''}" data-nav="#/runs/${id}/${key}">${label}${count}</button>`;
+  }).join('')}</nav>`;
+}
+
+function runTabContent(run, detail, activeTab) {
+  if (activeTab === 'review') return runReview(run);
+  if (activeTab === 'artifacts') return runArtifacts(run);
+  if (activeTab === 'gates') return runGates(run, detail);
+  if (activeTab === 'logs') return runLogs();
+  return runOverview(run, detail);
+}
+
+function gateStatusOf(detail, gateId) {
+  const gate = detail.gates.find((g) => g.id === gateId);
+  return gate ? gate.status : 'pending';
+}
+
+function stageRibbon(detail) {
+  return `<div class="stage-ribbon">${detail.phases.map((p) => `
+    <div class="stage-chip ${p.status}">
+      <b>${p.id} ${p.name}</b>
+      <small>${p.status === 'done' ? '已完成' : p.status === 'current' ? '进行中' : '待开始'}</small>
+      ${p.gate ? `<span class="gate ${gateStatusOf(detail, p.gate)}">${p.gate}</span>` : ''}
+    </div>`).join('')}</div>`;
+}
+
+function runOverview(run, detail) {
+  return `<div class="overview-grid">
+    <div class="overview-col">
+      ${currentStageCard(run, detail)}
+      ${executionCard(run)}
+    </div>
+    <div class="overview-col">
+      ${artifactSummaryCard(run)}
+      ${decisionsCard(detail)}
+    </div>
+  </div>`;
+}
+
+function currentStageCard(run, detail) {
+  return `
+    <section class="card stage-focus">
+      <div class="card-head"><h2>当前阶段</h2><div class="inline-actions">${badge('accent', run.phase)}<button class="btn ghost sm" data-nav="#/runs/${run.id}/gates">门禁明细</button></div></div>
+      <div class="card-body">
+        <div class="inline-actions" style="justify-content:space-between;align-items:flex-end">
+          <div>
+            <div style="font-size:24px;font-weight:600;letter-spacing:-.03em">${detail.progress.replace(' 模块', '')}</div>
+            <div class="muted small" style="margin-top:2px">模块进度 · 最近事件 ${detail.lastEvent}</div>
+          </div>
+          <span class="faint small">${run.phase}</span>
+        </div>
+        <div class="meter" style="margin-top:14px;height:6px"><span style="width:38%"></span></div>
+        <div class="gate-strip">
+          ${detail.gates.map((g) => `<span class="gate ${g.status}">${g.id} ${gateStatusText(g.status)}</span>`).join('')}
+        </div>
+      </div>
+    </section>`;
+}
+
+function executionCard(run) {
+  const ex = EXECUTION[run.id];
+  if (!ex) {
+    return `<section class="card">
+      <div class="card-head"><h2>执行与报告</h2>${badge('neutral', '无报告')}</div>
+      <div class="card-body"><p class="muted small" style="margin:0">本次运行还没有执行报告。自动化代码产出并执行后，报告会出现在这里。</p></div>
+    </section>`;
+  }
+  const rate = Math.round((ex.passed / ex.total) * 100);
+  return `<section class="card">
+    <div class="card-head">
+      <div><h2>执行与报告</h2><span class="sub">${ex.scope} · 开始 ${ex.started_at} · 耗时 ${ex.duration}</span></div>
+      <div class="inline-actions">${badge(ex.state === 'pass' ? 'success' : ex.state === 'partial' ? 'warning' : 'danger', ex.stateLabel)}</div>
+    </div>
+    <div class="card-body">
+      <div class="exec-stats">
+        <div><b>${rate}%</b><span>通过率</span></div>
+        <div><b>${ex.total}</b><span>执行用例</span></div>
+        <div><b style="${ex.failed ? 'color:var(--danger)' : ''}">${ex.failed}</b><span>失败</span></div>
+        <div><b>${ex.coverage}%</b><span>执行覆盖</span></div>
+      </div>
+      <div class="exec-modules">
+        ${ex.modules.map((m) => {
+          const passPct = (m.passed / m.total) * 100;
+          const failPct = (m.failed / m.total) * 100;
+          return `<div class="exec-module">
+            <span class="name">${m.name}</span>
+            <span class="split-bar"><i class="pass" style="width:${passPct}%"></i><i class="fail" style="width:${failPct}%"></i></span>
+            <span class="count">${m.passed}/${m.total} 通过</span>
+          </div>`;
+        }).join('')}
+      </div>
+      ${ex.failures.length ? `<div class="fail-list">${ex.failures.map((f) => `<div class="fail-row"><span class="fid">${f.id}</span><span>${f.reason}</span></div>`).join('')}</div>` : ''}
+      <div class="exec-foot">
+        <div class="report-paths">
+          <span class="mono small muted">${ex.report}</span>
+          <span class="mono small muted">${ex.junit}</span>
+        </div>
+        <div class="inline-actions">
+          <button class="btn ghost sm" data-act="copy">复制报告路径</button>
+          <button class="btn secondary sm" data-nav="#/runs/${run.id}/artifacts">打开产物</button>
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function artifactSummaryCard(run) {
+  const marked = state.reviewMarks.size;
+  const pending = Math.max(0, (run.pendingReviews || 0) - marked);
+  return `<section class="card">
+    <div class="card-head">
+      <div><h2>产物审核</h2><span class="sub">${run.phase} · 树形浏览在「产物」</span></div>
+      <div class="inline-actions">
+        <button class="btn ghost sm" data-nav="#/runs/${run.id}/artifacts">查看产物树</button>
+        ${run.pendingReviews ? `<button class="btn primary sm" data-nav="#/runs/${run.id}/review">去评审（${run.pendingReviews}）</button>` : ''}
+      </div>
+    </div>
+    <div class="card-body artifact-summary">
+      <div class="as-block">
+        <div class="as-title"><span>测试点</span><span class="mono">42 条</span></div>
+        <div class="split-bar"><i class="pass" style="width:97.6%"></i><i class="idle" style="width:2.4%"></i></div>
+        <div class="as-legend"><span>已覆盖 41</span><span>不适用 1</span><span>未覆盖 0</span></div>
+      </div>
+      <div class="as-block">
+        <div class="as-title"><span>用例</span><span class="mono">18 条</span></div>
+        <div class="split-bar"><i class="fail" style="width:${(marked / 18) * 100}%"></i><i class="skip" style="width:${(pending / 18) * 100}%"></i></div>
+        <div class="as-legend"><span>待评审 ${pending}</span><span>已标问题 ${marked}</span><span>已确认 0</span></div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function runGates(run, detail) {
+  const gateDetails = GATE_DETAILS[run.id] || {};
+  const pass = detail.gates.filter((g) => g.status === 'pass').length;
+  const fail = detail.gates.filter((g) => g.status === 'fail').length;
+  const pending = detail.gates.filter((g) => g.status === 'pending').length;
+  const blockers = Object.values(gateDetails).reduce((n, d) => n + (d.blockers ? d.blockers.length : 0), 0);
+  const warnings = Object.values(gateDetails).reduce((n, d) => n + (d.warnings ? d.warnings.length : 0), 0);
+  return `
+    <section class="card gate-overview">
+      <div class="card-body">
+        <div class="gate-summary-line">
+          <span class="item"><b>${pass}</b>通过</span>
+          <span class="item fail"><b>${fail}</b>未通过</span>
+          <span class="item"><b>${pending}</b>待定</span>
+          <span class="spacer"></span>
+          <span class="small muted">${blockers ? '阻塞 ' + blockers + ' 项 · ' : ''}提醒 ${warnings} 项</span>
+        </div>
+        <p class="small muted" style="margin:10px 0 0">门禁结果来自工具面写入的 <span class="mono">gates/&lt;GATE&gt;.json</span> 与覆盖义务台账；控制台只展示，不重算。</p>
+      </div>
+    </section>
+    ${gateSection(run, detail)}`;
+}
+
+function stageReviewCard(run) {
+  const kind = state.artifactKind;
+  return `<section class="card">
+    <div class="card-head">
+      <div><h2>产物浏览</h2><span class="sub">${run.phase} · 测试点与用例</span></div>
+      <div class="inline-actions">
+        <div class="seg">
+          <button class="${kind === 'test_points' ? 'active' : ''}" data-act="artifact-kind" data-id="test_points">测试点 42</button>
+          <button class="${kind === 'test_cases' ? 'active' : ''}" data-act="artifact-kind" data-id="test_cases">用例 18</button>
+        </div>
+        ${run.pendingReviews ? `<button class="btn primary sm" data-nav="#/runs/${run.id}/review">去评审</button>` : ''}
+      </div>
+    </div>
+    <div class="artifact-review">
+      ${artifactTree(kind)}
+      ${artifactItems(kind, run)}
+    </div>
+  </section>`;
+}
+
+function artifactTree(kind) {
+  const tree = ARTIFACT_TREE[kind];
+  const selected = state.selectedModule;
+  const open = state.treeOpen;
+  return `<aside class="artifact-tree" aria-label="产物树">
+    <div class="tree-root ${selected === 'all' ? 'active' : ''}" data-act="tree-node" data-id="all">
+      <span class="tree-chevron">${open.has('all') ? '▾' : '▸'}</span>
+      <span class="tree-label">订单退款</span>
+      <span class="tree-count">${tree.total}</span>
+    </div>
+    ${open.has('all') ? tree.modules.map((m) => `
+      <div class="tree-module">
+        <div class="tree-node ${selected === m.id ? 'active' : ''}" data-act="tree-node" data-id="${m.id}">
+          <span class="tree-chevron">${open.has(m.id) ? '▾' : '▸'}</span>
+          <span class="tree-label">${m.label}</span>
+          <span class="tree-count">${m.count}</span>
+          <span class="dot ${riskTone(m.risk) === 'danger' ? 'danger' : riskTone(m.risk) === 'warning' ? 'warning' : 'faint'}"></span>
+        </div>
+        ${open.has(m.id) ? `<div class="tree-leaves">${m.ids.map((id) => `<button class="tree-leaf" data-act="tree-leaf" data-kind="${kind}" data-id="${id}">${id}</button>`).join('')}</div>` : ''}
+      </div>`).join('') : ''}
+  </aside>`;
+}
+
+function artifactItems(kind, run) {
+  const module = state.selectedModule;
+  const rows = kind === 'test_cases'
+    ? REVIEW_CASES.filter((c) => module === 'all' || c.module === module)
+    : TEST_POINTS.filter((t) => module === 'all' || t.module === module);
+  const label = module === 'all' ? '全部模块' : module;
+  return `<div class="artifact-items">
+    <div class="artifact-items-head"><span>${label}</span><span class="faint small">显示 ${rows.length} 条 · 原型示例</span></div>
+    ${kind === 'test_cases' ? `<table class="table"><thead><tr><th>编号</th><th>标题</th><th>模块</th><th>优先级</th><th>审核状态</th></tr></thead><tbody>
+      ${rows.map((c) => {
+        const marked = state.reviewMarks.has(c.id);
+        return `<tr data-act="open-case" data-id="${c.id}"><td class="id">${c.id}</td><td>${c.title}</td><td class="muted">${c.module}</td><td>${badge(priorityTone(c.priority), c.priority)}</td><td>${marked ? badge('danger', '有问题') : badge('warning', '待评审')}</td></tr>`;
+      }).join('')}
+    </tbody></table>` : `<table class="table"><thead><tr><th>编号</th><th>标题</th><th>模块</th><th>类别</th><th>风险</th><th>状态</th></tr></thead><tbody>
+      ${rows.map((t) => `<tr data-act="select-tp" data-id="${t.id}" class="${state.selectedItem === t.id ? 'selected-row' : ''}"><td class="id">${t.id}</td><td>${t.title}</td><td class="muted">${t.module}</td><td class="muted">${t.category}</td><td>${badge(riskTone(t.risk), t.risk)}</td><td>${badge(t.status === 'covered' ? 'success' : t.status === 'pending' ? 'warning' : 'danger', obligationText(t.status))}</td></tr>`).join('')}
+    </tbody></table>`}
+    <div class="artifact-items-foot"><span class="faint small">共 ${ARTIFACT_TREE[kind].total} 条 · 原型展示 ${rows.length} 条</span></div>
+  </div>`;
+}
+
+function gateSection(run, detail) {
+  const details = GATE_DETAILS[run.id] || {};
+  const expanded = state.expandedGate;
+  return `<section class="card gate-card">
+    <div class="card-head"><h2>门禁检查</h2><span class="sub">来自 gates/&lt;GATE&gt;.json · 不重算</span></div>
+    <div class="gate-accordion">
+      ${detail.gates.map((g) => {
+        const d = details[g.id] || { blockers: [], warnings: [], checked_at: null };
+        const isOpen = expanded === g.id;
+        return `<div class="gate-item">
+          <button class="gate-summary" data-act="toggle-gate" data-id="${g.id}">
+            <span class="gate-id mono">${g.id}</span>
+            <span class="gate-name">${GATE_NAMES[g.id] || ''}</span>
+            <span class="gate ${g.status}">${gateStatusText(g.status)}</span>
+            <span class="faint small">${d.checked_at ? '检查于 ' + d.checked_at : '未检查'}</span>
+            <span class="spacer"></span>
+            ${d.blockers && d.blockers.length ? badge('danger', d.blockers.length + ' 阻塞') : ''}
+            ${d.warnings && d.warnings.length ? badge('warning', d.warnings.length + ' 提醒') : ''}
+            <span class="gate-chevron">${isOpen ? '−' : '+'}</span>
+          </button>
+          ${isOpen ? `<div class="gate-detail">
+            ${d.summary ? `<div class="gate-text">${d.summary}</div>` : ''}
+            ${d.blockers && d.blockers.length ? `<div class="gate-block"><div class="gate-block-title">不通过项</div>${d.blockers.map((b) => `<div class="gate-check fail"><span class="gate-mark">✕</span><span>${b}</span></div>`).join('')}</div>` : `<div class="gate-check pass"><span class="gate-mark">✓</span><span>无阻塞项</span></div>`}
+            ${d.warnings && d.warnings.length ? `<div class="gate-block"><div class="gate-block-title">提醒项</div>${d.warnings.map((w) => `<div class="gate-check warn"><span class="gate-mark">!</span><span>${w}</span></div>`).join('')}</div>` : ''}
+            ${d.obligations ? `<div class="gate-block"><div class="gate-block-title">覆盖义务明细（示例）</div><table class="table gate-table"><thead><tr><th>义务</th><th>风险</th><th>覆盖用例</th><th>状态</th></tr></thead><tbody>${d.obligations.map((o) => `<tr style="cursor:default"><td><span class="mono small">${o.id}</span><div class="muted small">${o.item}</div></td><td>${badge(riskTone(o.risk), o.risk)}</td><td class="mono small">${o.coveredBy}</td><td>${badge(o.status === 'covered' ? 'success' : o.status === 'waived' || o.status === 'not_applicable' ? 'neutral' : 'danger', obligationText(o.status))}</td></tr>`).join('')}</tbody></table></div>` : ''}
+          </div>` : ''}
+        </div>`;
+      }).join('')}
+    </div>
+  </section>`;
+}
+
+function decisionsCard(detail) {
+  return `<section class="card">
+    <div class="card-head"><h2>待决策事项</h2><span class="sub">${detail.decisions.length} 项待回答</span></div>
+    ${detail.decisions.length ? detail.decisions.map((d) => `
+      <div class="card-body" style="border-bottom:1px solid var(--border)">
+        <div class="inline-actions">${badge('accent', d.kind)}<span class="small muted">${d.phase}</span></div>
+        <div style="margin-top:7px;font-size:14px;font-weight:500">${d.question}</div>
+        <div class="muted small" style="margin-top:3px">${d.context}</div>
+        <div style="display:grid;gap:6px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+          ${d.options.map((o) => {
+            const selected = state.decisions[d.id] === o.id;
+            return `<button class="btn ${selected ? 'primary' : 'secondary'} sm" style="justify-content:flex-start;height:auto;padding:8px 10px;text-align:left" data-act="decision-option" data-id="${d.id}" data-option="${o.id}">
+              <span>${o.label}${o.desc ? '<span class="muted small" style="display:block;font-weight:400;margin-top:2px">' + o.desc + '</span>' : ''}</span>
+            </button>`;
+          }).join('')}
+        </div>
+        <div class="inline-actions" style="margin-top:10px">
+          <button class="btn secondary sm" data-act="submit-decision" data-id="${d.id}">提交回答</button>
+          <span class="faint small">也可以在会话中回答；两边先答先赢。</span>
+        </div>
+      </div>`).join('') : '<div class="card-body"><p class="muted small">暂无待决策事项。</p></div>'}
+  </section>`;
+}
+
+function runReview(run) {
+  const kind = state.reviewKind;
+  const allItems = kind === 'cases' ? REVIEW_CASES : TEST_POINTS;
+  const stageTotal = kind === 'cases' ? 18 : 42;
+  const module = state.reviewModule;
+  const shown = allItems.filter((i) => module === 'all' || i.module === module);
+  const markedHere = allItems.filter((i) => state.reviewMarks.has(i.id)).length;
+  return `
+    <section class="card">
+      <div class="card-head">
+        <div><h2>评审 · ${kind === 'cases' ? '用例' : '测试点'}</h2><span class="sub">第 1 轮 · ${stageTotal} 条 · 已标 ${markedHere} 条问题</span></div>
+        <div class="inline-actions">
+          <div class="seg">
+            <button class="${kind === 'test_points' ? 'active' : ''}" data-act="review-kind" data-id="test_points">测试点 42</button>
+            <button class="${kind === 'cases' ? 'active' : ''}" data-act="review-kind" data-id="cases">用例 18</button>
+          </div>
+          ${badge('accent', '待评审')}${badge('neutral', '运行内')}
+        </div>
+      </div>
+      <div class="artifact-review">
+        ${reviewTree(kind)}
+        <div class="artifact-items">
+          <div class="artifact-items-head"><span>${module === 'all' ? '全部模块' : module}</span><span class="faint small">显示 ${shown.length} 条 · 原型示例</span></div>
+          ${reviewRows(kind)}
+          <div class="artifact-items-foot"><span class="faint small">共 ${stageTotal} 条 · 未标记的条目不返工</span></div>
+        </div>
+      </div>
+    </section>
+    <div class="review-foot">
+      <span class="small muted">${markedHere ? '已标 ' + markedHere + ' 条问题；提交后只返工被标记的条目。' : '没有标记问题时，提交即表示确认全部合格。'}</span>
+      <button class="btn primary" data-act="submit-review">${markedHere ? '提交评审（' + markedHere + '）' : '确认通过并继续'}</button>
+    </div>`;
+}
+
+function reviewTree(kind) {
+  const tree = ARTIFACT_TREE[kind === 'cases' ? 'test_cases' : 'test_points'];
+  const selected = state.reviewModule;
+  const open = state.reviewTreeOpen;
+  return `<aside class="artifact-tree" aria-label="评审树">
+    <div class="tree-root ${selected === 'all' ? 'active' : ''}" data-act="review-tree-node" data-id="all">
+      <span class="tree-chevron">${open.has('all') ? '▾' : '▸'}</span>
+      <span class="tree-label">订单退款</span>
+      <span class="tree-count">${tree.total}</span>
+    </div>
+    ${open.has('all') ? tree.modules.map((m) => `
+      <div class="tree-module">
+        <div class="tree-node ${selected === m.id ? 'active' : ''}" data-act="review-tree-node" data-id="${m.id}">
+          <span class="tree-chevron">${open.has(m.id) ? '▾' : '▸'}</span>
+          <span class="tree-label">${m.label}</span>
+          <span class="tree-count">${m.count}</span>
+          <span class="dot ${riskTone(m.risk) === 'danger' ? 'danger' : riskTone(m.risk) === 'warning' ? 'warning' : 'faint'}"></span>
+        </div>
+        ${open.has(m.id) ? `<div class="tree-leaves">${m.ids.map((id) => `<button class="tree-leaf" data-act="review-tree-leaf" data-id="${id}">${id}</button>`).join('')}</div>` : ''}
+      </div>`).join('') : ''}
+  </aside>`;
+}
+
+function reviewRows(kind) {
+  const module = state.reviewModule;
+  if (kind === 'test_points') {
+    return TEST_POINTS.filter((t) => module === 'all' || t.module === module).map((t) => {
+      const marked = state.reviewMarks.has(t.id);
+      return `<div class="review-row ${state.reviewItem === t.id ? 'selected-row' : ''}" data-act="select-review-item" data-id="${t.id}">
+        <span class="rid">${t.id}</span>
+        <span class="rtitle">${t.title}</span>
+        <span class="muted small" style="width:78px">${t.module}</span>
+        <span class="muted small" style="width:56px">${t.category}</span>
+        ${badge(riskTone(t.risk), t.risk)}
+        ${marked ? badge('danger', '有问题') : badge('neutral', '待评审')}
+        <button class="mark-btn ${marked ? 'marked' : ''}" data-act="${marked ? 'unmark' : 'mark'}" data-id="${t.id}" aria-label="${t.id} 标记问题">${marked ? '●' : '○'}</button>
+      </div>`;
+    }).join('');
+  }
+  return REVIEW_CASES.filter((c) => module === 'all' || c.module === module).map((c) => {
+    const marked = state.reviewMarks.has(c.id);
+    return `<div class="review-row ${state.reviewItem === c.id ? 'selected-row' : ''}" data-act="open-case" data-id="${c.id}">
+      <span class="rid">${c.id}</span>
+      <span class="rtitle">${c.title}</span>
+      <span class="muted small" style="width:78px">${c.module}</span>
+      ${badge(priorityTone(c.priority), c.priority)}
+      ${badge('neutral', c.risk)}
+      ${marked ? badge('danger', '有问题') : badge('neutral', '待评审')}
+      <button class="mark-btn ${marked ? 'marked' : ''}" data-act="${marked ? 'unmark' : 'mark'}" data-id="${c.id}" aria-label="${c.id} 标记问题">${marked ? '●' : '○'}</button>
+    </div>`;
+  }).join('');
+}
+
+function runArtifacts(run) {
+  return `<section class="card">
+    <div class="card-head">
+      <div><h2>运行产物</h2><span class="sub">${run.phase} · 来自 artifacts/</span></div>
+      <div class="inline-actions">${badge('neutral', '运行产物')}</div>
+    </div>
+    <div class="card-body">
+      <div class="artifact-tiles">
+        ${ARTIFACT_TILES.map((t) => `<div class="artifact-tile"><div class="t-label">${t.label}</div><div class="t-num">${t.count}</div><div class="t-meta">${t.meta}</div></div>`).join('')}
+      </div>
+    </div>
+  </section>
+  ${stageReviewCard(run)}
+  <section class="card">
+    <div class="card-head"><h2>产物文件</h2><span class="sub">路径、大小与更新时间</span></div>
+    <div class="card-body file-grid">
+      ${ARTIFACT_FILES.map((f) => `<div class="file-card">
+        <div class="fc-head">${icon(f.icon, 14)}<span>${f.label}</span></div>
+        <div class="mono small muted">${f.file}</div>
+        <div class="fc-meta"><span>${f.size}</span><span>更新于 ${f.at}</span></div>
+        <div><button class="btn ghost sm" data-act="copy">复制路径</button></div>
+      </div>`).join('')}
+    </div>
+  </section>`;
+}
+
+function runLogs() {
+  return `<section class="card"><div class="card-head"><h2>运行日志</h2><span class="sub">实时 · 最近 6 条</span></div><div class="card-body">
+    ${LOGS.map((l) => `<div class="log-row"><span class="log-time">${l.t}</span><span class="mono small">${l.phase}</span>${badge('neutral', l.event)}<span>${l.detail}</span></div>`).join('')}
+  </div></section>`;
+}
+
+function runPromotion(run) {
+  return `<section class="card">
+    <div class="card-head"><h2>入库</h2>${run.promoted ? badge('success', '已入库') : run.ready ? badge('accent', '可入库') : badge('neutral', '未就绪')}</div>
+    <div class="card-body">
+      <p class="small muted" style="margin:0 0 12px">${run.promoted ? '本次运行已合入根目录。' : run.ready ? '门禁与评审已通过；入库时选择目标需求目录和文件范围。' : '门禁或评审未完成，暂不可入库。'}</p>
+      ${run.ready ? `<button class="btn primary" data-nav="#/promotion/${run.id}">进入入库确认</button>` : ''}
+    </div>
+  </section>`;
+}
+
+function viewProducts() {
+  const tab = state.productTab === 'health' ? 'health' : 'cases';
+  return `
+    <div class="page-head">
+      <div><h1>产品</h1><p class="page-desc">仓库根目录是合入后的当前态。默认按仓库用例结构浏览；文本用例与 pytest 脚本可随时切换。</p></div>
+      <div class="head-actions">${badge('success', 'main · 工作区干净')}<button class="btn secondary" data-act="copy">复制仓库路径</button></div>
+    </div>
+    <div class="tabs">
+      <button class="tab ${tab === 'cases' ? 'active' : ''}" data-act="product-tab" data-id="cases">用例<span class="tab-count">170</span></button>
+      <button class="tab ${tab === 'health' ? 'active' : ''}" data-act="product-tab" data-id="health">需求健康<span class="tab-count">8</span></button>
+    </div>
+    ${tab === 'cases' ? productCaseBrowser() : productHealth()}`;
+}
+
+function productHealth() {
+  const flags = [
+    ['all', '全部'], ['uncommitted', '未提交改动'],
+    ['missing-design', '缺设计文档'], ['unlinked', '脚本未关联']
+  ];
+  const filtered = REQUIREMENTS.filter((r) => state.productFilter === 'all' || r.flags.includes(state.productFilter));
+  return `
+    <div class="metric-strip">
+      <div class="metric"><div class="num">8</div><div class="lab">需求</div></div>
+      <div class="metric"><div class="num">170</div><div class="lab">正式用例</div></div>
+      <div class="metric"><div class="num">151</div><div class="lab">pytest 脚本</div></div>
+      <div class="metric"><div class="num">4</div><div class="lab">未提交文件</div></div>
+    </div>
+    <div class="filterbar">
+      ${flags.map(([key, label]) => `<button class="btn ${state.productFilter === key ? 'primary' : 'secondary'} sm" data-act="product-filter" data-id="${key}">${label}</button>`).join('')}
+      <span class="spacer"></span>
+      <span class="faint small">main · ${filtered.length} 个需求</span>
+    </div>
+    <section class="card">
+      <div class="card-head"><h2>需求</h2><span class="sub">按目录路径 · 正式产物健康</span></div>
+      ${filtered.map((r) => {
+        const coverage = r.cases ? Math.round((r.scripts / r.cases) * 100) : 0;
+        return `<div class="req-row" data-nav="#/requirements/${r.slug}/design">
+          <div class="req-path"><div class="p">${r.path}</div><div class="s">最近提交 ${r.last}${r.commit !== '—' ? ' · <span class="mono">' + r.commit + '</span>' : ''}</div></div>
+          <div class="req-cell"><b>${r.design} / ${r.designTotal}</b>设计文档</div>
+          <div class="req-cell"><b>${r.cases}</b>用例</div>
+          <div class="req-cell"><b>${r.scripts} / ${r.cases || 0}</b><div class="meter ${coverage === 100 ? 'success' : coverage > 60 ? '' : 'warning'}"><span style="width:${coverage}%"></span></div></div>
+          <div class="req-flag">
+            ${r.uncommitted ? badge('warning', r.uncommitted + ' 未提交') : ''}
+            ${r.flags.includes('missing-design') ? badge('danger', '缺文档') : ''}
+            ${r.flags.includes('unlinked') ? badge('neutral', '未关联') : ''}
+          </div>
+          ${icon('arrow', 14)}
+        </div>`;
+      }).join('')}
+    </section>`;
+}
+
+function productCaseBrowser() {
+  const sel = state.productNode;
+  const isCase = CASES.some((c) => c.id === sel);
+  return `<section class="card case-browser-card">
+    <div class="case-browser">
+      ${repoCaseTree()}
+      ${isCase ? productCaseDetail(sel) : repoCasePane(sel)}
+    </div>
+  </section>`;
+}
+
+function repoCaseTree() {
+  const open = state.productOpen;
+  const sel = state.productNode;
+  return `<aside class="case-tree" aria-label="仓库用例树">
+    <div class="tree-root ${sel === 'all' ? 'active' : ''}" data-act="pc-node" data-id="root">
+      <span class="tree-chevron">${open.has('root') ? '▾' : '▸'}</span>
+      <span class="tree-label mono">cases/</span>
+      <span class="tree-count">170</span>
+    </div>
+    ${open.has('root') ? REQUIREMENTS.map((r) => {
+      const expandable = r.slug === 'refund';
+      return `<div class="tree-module">
+        <div class="tree-node ${sel === r.slug ? 'active' : ''}" data-act="pc-node" data-id="${r.slug}">
+          <span class="tree-chevron">${expandable ? (open.has(r.slug) ? '▾' : '▸') : ''}</span>
+          <span class="tree-label">${r.path}</span>
+          <span class="tree-count">${r.cases}</span>
+        </div>
+        ${expandable && open.has(r.slug) ? PRODUCT_CASE_TREE.modules.map((m) => `
+          <div class="tree-module tree-depth-2">
+            <div class="tree-node ${sel === m.id ? 'active' : ''}" data-act="pc-node" data-id="${m.id}">
+              <span class="tree-chevron">${open.has(m.id) ? '▾' : '▸'}</span>
+              <span class="tree-label">${m.label}</span>
+              <span class="tree-count">${m.count}</span>
+              <span class="dot ${riskTone(m.risk) === 'danger' ? 'danger' : riskTone(m.risk) === 'warning' ? 'warning' : 'faint'}"></span>
+            </div>
+            ${open.has(m.id) ? `<div class="tree-leaves">${CASES.filter((c) => c.module === m.id).map((c) => `<button class="tree-leaf case-leaf ${sel === c.id ? 'active' : ''}" data-act="pc-case" data-id="${c.id}"><span class="mono">${c.id}</span><span class="case-leaf-title">${c.title}</span></button>`).join('')}</div>` : ''}
+          </div>`).join('') : ''}
+      </div>`;
+    }).join('') : ''}
+  </aside>`;
+}
+
+function repoCasePane(sel) {
+  const req = REQUIREMENTS.find((r) => r.slug === sel);
+  const mod = PRODUCT_CASE_TREE.modules.find((m) => m.id === sel);
+  let title = '全部用例';
+  let sub = 'cases/ · 170 条';
+  let rows = CASES;
+  if (req) {
+    title = req.path;
+    sub = `${req.cases} 条用例 · ${req.scripts} 个脚本 · 最近提交 ${req.last}`;
+    rows = req.slug === 'refund' ? CASES : [];
+  } else if (mod) {
+    title = mod.label;
+    sub = `${mod.count} 条用例 · 风险 ${mod.risk}`;
+    rows = CASES.filter((c) => c.module === mod.id);
+  }
+  return `<div class="case-pane">
+    <div class="case-pane-head">
+      <div>
+        <h2>${title}</h2>
+        <div class="sub" style="margin-top:4px;font-size:11.5px;color:var(--text-muted)">${sub}</div>
+      </div>
+      <div class="inline-actions">${req ? `<button class="btn ghost sm" data-nav="#/requirements/${req.slug}/cases">打开需求</button>` : ''}<button class="btn ghost sm" data-act="copy">复制路径</button></div>
+    </div>
+    ${rows.length ? `<div class="case-pane-list">
+      <table class="table">
+        <thead><tr><th>编号</th><th>标题</th><th>模块</th><th>优先级</th><th>状态</th><th>最近执行</th></tr></thead>
+        <tbody>${rows.map((c) => `<tr class="case-list-row" data-act="pc-case" data-id="${c.id}">
+          <td class="id">${c.id}</td>
+          <td>${c.title}</td>
+          <td class="muted">${c.module}</td>
+          <td>${badge(priorityTone(c.priority), c.priority)}</td>
+          <td>${badge(c.status === 'published' ? 'success' : 'warning', c.status === 'published' ? '已发布' : '草稿')}</td>
+          <td class="muted small">${c.lastRun}</td>
+        </tr>`).join('')}</tbody>
+      </table>
+    </div>
+    <div class="case-pane-foot"><span class="faint small">共 ${req ? req.cases : mod ? mod.count : 170} 条 · 原型展示 ${rows.length} 条</span><span class="faint small">点击行查看用例详情</span></div>` : `<div class="case-pane-body"><div class="callout">该需求在原型中没有展开用例数据。真实数据来自 <span class="mono">cases/${req ? req.path : ''}/</span> 下的 Case YAML 与 pytest。</div></div>
+    <div class="case-pane-foot"><span class="faint small">共 ${req ? req.cases : 0} 条</span></div>`}
+  </div>`;
+}
+
+function caseDetail(id) {
+  const c = CASES.find((x) => x.id === id) || CASES[0];
+  return CASE_DETAIL[id] || {
+    preconditions: ['（原型未录入该用例的完整前置条件）'],
+    steps: [{ action: c.title, expected: '按用例预期结果校验' }],
+    data: ['—'],
+    trace: { requirement: '交易/订单退款', testPoint: '—', method: '—' },
+    yaml: `id: ${c.id}\ntitle: ${c.title}\nmodule: ${c.module}\npriority: ${c.priority}`,
+    pytest: c.script === '—' ? '# 未关联脚本' : `@case("${c.id}")\n# 原型未录入脚本正文`
+  };
+}
+
+function caseScript(id) {
+  const c = CASES.find((x) => x.id === id);
+  if (!c || c.script === '—') return null;
+  const s = SCRIPTS.find((x) => x.caseId === id);
+  const d = CASE_DETAIL[id];
+  return {
+    file: c.script,
+    status: s ? s.status : '未执行',
+    duration: s ? s.duration : '—',
+    code: (d && d.pytest) || (s ? s.lines : '# 原型未录入脚本正文')
+  };
+}
+
+function productCaseDetail(id) {
+  const c = CASES.find((x) => x.id === id) || CASES[0];
+  const d = caseDetail(id);
+  const script = caseScript(id);
+  const view = state.productCaseView === 'script' ? 'script' : 'text';
+  return `<div class="case-pane">
+    <div class="case-pane-head">
+      <div style="min-width:0">
+        <button class="btn ghost sm" data-act="pc-back">返回列表</button>
+        <h2>${c.title}</h2>
+        <div class="cd-meta">
+          <span class="mono">${c.id}</span>
+          ${badge(priorityTone(c.priority), c.priority)}
+          ${badge(c.status === 'published' ? 'success' : 'warning', c.status === 'published' ? '已发布' : '草稿')}
+          <span>${c.module}</span>
+          <span class="crumb-sep">·</span>
+          <span class="mono">${c.script === '—' ? '未关联脚本' : c.script}</span>
+        </div>
+      </div>
+      <div class="seg">
+        <button class="${view === 'text' ? 'active' : ''}" data-act="pc-view" data-id="text">文本用例</button>
+        <button class="${view === 'script' ? 'active' : ''}" data-act="pc-view" data-id="script">脚本</button>
+      </div>
+    </div>
+    ${view === 'text' ? `<div class="case-pane-body">
+      <div class="cd-cols">
+        <div>
+          <div class="cd-section"><h3>前置条件</h3><ul class="cd-list">${d.preconditions.map((p) => `<li>${p}</li>`).join('')}</ul></div>
+          <div class="cd-section"><h3>测试数据</h3><ul class="cd-list mono">${d.data.map((x) => `<li>${x}</li>`).join('')}</ul></div>
+        </div>
+        <div>
+          <div class="cd-section"><h3>追溯</h3>
+            <div class="cd-kv"><span class="k">需求</span><span class="v mono">${d.trace.requirement}</span></div>
+            <div class="cd-kv"><span class="k">测试点</span><span class="v mono">${d.trace.testPoint}</span></div>
+            <div class="cd-kv"><span class="k">设计方法</span><span class="v">${d.trace.method}</span></div>
+            <div class="cd-kv"><span class="k">最近执行</span><span class="v">${c.lastRun}</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="cd-section" style="margin-bottom:0"><h3>测试步骤</h3>
+        <table class="table cd-steps" style="border:1px solid var(--border);border-radius:8px;overflow:hidden">
+          <thead><tr><th style="width:40px">#</th><th>操作</th><th>预期</th></tr></thead>
+          <tbody>${d.steps.map((s, i) => `<tr><td class="mono small muted">${i + 1}</td><td>${s.action}</td><td class="muted">${s.expected}</td></tr>`).join('')}</tbody>
+        </table>
+      </div>
+    </div>` : `<div class="case-pane-body">
+      ${script ? `<div class="cd-script-bar"><span class="mono">${script.file}</span>${badge(script.status === '通过' ? 'success' : script.status === '失败' ? 'danger' : 'warning', script.status)}<span class="faint small">${script.duration}</span><span class="spacer"></span><span class="mono faint small">pytest</span></div>
+      <pre class="code cd-script">${script.code.replace(/</g, '&lt;')}</pre>` : `<div class="callout">该用例还没有关联脚本。草稿用例在评审确认并生成自动化后，这里会出现对应的 pytest 文件。</div>`}
+    </div>`}
+    <div class="case-pane-foot">
+      <span class="faint small">来源 <span class="mono">cases/交易/订单退款/${c.id}.yaml</span></span>
+      <button class="btn ghost sm" data-act="copy">复制路径</button>
+    </div>
+  </div>`;
+}
+
+function viewRequirement(slug, tab) {
+  const req = REQUIREMENTS.find((r) => r.slug === slug) || REQUIREMENTS[0];
+  const activeTab = ['design', 'cases', 'scripts', 'history', 'runs'].includes(tab) ? tab : 'design';
+  const tabs = [['design', '设计'], ['cases', '用例'], ['scripts', '脚本'], ['history', '提交历史'], ['runs', '关联运行']];
+  const coverage = req.cases ? Math.round((req.scripts / req.cases) * 100) : 0;
+  return `
+    <div class="page-head">
+      <div>
+        <h1>${req.path}</h1>
+        <p class="page-desc">${req.design} / ${req.designTotal} 份设计文档 · ${req.cases} 条用例 · ${req.scripts} 个脚本 · 最近提交 ${req.last}</p>
+      </div>
+      <div class="head-actions">
+        ${req.uncommitted ? badge('warning', req.uncommitted + ' 个未提交文件') : badge('success', '工作区干净')}
+        <button class="btn secondary" data-act="copy">复制路径</button>
+      </div>
+    </div>
+    <div class="provenance" style="margin-bottom:16px">
+      ${icon('folder', 13)}<span>正式产物</span><span class="crumb-sep">/</span><span class="mono">${req.path}</span>
+      <span class="spacer"></span>
+      <span>最近提交</span><span class="mono">${req.commit}</span><span class="crumb-sep">·</span><span>${req.last}</span>
+      <span class="crumb-sep">·</span><span>${req.run ? '关联运行 ' + req.run : '无关联运行'}</span>
+    </div>
+    <div class="tabs">${tabs.map(([key, label]) => `<button class="tab ${activeTab === key ? 'active' : ''}" data-nav="#/requirements/${req.slug}/${key}">${label}</button>`).join('')}</div>
+    ${activeTab === 'design' ? `<div class="doc-grid">${DOCS.map((d) => `<div class="doc-card">
+      <div class="file">${d.file}</div><h3>${d.title}</h3>
+      <div class="preview">${d.preview}</div>
+      <div class="foot">${badge(d.status === '已发布' ? 'success' : 'neutral', d.status)}<span>${d.version}</span>${d.quality ? '<span>质量 ' + d.quality + '</span>' : ''}<span style="margin-left:auto">${d.updated}</span></div>
+    </div>`).join('')}</div>` : ''}
+    ${activeTab === 'cases' ? viewCases(req) : ''}
+    ${activeTab === 'scripts' ? viewScripts(req) : ''}
+    ${activeTab === 'history' ? viewHistory(req) : ''}
+    ${activeTab === 'runs' ? viewRequirementRuns(req) : ''}`;
+}
+
+function viewCases(req) {
+  const needle = state.caseQuery.trim().toLowerCase();
+  const module = state.selectedModule;
+  const filtered = CASES.filter((c) =>
+    (module === 'all' || c.module === module) &&
+    (state.caseStatus === 'all' || c.status === state.caseStatus) &&
+    (!needle || c.id.toLowerCase().includes(needle) || c.title.toLowerCase().includes(needle) || c.module.toLowerCase().includes(needle))
+  );
+  const toolbar = `<div class="filterbar">
+    <input class="input" id="case-search" style="width:240px" placeholder="搜索编号、标题或模块" value="${state.caseQuery}" />
+    <div class="seg">
+      ${[['all', '全部'], ['published', '已发布'], ['draft', '草稿']].map(([key, label]) => `<button class="${state.caseStatus === key ? 'active' : ''}" data-act="case-status" data-id="${key}">${label}</button>`).join('')}
+    </div>
+    <div class="seg">
+      <button class="${state.caseViewMode === 'tree' ? 'active' : ''}" data-act="case-view" data-id="tree">树形</button>
+      <button class="${state.caseViewMode === 'list' ? 'active' : ''}" data-act="case-view" data-id="list">列表</button>
+    </div>
+    <span class="spacer"></span>
+    <span class="faint small">${filtered.length} 条 · 脚本覆盖 ${req.scripts}/${req.cases}</span>
+  </div>`;
+  if (state.caseViewMode === 'tree') {
+    return toolbar + `<section class="card"><div class="artifact-review">${productCaseTree()}${productCaseList(req, filtered)}</div></section>`;
+  }
+  return toolbar + `<section class="card">
+    ${filtered.map((c) => `<div class="case-row" data-act="open-case" data-id="${c.id}">
+      <span class="cid">${c.id}</span>
+      <span class="ctitle">${c.title}</span>
+      <span class="cmod">${c.module}</span>
+      ${badge(priorityTone(c.priority), c.priority)}
+      ${badge(c.status === 'published' ? 'success' : 'warning', c.status === 'published' ? '已发布' : '草稿')}
+      <span class="small muted" style="width:104px;text-align:right">${c.lastRun}</span>
+      ${icon('arrow', 14)}
+    </div>`).join('') || '<div class="empty"><div><h3>没有匹配的用例</h3><p>调整搜索或状态筛选。</p></div></div>'}
+  </section>`;
+}
+
+function productCaseTree() {
+  const selected = state.selectedModule;
+  const open = state.treeOpen;
+  return `<aside class="artifact-tree" aria-label="正式用例树">
+    <div class="tree-root ${selected === 'all' ? 'active' : ''}" data-act="tree-node" data-id="all">
+      <span class="tree-chevron">${open.has('all') ? '▾' : '▸'}</span>
+      <span class="tree-label">订单退款</span>
+      <span class="tree-count">${PRODUCT_CASE_TREE.total}</span>
+    </div>
+    ${open.has('all') ? PRODUCT_CASE_TREE.modules.map((m) => `
+      <div class="tree-module">
+        <div class="tree-node ${selected === m.id ? 'active' : ''}" data-act="tree-node" data-id="${m.id}">
+          <span class="tree-chevron">${open.has(m.id) ? '▾' : '▸'}</span>
+          <span class="tree-label">${m.label}</span>
+          <span class="tree-count">${m.count}</span>
+          <span class="dot ${riskTone(m.risk) === 'danger' ? 'danger' : riskTone(m.risk) === 'warning' ? 'warning' : 'faint'}"></span>
+        </div>
+        ${open.has(m.id) ? `<div class="tree-leaves">${m.ids.map((id) => `<button class="tree-leaf" data-act="open-case" data-id="${id}">${id}</button>`).join('')}</div>` : ''}
+      </div>`).join('') : ''}
+  </aside>`;
+}
+
+function productCaseList(req, filtered) {
+  const label = state.selectedModule === 'all' ? '全部模块' : state.selectedModule;
+  return `<div class="artifact-items">
+    <div class="artifact-items-head"><span>${label}</span><span class="faint small">显示 ${filtered.length} 条 · 原型示例</span></div>
+    <table class="table"><thead><tr><th>编号</th><th>标题</th><th>模块</th><th>优先级</th><th>状态</th><th>最近执行</th></tr></thead><tbody>
+      ${filtered.map((c) => `<tr data-act="open-case" data-id="${c.id}"><td class="id">${c.id}</td><td>${c.title}</td><td class="muted">${c.module}</td><td>${badge(priorityTone(c.priority), c.priority)}</td><td>${badge(c.status === 'published' ? 'success' : 'warning', c.status === 'published' ? '已发布' : '草稿')}</td><td class="muted small">${c.lastRun}</td></tr>`).join('')}
+    </tbody></table>
+    <div class="artifact-items-foot"><span class="faint small">共 ${req.cases} 条 · 原型展示 ${filtered.length} 条</span><button class="btn ghost sm" data-act="copy">复制路径</button></div>
+  </div>`;
+}
+
+function viewScripts(req) {
+  const coverage = req.cases ? Math.round((req.scripts / req.cases) * 100) : 0;
+  return `
+    <div class="filterbar">
+      <span class="small muted">脚本覆盖 ${req.scripts} / ${req.cases}</span>
+      <div class="meter ${coverage === 100 ? 'success' : 'warning'}" style="width:160px"><span style="width:${coverage}%"></span></div>
+      <span class="spacer"></span>
+      <span class="faint small">关联优先读 code-manifest；缺失时按同目录命名推断</span>
+    </div>
+    <section class="card">
+      ${SCRIPTS.map((s) => `<div class="script-row">
+        <div class="top">
+          <span class="fname">${s.file}</span>
+          ${s.caseId !== '—' ? badge('accent', '关联 ' + s.caseId) : badge('warning', '未关联用例')}
+          ${badge(s.status === '通过' ? 'success' : s.status === '失败' ? 'danger' : 'neutral', s.status)}
+          <span class="muted small">${s.duration}</span>
+          <span class="spacer"></span>
+          <button class="btn ghost sm" data-act="copy">复制路径</button>
+        </div>
+        <pre class="code">${s.lines.replace(/</g, '&lt;')}</pre>
+      </div>`).join('')}
+    </section>`;
+}
+
+function viewHistory(req) {
+  return `<section class="card">
+    <div class="card-head"><h2>提交历史</h2><span class="sub">git commit · 运行快照</span></div>
+    <table class="table"><thead><tr><th>提交</th><th>说明</th><th>文件</th><th>时间</th><th>操作者</th><th>运行</th></tr></thead><tbody>
+      ${PROMOTIONS.map((p) => `<tr data-nav="#/runs/${p.run}/overview"><td class="id">${p.commit}</td><td>${p.message}</td><td class="muted">${p.files}</td><td class="muted">${p.time}</td><td>${p.operator}</td><td class="id">${p.run}</td></tr>`).join('')}
+    </tbody></table>
+  </section>`;
+}
+
+function viewRequirementRuns(req) {
+  const runs = RUNS.filter((r) => r.project === '交易');
+  return `<section class="card">
+    <div class="card-head"><h2>关联运行</h2><span class="sub">只列提交记录关联到该需求的运行</span></div>
+    ${runs.map((r) => `<div class="run-row" data-nav="#/runs/${r.id}/overview">
+      <div class="run-main"><div class="run-title"><span class="mono id">${r.id}</span>${badge(stateTone(r.state), r.stateLabel)}</div><div class="run-sub">${r.phase} · 最近更新 ${r.updated}</div></div>
+      ${icon('arrow', 14)}
+    </div>`).join('')}
+  </section>`;
+}
+
+function viewPromotion(runId) {
+  const run = RUNS.find((r) => r.id === runId) || RUNS[2];
+  const selectedGroups = PROMO_GROUPS.filter((g) => state.promoGroups.has(g.id));
+  const fileCount = selectedGroups.reduce((n, g) => n + g.count, 0);
+  return `
+    <div class="page-head">
+      <div>
+        <h1>入库</h1>
+        <p class="page-desc">把本次运行确认过的产物合入仓库根目录。目标需求目录手动选择；只提交勾选的本次任务产物，不夹带其它未提交改动。</p>
+      </div>
+      <div class="head-actions">${badge('accent', run.id)}${badge('success', '门禁通过')}</div>
+    </div>
+    <div class="promo-layout">
+      <div>
+        <section class="promo-section">
+          <div class="head"><h2>1 · 目标需求目录</h2><span class="small muted">手动选择，不自动推断</span></div>
+          <div class="body">
+            <div class="inline-actions">
+              <select class="select" style="height:34px;min-width:240px" aria-label="目标需求目录">
+                <option>交易 / 订单退款</option><option>交易 / 优惠券核销</option><option>交易 / 退款审批</option><option>+ 新建需求目录…</option>
+              </select>
+              ${badge('neutral', 'specs/交易/订单退款')}
+            </div>
+            <div class="provenance" style="margin-top:12px">${icon('commit', 13)}<span>入库后建立关联：</span><span class="mono">run-20261204-003</span><span class="crumb-sep">→</span><span class="mono">交易/订单退款</span></div>
+          </div>
+        </section>
+        <section class="promo-section">
+          <div class="head"><h2>2 · 文件范围</h2><span class="small muted">默认勾选任务产物</span></div>
+          <div class="body">
+            ${PROMO_GROUPS.map((g) => {
+              const checked = state.promoGroups.has(g.id);
+              return `<div class="promo-group ${g.disabled ? 'disabled' : ''}">
+                <input type="checkbox" ${checked ? 'checked' : ''} ${g.disabled ? 'disabled' : ''} data-act="toggle-promo" data-id="${g.id}" aria-label="${g.label}" style="accent-color:var(--accent);margin-top:3px" />
+                <div class="gmain"><div class="gtitle">${g.label}</div><div class="gtarget">${g.target}</div></div>
+                <div class="gcount">${g.count} 个</div>
+              </div>`;
+            }).join('')}
+            <div class="callout" style="margin-top:12px">未勾选的文件不会提交；<span class="mono">resources/</span> 只读，不纳入本次入库。</div>
+          </div>
+        </section>
+        <section class="promo-section">
+          <div class="head"><h2>3 · 差异</h2><span class="small muted">相对当前根目录</span></div>
+          <div class="body">
+            <div class="inline-actions" style="margin-bottom:10px">${badge('success', '新增 ' + DIFF.added.length)}${badge('warning', '修改 ' + DIFF.modified.length)}${badge('danger', '删除 ' + DIFF.deleted.length)}</div>
+            <div style="display:grid;gap:5px">
+              ${DIFF.added.map((f) => `<div class="inline-actions"><span class="faint small" style="width:32px">新增</span><span class="mono small">${f}</span></div>`).join('')}
+              ${DIFF.modified.map((f) => `<div class="inline-actions"><span class="faint small" style="width:32px">修改</span><span class="mono small">${f}</span></div>`).join('')}
+              ${DIFF.deleted.map((f) => `<div class="inline-actions"><span class="faint small" style="width:32px">删除</span><span class="mono small">${f}</span></div>`).join('')}
+            </div>
+          </div>
+        </section>
+        <section class="promo-section">
+          <div class="head"><h2>4 · 检查</h2><span class="small muted">来自工具面，不由控制台重算</span></div>
+          <div class="body" style="display:grid;gap:8px">
+            ${CHECKS.map((c) => `<div class="inline-actions" style="justify-content:space-between"><span class="inline-actions">${badge(c.ok ? 'success' : 'danger', c.ok ? '通过' : '未通过')}<span>${c.label}</span></span><span class="mono small muted">${c.detail}</span></div>`).join('')}
+          </div>
+        </section>
+      </div>
+      <aside class="summary-card">
+        <h2>入库摘要</h2>
+        <div class="summary-num">${fileCount}</div>
+        <div class="summary-lab">个文件将合入</div>
+        <div class="divider"></div>
+        <div class="kv"><span class="k">目标目录</span><span class="v mono">交易/订单退款</span></div>
+        <div class="kv"><span class="k">分支</span><span class="v">main <span class="faint small">（当前分支）</span></span></div>
+        <div class="kv"><span class="k">运行</span><span class="v mono">${run.id}</span></div>
+        <div class="divider"></div>
+        <label class="small muted" for="promo-msg">提交说明</label>
+        <textarea class="textarea" id="promo-msg" style="margin-top:5px">${state.promoMessage}</textarea>
+        <label class="small muted" for="promo-reviewer" style="display:block;margin-top:10px">评审人（可选）</label>
+        <input class="input" id="promo-reviewer" style="width:100%;margin-top:5px" placeholder="留空则不记录" />
+        <button class="btn primary" style="width:100%;margin-top:14px" data-act="promo-submit">提交入库</button>
+        <p class="faint small" style="margin:9px 0 0;line-height:1.5">本地 commit，不 push。提交后可在提交记录里查看完整 SHA。</p>
+      </aside>
+    </div>`;
+}
+
+function viewRules() {
+  return `
+    <div class="page-head"><div><h1>规则</h1><p class="page-desc">规则库、生效视图与冲突。规则编辑是控制台原有的写路径，本次重构不改。</p></div><div class="head-actions"><button class="btn primary" data-act="new-rule">新建规则</button></div></div>
+    <div class="tabs"><button class="tab active">规则库</button><button class="tab">生效视图</button><button class="tab">冲突与告警</button></div>
+    <section class="card"><div class="card-body">
+      <div class="filterbar"><input class="input" placeholder="搜索规则 ID 或名称" style="width:240px" /><select class="select"><option>全部作用域</option><option>global</option><option>domain</option><option>project</option><option>user</option></select></div>
+      <table class="table"><thead><tr><th>规则</th><th>作用域</th><th>类型</th><th>优先级</th><th>状态</th></tr></thead><tbody>
+        <tr><td>TEST-CASE-001 · 用例必须可追溯</td><td>global</td><td>mandatory</td><td>100</td><td>${badge('success', '启用')}</td></tr>
+        <tr><td>RF-REFUND-003 · 退款金额边界</td><td>domain</td><td>default</td><td>80</td><td>${badge('success', '启用')}</td></tr>
+        <tr><td>PRJ-ORDER-012 · 订单退款审批链路</td><td>project</td><td>supplementary</td><td>60</td><td>${badge('warning', '被覆盖')}</td></tr>
+      </tbody></table>
+    </div></section>`;
+}
+
+const WORKFLOWS = {
+  design: {
+    label: '新需求设计',
+    desc: '从输入文档到可执行自动化：每一步都有产物、门禁与必要的人工确认。',
+    steps: [
+      { code: 'A1', name: '文档解析', out: '需求条目、术语与约束', gate: 'G1' },
+      { code: 'A2', name: '需求分析', out: '需求模型、验收标准', gate: 'G2', hitl: '需求评审' },
+      { code: 'A3', name: '测试策略', out: '风险分层、方法组合与覆盖目标', hitl: '策略评审' },
+      { code: 'A4', name: '澄清与决策', out: '待澄清问题与决策记录', decision: true },
+      { code: 'A5', name: '测试点', out: '测试点与覆盖义务台账', gate: 'G3', hitl: '测试点评审' },
+      { code: 'A6', name: '用例与脚本', out: 'Case YAML、pytest 草稿与 code-manifest', hitl: '用例评审' },
+      { code: 'A7', name: '独立评审', out: '评审结论与返工项', gate: 'G4' },
+      { code: 'A8', name: '覆盖校验', out: '覆盖台账与执行报告', gate: 'G5' }
+    ]
+  },
+  change: {
+    label: '变更维护',
+    desc: '资料一改，影响面先算清楚：增量用例、脚本同步、覆盖校验，最后过回归门禁。',
+    steps: [
+      { code: 'C1', name: '文档差异', out: '变更集与差异条目' },
+      { code: 'C2', name: '变更分析', out: '变更类型、影响面与风险', gate: 'G1' },
+      { code: 'C3', name: '影响传播', out: '受影响的用例、脚本与覆盖义务' },
+      { code: 'C4', name: '增量用例与脚本', out: '增量 Case、脚本与关键字变更', hitl: '用例评审' },
+      { code: 'C5', name: '覆盖校验', out: '增量覆盖台账', gate: 'G3' },
+      { code: 'C6', name: '回归门禁', out: '回归报告与未受影响资产校验', gate: 'C-G4' }
+    ]
+  }
+};
+
+const GATE_CATALOG = [
+  { id: 'G1', name: '文档与需求', phase: 'A1–A2 / C2', checks: ['输入文档已解析，需求条目可追溯', '术语、约束与验收标准已记录'], block: '需求缺失、解析失败或条目对不上源文档' },
+  { id: 'G2', name: '策略', phase: 'A2–A3', checks: ['按风险分层选择方法组合', '覆盖目标与自动化边界已定义'], block: 'HIGH 风险没有策略，或覆盖目标缺失' },
+  { id: 'G3', name: '覆盖校验', phase: 'A5 / C5', checks: ['每条覆盖义务有状态', 'HIGH 义务不得为 uncovered', '豁免需记录理由'], block: '存在未覆盖义务或模块缺少测试点' },
+  { id: 'G4', name: '独立评审', phase: 'A7', checks: ['用例与测试点逐条评审', '标记问题已返工', '评审人不是作者'], block: '仍有 changes_requested，或评审未提交' },
+  { id: 'G5', name: '发布', phase: 'A8', checks: ['覆盖台账通过', '产物生命周期达到 published', '哈希与记录一致'], block: '覆盖未通过或产物仍为草稿' },
+  { id: 'C-G4', name: '回归门禁', phase: 'C6', checks: ['回归报告 verdict=pass', '未受影响资产未发生变化'], block: '回归失败，或范围外的资产被改动' },
+];
+
+const COVERAGE_CHAIN = [
+  { num: '12', label: '需求条目' },
+  { num: '42', label: '测试点' },
+  { num: '18', label: '用例' },
+  { num: '18', label: '脚本' },
+  { num: '12', label: '已执行' }
+];
+
+const AGENTS = [
+  { code: 'A1', name: '文档解析', duty: '把 PRD / 会议纪要拆成需求条目、术语与约束', input: '输入文档', output: 'requirements.json', boundary: '不做需求取舍，不替人补需求' },
+  { code: 'A2', name: '需求分析', duty: '识别歧义、补验收标准、建立需求模型', input: '需求条目', output: '需求模型', boundary: '歧义进入决策，不自行假设' },
+  { code: 'A3', name: '策略设计', duty: '按风险选择方法组合与覆盖目标', input: '需求模型、风险', output: '策略与覆盖目标', boundary: '不跳过 HIGH 风险' },
+  { code: 'A5', name: '测试点', duty: '拆测试点并登记覆盖义务', input: '策略', output: '测试点 + 义务台账', boundary: '不造凑数测试点' },
+  { code: 'A6', name: '用例生成', duty: '生成 Case YAML 与 pytest 草稿，继承追溯', input: '测试点', output: '用例、脚本', boundary: '不直接写正式产物，产物只留在运行目录' },
+  { code: 'A7', name: '独立评审', duty: '逐条审查用例与测试点，标记问题', input: '用例、测试点', output: '评审记录', boundary: '不能自评，只标问题不下结论' },
+  { code: 'C2–C3', name: '变更影响分析', duty: '解析文档差异并传播到用例、脚本与义务', input: '变更集', output: '影响清单', boundary: '不擅自删除未受影响资产' },
+  { code: 'M1', name: '自动化维护', duty: '同步脚本与用例映射，标出失效与未关联', input: 'code-manifest、执行报告', output: '维护建议', boundary: '不静默改脚本，改动要可追溯' }
+];
+
+const EXPERIENCES = [
+  { id: 'EXP-001', cat: '缺陷模式', title: '重复提交必须验证幂等', source: '线上缺陷', scene: '退款、下单、支付回调', advice: '同一业务键的重复请求应返回既有记录；断言不新增单据、不重复扣款。', tags: ['幂等', '异常'] },
+  { id: 'EXP-002', cat: '缺陷模式', title: '状态回滚要检查所有关联对象', source: '项目复盘', scene: '审批撤销、退款取消', advice: '主单状态回滚时，同步校验库存、额度、流水是否一起回退。', tags: ['状态迁移', '一致性'] },
+  { id: 'EXP-003', cat: '缺陷模式', title: '金额边界至少覆盖 0、0.01、上限、超额', source: '线上缺陷', scene: '退款、优惠、结算', advice: '边界值同时验证接口校验与最终账务，不只看返回码。', tags: ['边界值', '金额'] },
+  { id: 'EXP-004', cat: '缺陷模式', title: '权限校验不能只测正向', source: '安全评审', scene: '退款审批、后台操作', advice: '覆盖越权角色、越权数据范围与已离职账号，反向用例要能失败得清楚。', tags: ['权限', '安全'] },
+  { id: 'EXP-005', cat: '缺陷模式', title: '并发场景优先覆盖共享资源', source: '项目复盘', scene: '库存、额度、优惠券', advice: '并发下单 / 退款时校验不超卖、不超退；用确定性断言替代“看起来正常”。', tags: ['并发', '一致性'] },
+  { id: 'EXP-006', cat: '设计经验', title: '需求只写“不超过”时，先澄清开闭区间', source: '评审沉淀', scene: '金额、时限、次数', advice: '把开闭区间写进验收标准与测试数据，避免用例与实现各理解一套。', tags: ['需求澄清', '边界'] },
+  { id: 'EXP-007', cat: '设计经验', title: '高风险模块先写覆盖义务，再拆用例', source: '方法论', scene: '支付、退款、库存', advice: '先列清必须覆盖的义务，再分配用例；避免用例很多但关键场景没覆盖。', tags: ['覆盖义务', '风险'] },
+  { id: 'EXP-008', cat: '自动化维护', title: '脚本未关联用例等于没有自动化', source: '自动化维护', scene: 'pytest、code-manifest', advice: '未关联脚本不计入自动化覆盖，在产物里单独列出并安排补齐或下线。', tags: ['自动化覆盖', 'manifest'] },
+  { id: 'EXP-009', cat: '自动化维护', title: 'flaky 用例先隔离，不带病回归', source: '执行报告', scene: '回归、定时执行', advice: '先隔离并记录 flaky 原因，再决定修复或下线；回归门禁不接受随机通过。', tags: ['flaky', '回归'] },
+  { id: 'EXP-010', cat: '变更维护', title: '资料变更后先跑影响分析，再改用例', source: '变更复盘', scene: '需求文档更新、接口变更', advice: '先列出受影响的用例、脚本与覆盖义务，再决定增量或返工；未受影响的资产不要重写。', tags: ['影响分析', '增量'] }
+];
+
+const AUTOMATION_CHAIN = [
+  { code: 'AU1', name: '用例确认', out: 'Case YAML 与追溯字段确认；评审未通过的用例不进入脚本生成' },
+  { code: 'AU2', name: '脚本生成', out: 'pytest 脚本 + code-manifest，记录用例 ↔ 文件的映射' },
+  { code: 'AU3', name: '关键字与数据', out: '复用关键字，测试数据与场景解耦，避免每个脚本重复造轮子' },
+  { code: 'AU4', name: '执行与报告', out: 'JUnit / flake 报告回写通过、失败、跳过；失败项进入下一轮' },
+  { code: 'AU5', name: '运行维护', out: '过期检测、未关联脚本、回归门禁；脚本与用例不同源就标出来' }
+];
+
+const METHODS = [
+  { name: '功能', desc: '按功能点、业务规则与状态迁移组织用例', use: '验收标准清晰、主流程明确', tags: ['状态迁移', '业务规则'] },
+  { name: '组合', desc: '用正交表 / 因子组合覆盖多条件交互', use: '多参数、多条件、配置组合', tags: ['正交', '因子'] },
+  { name: '数据', desc: '等价类、边界值、数据驱动', use: '金额、数量、时间与区间边界', tags: ['等价类', '边界值'] },
+  { name: '异常', desc: '错误注入、幂等、并发、回滚', use: '支付、退款、库存等一致性场景', tags: ['幂等', '并发', '回滚'] },
+  { name: 'DFX', desc: '性能、安全、兼容性、可观测性', use: '非功能约束与上线风险', tags: ['性能', '安全'] },
+  { name: '探索性', desc: '基于风险与历史缺陷补充测试', use: '高风险模块、线上问题复盘', tags: ['风险', '缺陷'] }
+];
+
+function viewWorkflows() {
+  const tab = state.workflowTab === 'change' ? 'change' : 'design';
+  const flow = WORKFLOWS[tab];
+  return `
+    <div class="page-head">
+      <div><h1>工作流</h1><p class="page-desc">设计不是一次性生成，而是一条有产物、有门禁、有人工确认的链路。新需求与变更维护走不同的 DAG，但共用同一套质量约束。</p></div>
+      <div class="head-actions"><button class="btn secondary" data-act="copy">复制工作流说明</button></div>
+    </div>
+    <div class="tabs">
+      <button class="tab ${tab === 'design' ? 'active' : ''}" data-act="workflow-tab" data-id="design">新需求设计</button>
+      <button class="tab ${tab === 'change' ? 'active' : ''}" data-act="workflow-tab" data-id="change">变更维护</button>
+    </div>
+    <section class="card">
+      <div class="card-head"><h2>${flow.label}</h2><span class="sub">${flow.desc}</span></div>
+      <div class="card-body">
+        <div class="stage-flow ${flow.steps.length === 7 || flow.steps.length === 8 ? 'flow-4col' : ''}">
+          ${flow.steps.map((s) => `<div class="stage-card">
+            <div class="stage-top"><span class="mono stage-code">${s.code}</span><h3>${s.name}</h3></div>
+            <p class="stage-out">${s.out}</p>
+            <div class="stage-badges">${s.gate ? badge('neutral', s.gate) : ''}${s.hitl ? badge('accent', s.hitl) : ''}${s.decision ? badge('warning', '人工决策') : ''}</div>
+          </div>`).join('')}
+        </div>
+      </div>
+    </section>
+    <section class="card" style="margin-top:16px">
+      <div class="card-head"><h2>自动化链路</h2><span class="sub">从用例到可持续维护的脚本，生成不是终点</span></div>
+      <div class="card-body">
+        <div class="stage-flow">
+          ${AUTOMATION_CHAIN.map((s) => `<div class="stage-card">
+            <div class="stage-top"><span class="mono stage-code">${s.code}</span><h3>${s.name}</h3></div>
+            <p class="stage-out">${s.out}</p>
+          </div>`).join('')}
+        </div>
+        <div class="callout" style="margin-top:12px">自动化覆盖按 code-manifest 计算：未关联用例的脚本单独列出，不计入覆盖；执行失败与 flaky 进入维护清单。</div>
+      </div>
+    </section>
+    <section class="card" style="margin-top:16px">
+      <div class="card-head"><h2>变更维护闭环</h2><span class="sub">资料改了，用例、脚本与覆盖义务一起跟上</span></div>
+      <div class="card-body maintain-grid">
+        <div class="maintain-item"><h3>变更先算影响面</h3><p>文档差异驱动影响分析，列出受影响的用例、脚本与覆盖义务；不靠人回忆哪些用例要改。</p></div>
+        <div class="maintain-item"><h3>脚本与用例同源维护</h3><p>用 code-manifest 维护用例 ↔ 脚本映射；未关联、已失效的脚本单独列出，避免自动化假覆盖。</p></div>
+        <div class="maintain-item"><h3>过期与回归可见</h3><p>产物被改动后会标为“已过期”；回归门禁验证未受影响的资产没有漂移。</p></div>
+      </div>
+    </section>`;
+}
+
+function viewGatesPage() {
+  return `
+    <div class="page-head">
+      <div><h1>门禁</h1><p class="page-desc">质量不是最后一道检查，而是每个阶段的进入条件。门禁由工具面根据产物与覆盖义务判定，不通过就不能进入下一段。</p></div>
+      <div class="head-actions">${badge('success', '门禁结果可追溯')}</div>
+    </div>
+    <section class="card">
+      <div class="card-head"><h2>覆盖链路</h2><span class="sub">需求 → 测试点 → 用例 → 脚本 → 执行，逐层可追溯</span></div>
+      <div class="card-body">
+        <div class="coverage-chain">
+          ${COVERAGE_CHAIN.map((c, i) => `${i ? '<span class="chain-arrow">→</span>' : ''}<div class="chain-step"><b>${c.num}</b><span>${c.label}</span></div>`).join('')}
+        </div>
+      </div>
+    </section>
+    <section class="card" style="margin-top:16px">
+      <div class="card-head"><h2>门禁目录</h2><span class="sub">阻塞项必须处理；提醒项记录但不阻断</span></div>
+      <div class="card-body"><div class="gate-catalog">
+        ${GATE_CATALOG.map((g) => `<div class="gate-profile">
+          <div class="gate-profile-head"><span class="mono stage-code">${g.id}</span><h3>${g.name}</h3><span class="sub">${g.phase}</span></div>
+          <ul class="gate-checks">${g.checks.map((c) => `<li>${c}</li>`).join('')}</ul>
+          <div class="gate-block"><b>不通过</b> · ${g.block}</div>
+        </div>`).join('')}
+      </div></div>
+    </section>
+    <section class="card" style="margin-top:16px">
+      <div class="card-head"><h2>覆盖不只看用例数</h2><span class="sub">四个维度分别回答不同问题</span></div>
+      <div class="card-body"><div class="coverage-grid">
+        <div class="coverage-item"><h3>需求覆盖</h3><p>每条需求是否至少映射到测试点与用例；断链会直接暴露。</p></div>
+        <div class="coverage-item"><h3>场景覆盖</h3><p>正常、异常、边界、组合、权限、DFX 是否按风险分层覆盖。</p></div>
+        <div class="coverage-item"><h3>自动化覆盖</h3><p>用例与 pytest 是否通过 manifest 关联；未覆盖的用例显式列出。</p></div>
+        <div class="coverage-item"><h3>执行覆盖</h3><p>已执行用例的通过 / 失败 / 跳过回写到执行报告，失败项进入下一轮。</p></div>
+      </div>
+      <div class="callout" style="margin-top:14px">覆盖义务有明确状态：covered / uncovered / waived / not_applicable。豁免与不适用必须留下理由，不靠默认通过。</div>
+      </div>
+    </section>`;
+}
+
+function viewAgents() {
+  return `
+    <div class="page-head">
+      <div><h1>Agent</h1><p class="page-desc">每个 Agent 只负责一段，产物结构化、边界清晰。关键判断留给人，门禁不接受自我豁免。</p></div>
+      <div class="head-actions"><button class="btn secondary" data-act="copy">复制 Agent 列表</button></div>
+    </div>
+    <div class="agent-principles">
+      <div class="agent-principle"><h3>Agent 产出证据</h3><p>需求条目、测试点、用例、覆盖台账都是结构化产物，下一步直接引用，不靠自然语言转述。</p></div>
+      <div class="agent-principle"><h3>人做取舍与确认</h3><p>澄清、策略选择、用例评审由人确认；Agent 不替人假设，也不自评通过。</p></div>
+      <div class="agent-principle"><h3>门禁独立判定</h3><p>质量门禁由工具面根据产物与覆盖义务计算，Agent 不能绕过或修改判定。</p></div>
+    </div>
+    <section class="card" style="margin-top:16px">
+      <div class="card-head"><h2>分工</h2><span class="sub">输入 → 输出 → 不做什么</span></div>
+      <div class="card-body"><div class="agent-profile-grid">
+        ${AGENTS.map((a) => `<div class="agent-profile">
+          <div class="agent-profile-head"><span class="code">${a.code}</span><h3>${a.name}</h3></div>
+          <p class="duty">${a.duty}</p>
+          <div class="agent-rows">
+            <div class="agent-row"><span class="k">输入</span><span class="v">${a.input}</span></div>
+            <div class="agent-row"><span class="k">输出</span><span class="v mono">${a.output}</span></div>
+            <div class="agent-row"><span class="k">边界</span><span class="v">${a.boundary}</span></div>
+          </div>
+        </div>`).join('')}
+      </div></div>
+    </section>`;
+}
+
+function viewExperiences() {
+  const cats = ['全部', '缺陷模式', '设计经验', '自动化维护', '变更维护'];
+  const filter = state.experienceFilter;
+  const filtered = filter === 'all' ? EXPERIENCES : EXPERIENCES.filter((e) => e.cat === filter);
+  const count = (c) => c === '全部' ? EXPERIENCES.length : EXPERIENCES.filter((e) => e.cat === c).length;
+  const catTone = (c) => c === '缺陷模式' ? 'warning' : c === '设计经验' ? 'accent' : 'neutral';
+  const sourceTone = (s) => s === '线上缺陷' ? 'danger' : s === '项目复盘' ? 'warning' : 'neutral';
+  return `
+    <div class="page-head">
+      <div><h1>经验</h1><p class="page-desc">经验不是文档堆积，而是可复用的判断。每条都标明来源、适用场景和落到的动作，直接进入策略与测试设计。</p></div>
+      <div class="head-actions"><button class="btn secondary" data-act="copy">复制经验库</button></div>
+    </div>
+    <div class="metric-strip">
+      <div class="metric"><div class="num">${EXPERIENCES.length}</div><div class="lab">条经验</div></div>
+      <div class="metric"><div class="num">4</div><div class="lab">个类别</div></div>
+      <div class="metric"><div class="num">5</div><div class="lab">缺陷模式</div></div>
+      <div class="metric"><div class="num">3</div><div class="lab">已沉淀为规则</div></div>
+    </div>
+    <div class="filterbar">
+      ${cats.map((c) => `<button class="btn ${(c === '全部' ? 'all' : c) === filter ? 'primary' : 'secondary'} sm" data-act="experience-filter" data-id="${c === '全部' ? 'all' : c}">${c} <span class="mono" style="opacity:.7">${count(c)}</span></button>`).join('')}
+      <span class="spacer"></span>
+      <span class="faint small">来源：线上缺陷 / 项目复盘 / 评审沉淀</span>
+    </div>
+    <div class="exp-grid">
+      ${filtered.map((e) => `<div class="exp-card">
+        <div class="inline-actions">${badge(catTone(e.cat), e.cat)}<span class="mono stage-code">${e.id}</span></div>
+        <h3>${e.title}</h3>
+        <div class="exp-row"><span class="k">适用</span><span>${e.scene}</span></div>
+        <div class="exp-row"><span class="k">建议</span><span>${e.advice}</span></div>
+        <div class="exp-tags">${e.tags.map((t) => badge('neutral', t)).join('')}<span class="exp-source">${badge(sourceTone(e.source), e.source)}</span></div>
+      </div>`).join('')}
+    </div>
+    <section class="card" style="margin-top:16px">
+      <div class="card-head"><h2>经验怎么被用起来</h2><span class="sub">不是看完就忘，而是进入策略、测试点和门禁</span></div>
+      <div class="card-body">
+        <div class="flow-row">
+          <div class="flow-step"><b>经验库</b><span>按场景检索，带来源与建议</span></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><b>规则 / 方法</b><span>可复用的沉淀为规则，选型进入方法</span></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><b>策略与测试点</b><span>风险分层时引用经验，补上易漏场景</span></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><b>用例与门禁</b><span>覆盖义务与回归门禁验证经验是否落地</span></div>
+        </div>
+      </div>
+    </section>`;
+}
+
+function viewMethods() {
+  return `
+    <div class="page-head">
+      <div><h1>方法</h1><p class="page-desc">测试设计方法目录。规则约束“必须怎么做”，方法决定“怎么选、怎么组合”。可新建、编辑与停用。</p></div>
+      <div class="head-actions"><button class="btn secondary" data-act="copy">复制目录</button><button class="btn primary" data-act="method-new">新建方法</button></div>
+    </div>
+    <div class="method-grid">
+      ${METHODS.map((m, i) => `<section class="card method-card ${m.enabled === false ? 'is-off' : ''}">
+        <div class="card-body">
+          <div class="inline-actions" style="justify-content:space-between">
+            <h3>${m.name}</h3>
+            ${m.enabled === false ? badge('neutral', '已停用') : ''}
+          </div>
+          <p class="method-desc">${m.desc}</p>
+          <div class="method-use"><span class="k">适用</span>${m.use}</div>
+          <div class="method-tags">${m.tags.map((t) => badge('neutral', t)).join('')}</div>
+          <div class="method-foot"><button class="btn ghost sm" data-act="method-edit" data-id="${i}">编辑</button></div>
+        </div>
+      </section>`).join('')}
+    </div>
+    <section class="card" style="margin-top:16px">
+      <div class="card-head"><h2>方法怎么进入产物</h2><span class="sub">策略选择 → 测试点引用 → 用例追溯</span></div>
+      <div class="card-body">
+        <div class="flow-row">
+          <div class="flow-step"><b>A3 测试策略</b><span>按风险选择方法组合</span></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><b>A5 测试点</b><span>每个测试点标注设计方法</span></div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-step"><b>A6 用例</b><span>用例继承测试点的方法与追溯</span></div>
+        </div>
+      </div>
+    </section>`;
+}
+
+function viewSettings() {
+  const theme = state.theme;
+  const diag = [
+    ['产品根可读', 'cases/ specs/ keywords/ resources/ 均可读'],
+    ['运行目录可写', '.atd/projects 可写'],
+    ['git 可用', 'main · 工作区有 4 个未提交文件'],
+    ['工具面 CLI', 'run-status / 评审 / 决策命令可用'],
+    ['访问令牌', '已配置，仅本机监听']
+  ];
+  return `
+    <div class="page-head">
+      <div><h1>设置</h1><p class="page-desc">控制台连接的工作区、git 与本地访问。敏感值只显示配置状态。</p></div>
+      <div class="head-actions">${badge('success', '本地工作台')}<button class="btn secondary" data-act="copy">导出配置</button></div>
+    </div>
+    <div class="settings-grid">
+      <section class="card">
+        <div class="card-head"><h2>工作区</h2>${badge('success', '已连接')}</div>
+        <div class="card-body">
+          <div class="set-row"><span class="k">产品根</span><span class="v mono">/home/emo/projects/order-platform</span><button class="btn ghost sm" data-act="copy">复制</button></div>
+          <div class="set-row"><span class="k">运行目录</span><span class="v mono">.atd</span><button class="btn ghost sm" data-act="copy">复制</button></div>
+          <div class="set-row"><span class="k">规则目录</span><span class="v mono">rules/</span><button class="btn ghost sm" data-act="copy">复制</button></div>
+          <div class="set-row"><span class="k">产物目录</span><span class="v">cases/ · specs/ · keywords/ · resources/</span></div>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>git</h2><span class="sub">当前分支 main</span></div>
+        <div class="card-body">
+          <div class="set-row"><span class="k">分支</span><span class="v"><span class="mono">main</span> ${badge('success', '默认')}</span></div>
+          <div class="set-row"><span class="k">最近提交</span><span class="v mono">a13f9c2 · feat(test): 订单退款第三轮用例</span></div>
+          <div class="set-row"><span class="k">未提交</span><span class="v">4 个文件 ${badge('warning', '未提交')}</span></div>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>外观</h2><span class="sub">本地偏好</span></div>
+        <div class="card-body">
+          <div class="set-row"><span class="k">主题</span><span class="v">
+            <div class="seg">
+              <button class="${theme === 'dark' ? 'active' : ''}" data-act="set-theme" data-id="dark">深色</button>
+              <button class="${theme === 'light' ? 'active' : ''}" data-act="set-theme" data-id="light">浅色</button>
+            </div>
+          </span></div>
+          <div class="set-row"><span class="k">默认首页</span><span class="v">工作台</span></div>
+          <div class="set-row"><span class="k">密度</span><span class="v">标准</span></div>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>本地访问</h2>${badge('neutral', '仅本机')}</div>
+        <div class="card-body">
+          <div class="set-row"><span class="k">监听</span><span class="v mono">127.0.0.1</span></div>
+          <div class="set-row"><span class="k">访问令牌</span><span class="v">${badge('success', '已配置')} <span class="faint small">值不显示</span></span></div>
+          <div class="set-row"><span class="k">外部访问</span><span class="v">关闭</span></div>
+          <div class="set-row"><span class="k">离线资源</span><span class="v">随包分发，不依赖 CDN</span></div>
+        </div>
+      </section>
+      <section class="card settings-diag">
+        <div class="card-head"><h2>诊断</h2><span class="sub">启动时检查</span></div>
+        <div class="card-body">
+          ${diag.map(([name, detail]) => `<div class="diag-row"><span class="diag-mark">${icon('check', 13)}</span><span class="diag-name">${name}</span><span class="diag-detail">${detail}</span></div>`).join('')}
+        </div>
+      </section>
+    </div>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Drawers, modals, palette                                            */
+/* ------------------------------------------------------------------ */
+function openCaseDrawer(id) {
+  state.drawerCase = id;
+  state.drawerMode = 'case';
+  state.caseTab = 'structured';
+  renderDrawer();
+  document.getElementById('drawer').hidden = false;
+}
+
+function openMarkDrawer(id) {
+  state.drawerCase = id;
+  state.drawerMode = 'mark';
+  state.markNote = '';
+  state.markSuggestion = '';
+  renderDrawer();
+  document.getElementById('drawer').hidden = false;
+}
+
+function renderDrawer() {
+  const head = document.getElementById('drawer-head');
+  const body = document.getElementById('drawer-body');
+  const foot = document.getElementById('drawer-foot');
+  if (state.drawerMode === 'case') {
+    const id = state.drawerCase;
+    const c = CASES.find((x) => x.id === id) || CASES[0];
+    const d = caseDetail(id);
+    head.innerHTML = `<div><h2>${c.id} · ${c.title}</h2><div class="sub">${c.module} · ${c.priority} · ${c.status === 'published' ? '已发布' : '草稿'}</div></div><button class="icon-btn" data-act="close-drawer" aria-label="关闭">${icon('x', 15)}</button>`;
+    const tabs = [['structured', '结构化'], ['yaml', 'YAML'], ['pytest', 'pytest']];
+    body.innerHTML = `<div class="tabs">${tabs.map(([key, label]) => `<button class="tab ${state.caseTab === key ? 'active' : ''}" data-act="case-tab" data-id="${key}">${label}</button>`).join('')}</div>
+      ${state.caseTab === 'structured' ? `
+        <h3 style="margin:0 0 6px;font-size:12px;color:var(--text-muted);font-weight:500">前置条件</h3>
+        <ul style="margin:0 0 16px;padding-left:18px;font-size:12.5px">${d.preconditions.map((p) => `<li>${p}</li>`).join('')}</ul>
+        <h3 style="margin:0 0 6px;font-size:12px;color:var(--text-muted);font-weight:500">步骤 / 预期</h3>
+        <table class="table" style="border:1px solid var(--border);border-radius:8px;overflow:hidden"><thead><tr><th style="width:44px">#</th><th>动作</th><th>预期</th></tr></thead><tbody>
+          ${d.steps.map((s, i) => `<tr style="cursor:default"><td class="faint">${i + 1}</td><td>${s.action}</td><td class="muted">${s.expected}</td></tr>`).join('')}
+        </tbody></table>
+        <h3 style="margin:16px 0 6px;font-size:12px;color:var(--text-muted);font-weight:500">测试数据</h3>
+        <div style="display:grid;gap:4px">${d.data.map((x) => `<span class="mono small">${x}</span>`).join('')}</div>
+        <h3 style="margin:16px 0 6px;font-size:12px;color:var(--text-muted);font-weight:500">追溯</h3>
+        <div class="kv"><span class="k">需求</span><span class="v mono">${d.trace.requirement}</span></div>
+        <div class="kv"><span class="k">测试点</span><span class="v mono">${d.trace.testPoint}</span></div>
+        <div class="kv"><span class="k">设计方法</span><span class="v">${d.trace.method}</span></div>
+        <div class="kv"><span class="k">脚本</span><span class="v mono">${c.script}</span></div>
+        <div class="kv"><span class="k">最近执行</span><span class="v">${c.lastRun}</span></div>` : ''}
+      ${state.caseTab === 'yaml' ? `<pre class="code" style="max-height:60vh;overflow:auto">${d.yaml.replace(/</g, '&lt;')}</pre>` : ''}
+      ${state.caseTab === 'pytest' ? `<pre class="code" style="max-height:60vh;overflow:auto">${d.pytest.replace(/</g, '&lt;')}</pre>` : ''}`;
+    foot.innerHTML = `<div class="inline-actions" style="justify-content:space-between"><span class="faint small">正式产物 · 只读</span><button class="btn secondary sm" data-act="copy">复制路径</button></div>`;
+    return;
+  }
+  if (state.drawerMode === 'mark') {
+    const c = REVIEW_CASES.find((x) => x.id === state.drawerCase) || TEST_POINTS.find((x) => x.id === state.drawerCase) || REVIEW_CASES[0];
+    head.innerHTML = `<div><h2>标记问题 · ${c.id}</h2><div class="sub">${c.title}</div></div><button class="icon-btn" data-act="close-drawer" aria-label="关闭">${icon('x', 15)}</button>`;
+    body.innerHTML = `<label class="small muted" for="mark-note">问题说明（必填）</label><textarea class="textarea" id="mark-note" style="margin-top:5px" placeholder="例如：未覆盖退款审批撤销后的库存回补">${state.markNote}</textarea>
+      <label class="small muted" for="mark-suggestion" style="display:block;margin-top:12px">修改建议（可选）</label><input class="input" id="mark-suggestion" style="width:100%;margin-top:5px" value="${state.markSuggestion}" placeholder="返工方向" />
+      <div class="callout" style="margin-top:14px">提交后只返工被标记的条目；未标记的条目视为合格。</div>`;
+    foot.innerHTML = `<div class="inline-actions" style="justify-content:space-between"><button class="btn ghost" data-act="close-drawer">取消</button><div class="inline-actions">${state.reviewMarks.has(state.drawerCase) ? '<button class="btn secondary" data-act="unmark" data-id="' + state.drawerCase + '">取消标记</button>' : ''}<button class="btn primary" data-act="save-mark" data-id="${state.drawerCase}">保存标记</button></div></div>`;
+    return;
+  }
+  if (state.drawerMode === 'method') {
+    const idx = state.methodEditIndex;
+    const isNew = idx === null || idx < 0;
+    const m = isNew ? { name: '', desc: '', use: '', tags: [], enabled: true } : METHODS[idx];
+    head.innerHTML = `<div><h2>${isNew ? '新建方法' : '编辑方法'}</h2><div class="sub">方法目录 · 本地配置</div></div><button class="icon-btn" data-act="close-drawer" aria-label="关闭">${icon('x', 15)}</button>`;
+    body.innerHTML = `
+      <label class="small muted" for="method-name">名称（必填）</label>
+      <input class="input" id="method-name" style="width:100%;margin-top:5px" value="${m.name}" placeholder="例如：状态迁移" />
+      <label class="small muted" for="method-desc" style="display:block;margin-top:12px">说明</label>
+      <textarea class="textarea" id="method-desc" style="margin-top:5px" placeholder="这个方法覆盖什么">${m.desc}</textarea>
+      <label class="small muted" for="method-use" style="display:block;margin-top:12px">适用场景</label>
+      <input class="input" id="method-use" style="width:100%;margin-top:5px" value="${m.use}" placeholder="什么情况下选它" />
+      <label class="small muted" for="method-tags" style="display:block;margin-top:12px">标签（逗号分隔）</label>
+      <input class="input" id="method-tags" style="width:100%;margin-top:5px" value="${m.tags.join('，')}" placeholder="状态迁移，业务规则" />
+      <label class="check" style="margin-top:14px"><input type="checkbox" id="method-enabled" ${m.enabled === false ? '' : 'checked'} /> 启用这个方法</label>
+      <div class="callout" style="margin-top:14px">停用后，策略阶段不再推荐该方法；已生成的历史产物不受影响。</div>`;
+    foot.innerHTML = `<div class="inline-actions" style="justify-content:space-between"><button class="btn ghost" data-act="close-drawer">取消</button><button class="btn primary" data-act="save-method">保存</button></div>`;
+    return;
+  }
+}
+
+function renderPaletteResults(query) {
+  const needle = query.trim().toLowerCase();
+  const items = [];
+  const pages = [
+    ['工作台', '#/workbench', '页面'], ['运行', '#/runs', '页面'], ['产品', '#/products', '页面'],
+    ['规则', '#/rules', '页面'], ['方法', '#/methods', '页面'], ['经验', '#/experiences', '页面'], ['工作流', '#/workflows', '页面'], ['门禁', '#/gates', '页面'], ['Agent', '#/agents', '页面'], ['设置', '#/settings', '页面']
+  ];
+  pages.forEach(([label, href, kind]) => { if (!needle || label.toLowerCase().includes(needle)) items.push({ label, href, kind }); });
+  RUNS.forEach((r) => { if (!needle || (r.id + ' ' + r.project + ' ' + r.phase).toLowerCase().includes(needle)) items.push({ label: r.id + ' · ' + r.project, href: '#/runs/' + r.id + '/overview', kind: '运行' }); });
+  REQUIREMENTS.forEach((r) => { if (!needle || r.path.toLowerCase().includes(needle)) items.push({ label: r.path, href: '#/requirements/' + r.slug + '/design', kind: '需求' }); });
+  CASES.forEach((c) => { if (!needle || (c.id + ' ' + c.title).toLowerCase().includes(needle)) items.push({ label: c.id + ' · ' + c.title, href: '#/requirements/refund/cases', kind: '用例' }); });
+  const list = document.getElementById('palette-results');
+  list.innerHTML = items.slice(0, 12).map((it) => `<li><button data-nav="${it.href}"><span>${it.label}</span><span class="kind">${it.kind}</span></button></li>`).join('') || '<li><div style="padding:12px 10px;font-size:12px;color:var(--text-muted)">没有匹配项</div></li>';
+}
+
+function openConfirmPass() {
+  document.getElementById('modal-body').innerHTML = `<h2>确认通过</h2><p>本次没有标记问题，确认全部合格并提交？</p><div class="actions"><button class="btn secondary" data-act="close-modal">取消</button><button class="btn primary" data-act="confirm-pass">确认通过</button></div>`;
+  document.getElementById('modal').hidden = false;
+}
+
+function openPromotionSuccess() {
+  const files = PROMO_GROUPS.filter((g) => state.promoGroups.has(g.id)).reduce((n, g) => n + g.count, 0);
+  document.getElementById('modal-body').innerHTML = `<h2>已提交入库</h2><p>${files} 个文件已合入，提交记录已写入运行快照。</p><div class="divider"></div><div class="kv"><span class="k">提交</span><span class="v mono">a13f9c2</span></div><div class="kv"><span class="k">分支</span><span class="v">main</span></div><div class="kv"><span class="k">目标目录</span><span class="v mono">交易/订单退款</span></div><div class="kv"><span class="k">后续</span><span class="v">需要时手动 push</span></div><div class="actions"><button class="btn primary" data-act="close-modal">完成</button></div>`;
+  document.getElementById('modal').hidden = false;
+}
+
+/* ------------------------------------------------------------------ */
+/* Router & events                                                     */
+/* ------------------------------------------------------------------ */
+const CRUMBS = {
+  workbench: ['工作台'],
+  runs: ['工作', '运行'],
+  products: ['工作', '产品'],
+  rules: ['能力', '规则'],
+  methods: ['能力', '方法'],
+  experiences: ['能力', '经验'],
+  workflows: ['能力', '工作流'],
+  gates: ['能力', '门禁'],
+  agents: ['能力', 'Agent'],
+  capabilities: ['能力', '方法'],
+  settings: ['设置']
+};
+
+function renderCrumbs(parts) {
+  const key = parts[0] === 'requirements' ? 'products' : (parts[0] || 'workbench');
+  const labels = CRUMBS[key] || ['工作台'];
+  let html = labels.map((label, i) => i === labels.length - 1 ? `<b>${label}</b>` : `<span>${label}</span>`).join('<span class="crumb-sep">/</span>');
+  if (parts[0] === 'runs' && parts[1]) html += `<span class="crumb-sep">/</span><span class="mono">${parts[1]}</span>`;
+  if (parts[0] === 'requirements') {
+    const req = REQUIREMENTS.find((r) => r.slug === parts[1]);
+    if (req) html += `<span class="crumb-sep">/</span><b>${req.path}</b>`;
+  }
+  document.getElementById('crumbs').innerHTML = html;
+}
+
+let lastHash = '';
+
+function render() {
+  const hashChanged = location.hash !== lastHash;
+  lastHash = location.hash;
+  const scrollY = window.scrollY;
+  const parts = parseHash();
+  const key = parts[0] || 'workbench';
+  const activeKey = key === 'requirements' ? 'products' : key === 'capabilities' ? 'methods' : key;
+  document.getElementById('view').classList.toggle('wide', key === 'runs');
+  document.querySelectorAll('.nav-link').forEach((el) => {
+    el.classList.toggle('active', el.dataset.key === activeKey);
+  });
+  renderCrumbs(parts);
+  let html = '';
+  if (key === 'workbench' || parts.length === 0) html = viewWorkbench();
+  else if (key === 'runs' && !parts[1]) html = viewRuns();
+  else if (key === 'runs') html = viewRun(parts[1], parts[2]);
+  else if (key === 'products') html = viewProducts();
+  else if (key === 'requirements') html = viewRequirement(parts[1], parts[2]);
+  else if (key === 'rules') html = viewRules();
+  else if (key === 'methods' || key === 'capabilities') html = viewMethods();
+  else if (key === 'experiences') html = viewExperiences();
+  else if (key === 'workflows') html = viewWorkflows();
+  else if (key === 'gates') html = viewGatesPage();
+  else if (key === 'agents') html = viewAgents();
+  else if (key === 'settings') html = viewSettings();
+  else html = viewWorkbench();
+  document.getElementById('view').innerHTML = html;
+  mountIcons(document.getElementById('view'));
+  if (hashChanged) window.scrollTo(0, 0); else window.scrollTo(0, scrollY);
+}
+
+function setTheme(theme) {
+  state.theme = theme;
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem('atd-proto-theme', theme);
+}
+
+document.addEventListener('click', (ev) => {
+  const navEl = ev.target.closest('[data-nav]');
+  if (navEl) {
+    ev.preventDefault();
+    closeOverlays();
+    nav(navEl.dataset.nav);
+    return;
+  }
+  const el = ev.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  const id = el.dataset.id;
+  if (act === 'theme') { setTheme(state.theme === 'dark' ? 'light' : 'dark'); mountIcons(document.querySelector('.topbar')); return; }
+  if (act === 'set-theme') { setTheme(id); render(); mountIcons(document.querySelector('.topbar')); return; }
+  if (act === 'open-palette') { openPalette(); return; }
+  if (act === 'close-palette') { closePalette(); return; }
+  if (act === 'refresh') { showToast('已刷新：工作台与运行状态均为最新。'); return; }
+  if (act === 'new-run') { showToast('运行由对话中的技能启动：/atd-test-design:run <项目路径>'); return; }
+  if (act === 'copy') { showToast('已复制（原型示意，不会写入剪贴板）。'); return; }
+  if (act === 'product-tab') { state.productTab = id; render(); return; }
+  if (act === 'pc-node') {
+    if (id === 'root') {
+      state.productNode = 'all';
+      if (state.productOpen.has('root')) state.productOpen.delete('root'); else state.productOpen.add('root');
+    } else if (REQUIREMENTS.some((r) => r.slug === id)) {
+      state.productNode = id;
+      if (id === 'refund') {
+        if (state.productOpen.has(id)) state.productOpen.delete(id); else state.productOpen.add(id);
+      }
+    } else {
+      state.productNode = id;
+      if (state.productOpen.has(id)) state.productOpen.delete(id); else state.productOpen.add(id);
+    }
+    render();
+    return;
+  }
+  if (act === 'pc-case') { state.productNode = id; state.productCaseView = 'text'; render(); return; }
+  if (act === 'pc-back') {
+    const c = CASES.find((x) => x.id === state.productNode);
+    state.productNode = c ? c.module : 'all';
+    render();
+    return;
+  }
+  if (act === 'pc-view') { state.productCaseView = id; render(); return; }
+  if (act === 'product-filter') { state.productFilter = id; render(); return; }
+  if (act === 'case-status') { state.caseStatus = id; render(); return; }
+  if (act === 'case-view') { state.caseViewMode = id; render(); return; }
+  if (act === 'artifact-kind') { state.artifactKind = id; state.selectedModule = 'all'; state.selectedItem = null; render(); return; }
+  if (act === 'review-kind') { state.reviewKind = id; state.reviewModule = 'all'; state.reviewItem = null; render(); return; }
+  if (act === 'review-tree-node') {
+    state.reviewModule = id;
+    if (state.reviewTreeOpen.has(id)) state.reviewTreeOpen.delete(id); else state.reviewTreeOpen.add(id);
+    render();
+    return;
+  }
+  if (act === 'review-tree-leaf') {
+    const kind = state.reviewKind;
+    const tree = ARTIFACT_TREE[kind === 'cases' ? 'test_cases' : 'test_points'];
+    const m = tree.modules.find((x) => x.ids.includes(id));
+    state.reviewModule = m ? m.id : 'all';
+    state.reviewItem = id;
+    render();
+    return;
+  }
+  if (act === 'select-review-item') { state.reviewItem = id; render(); return; }
+  if (act === 'tree-node') {
+    if (id === 'all') state.selectedModule = 'all'; else state.selectedModule = id;
+    if (state.treeOpen.has(id)) state.treeOpen.delete(id); else state.treeOpen.add(id);
+    render();
+    return;
+  }
+  if (act === 'tree-leaf') {
+    if (el.dataset.kind === 'test_cases') openCaseDrawer(id);
+    else {
+      const m = ARTIFACT_TREE.test_points.modules.find((x) => x.ids.includes(id));
+      state.selectedModule = m ? m.id : 'all';
+      state.selectedItem = id;
+      render();
+    }
+    return;
+  }
+  if (act === 'select-tp') { state.selectedItem = id; render(); return; }
+  if (act === 'toggle-gate') { state.expandedGate = state.expandedGate === id ? null : id; render(); return; }
+  if (act === 'open-case') { openCaseDrawer(id); return; }
+  if (act === 'close-drawer') { document.getElementById('drawer').hidden = true; return; }
+  if (act === 'case-tab') { state.caseTab = id; renderDrawer(); return; }
+  if (act === 'experience-filter') { state.experienceFilter = id; render(); return; }
+  if (act === 'workflow-tab') { state.workflowTab = id; render(); return; }
+  if (act === 'method-new') {
+    state.methodEditIndex = -1;
+    state.drawerMode = 'method';
+    renderDrawer();
+    document.getElementById('drawer').hidden = false;
+    return;
+  }
+  if (act === 'method-edit') {
+    state.methodEditIndex = Number(id);
+    state.drawerMode = 'method';
+    renderDrawer();
+    document.getElementById('drawer').hidden = false;
+    return;
+  }
+  if (act === 'save-method') {
+    const name = document.getElementById('method-name').value.trim();
+    if (!name) { showToast('请填写方法名称。'); return; }
+    const tags = document.getElementById('method-tags').value.split(/[,，]/).map((t) => t.trim()).filter(Boolean);
+    const data = {
+      name,
+      desc: document.getElementById('method-desc').value.trim(),
+      use: document.getElementById('method-use').value.trim(),
+      tags,
+      enabled: document.getElementById('method-enabled').checked
+    };
+    const idx = state.methodEditIndex;
+    if (idx === null || idx < 0) { METHODS.push(data); showToast('已新建方法。'); }
+    else { Object.assign(METHODS[idx], data); showToast('已保存方法。'); }
+    document.getElementById('drawer').hidden = true;
+    state.methodEditIndex = null;
+    render();
+    return;
+  }
+  if (act === 'mark') { openMarkDrawer(id); return; }
+  if (act === 'unmark') { state.reviewMarks.delete(id); document.getElementById('drawer').hidden = true; render(); showToast('已取消标记。'); return; }
+  if (act === 'save-mark') {
+    const note = document.getElementById('mark-note').value.trim();
+    if (!note) { showToast('请先填写问题说明。'); return; }
+    state.markNote = note;
+    state.markSuggestion = document.getElementById('mark-suggestion').value.trim();
+    state.reviewMarks.add(id);
+    document.getElementById('drawer').hidden = true;
+    render();
+    showToast('已标记 ' + id + '；提交评审后只返工这一条。');
+    return;
+  }
+  if (act === 'submit-review') {
+    const list = state.reviewKind === 'cases' ? REVIEW_CASES : TEST_POINTS;
+    const count = list.filter((i) => state.reviewMarks.has(i.id)).length;
+    if (count === 0) { openConfirmPass(); }
+    else { showToast('已提交 ' + count + ' 条问题，等待返工；新一轮评审会自动出现。'); }
+    return;
+  }
+  if (act === 'confirm-pass') { document.getElementById('modal').hidden = true; showToast('已确认通过，等待会话继续。'); return; }
+  if (act === 'close-modal') { document.getElementById('modal').hidden = true; return; }
+  if (act === 'decision-option') { state.decisions[id] = el.dataset.option; render(); return; }
+  if (act === 'submit-decision') {
+    if (!state.decisions[id]) { showToast('请先选择一个选项。'); return; }
+    showToast('已提交回答；回到会话输入“继续”即可。'); return;
+  }
+  if (act === 'toggle-promo') {
+    if (state.promoGroups.has(id)) state.promoGroups.delete(id); else state.promoGroups.add(id);
+    render();
+    return;
+  }
+  if (act === 'promo-submit') { openPromotionSuccess(); return; }
+});
+
+document.addEventListener('change', (ev) => {
+  const el = ev.target.closest('[data-filter]');
+  if (!el) return;
+  const key = el.dataset.filter;
+  if (key === 'run-project') state.runFilter.project = el.value;
+  if (key === 'run-state') state.runFilter.state = el.value;
+  if (key === 'run-todo') state.runFilter.todo = el.checked;
+  render();
+});
+
+document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'case-search') {
+    state.caseQuery = ev.target.value;
+    const pos = ev.target.selectionStart;
+    render();
+    const next = document.getElementById('case-search');
+    if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+    return;
+  }
+  if (ev.target.id === 'palette-input') {
+    state.paletteQuery = ev.target.value;
+    renderPaletteResults(ev.target.value);
+    return;
+  }
+  if (ev.target.id === 'promo-msg') {
+    state.promoMessage = ev.target.value;
+  }
+});
+
+document.addEventListener('keydown', (ev) => {
+  const paletteOpen = !document.getElementById('palette').hidden;
+  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+    ev.preventDefault();
+    if (paletteOpen) closePalette(); else openPalette();
+    return;
+  }
+  if (ev.key === 'Escape') {
+    closeOverlays();
+    return;
+  }
+  if (paletteOpen && ev.key === 'Enter') {
+    const first = document.querySelector('#palette-results button');
+    if (first) { first.click(); }
+  }
+});
+
+window.addEventListener('hashchange', () => {
+  closeOverlays();
+  render();
+});
+window.addEventListener('DOMContentLoaded', () => {
+  setTheme(state.theme);
+  if (!location.hash) location.hash = '#/workbench';
+  render();
+  mountIcons(document);
+});
+</script>
+</body>
+</html>
