@@ -209,6 +209,89 @@ function verifyAutomationCodeHashes(
   }
 }
 
+/**
+ * 自动化运行必须锚定封存的 `automation-baseline-manifest.json`，不能把
+ * `code-manifest.json` 单独当作权威：协同篡改（改代码后同步改清单哈希）
+ * 只有与封存基线比对才能发现。
+ *
+ * - `files[]` 的每个路径（产物与代码）与磁盘 sha256 比对；
+ * - `code_files[]` 的每个代码文件与磁盘 sha256 比对。
+ */
+function verifyAutomationBaseline(
+  runDir: string,
+  artifacts: Record<string, Obj>,
+  errors: string[],
+): void {
+  const baseline = readJsonIfPresent(join(runDir, BASELINE_MANIFEST));
+  if (baseline === null) {
+    errors.push(`missing ${BASELINE_MANIFEST}`);
+    return;
+  }
+
+  for (const item of list(baseline['files'])) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      errors.push('baseline manifest files entry is not an object');
+      continue;
+    }
+    const entry = item as Obj;
+    const relative = entry['path'];
+    if (typeof relative !== 'string' || relative.trim() === '') {
+      errors.push('baseline manifest files entry missing path');
+      continue;
+    }
+    const expected = entry['sha256'];
+    const actual = fileSha256(join(runDir, relative));
+    if (
+      typeof expected !== 'string' ||
+      expected.trim() === '' ||
+      actual === null ||
+      actual !== expected
+    ) {
+      errors.push(`baseline file hash mismatch: ${relative}`);
+    }
+  }
+
+  const manifest = artifacts['code_manifest'];
+  const declaredRoot = manifest?.['code_root'];
+  const codeRoot = resolve(
+    runDir,
+    typeof declaredRoot === 'string' && declaredRoot.trim() !== ''
+      ? declaredRoot
+      : DEFAULT_CODE_ROOT,
+  );
+  for (const item of list(baseline['code_files'])) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      errors.push('baseline manifest code_files entry is not an object');
+      continue;
+    }
+    const entry = item as Obj;
+    const relative = entry['path'];
+    const sourcePath = entry['source_path'];
+    const label =
+      typeof relative === 'string' && relative.trim() !== ''
+        ? relative
+        : typeof sourcePath === 'string' && sourcePath.trim() !== ''
+          ? sourcePath
+          : '<unknown>';
+    const target =
+      typeof sourcePath === 'string' && sourcePath.trim() !== ''
+        ? join(runDir, sourcePath)
+        : typeof relative === 'string' && relative.trim() !== ''
+          ? join(codeRoot, relative)
+          : null;
+    const expected = entry['sha256'];
+    const actual = target === null ? null : fileSha256(target);
+    if (
+      typeof expected !== 'string' ||
+      expected.trim() === '' ||
+      actual === null ||
+      actual !== expected
+    ) {
+      errors.push(`baseline code hash mismatch: ${label}`);
+    }
+  }
+}
+
 function isMockExecution(execution: Obj | undefined): boolean {
   for (const run of list(execution?.['runs'])) {
     if (typeof run !== 'object' || run === null || Array.isArray(run)) {
@@ -447,6 +530,7 @@ export function evaluateSample(
     // 自动化门禁消费已记录的封存结果，不重算（重算会掩盖封存漂移）。
     Object.assign(gates, automationGateResults(runDir, runMetadata, errors));
     verifyAutomationCodeHashes(runDir, artifacts, errors);
+    verifyAutomationBaseline(runDir, artifacts, errors);
     verifyExecutionTrace(runDir, artifacts, errors);
     verifyAutomationScope(artifacts, runMetadata, errors);
   } else {

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { appendFile, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { evaluateSample } from '../../../evaluation/run_golden_eval.js';
-import { loadJson } from '../common.js';
+import { loadJson, sha256File } from '../common.js';
 import { repoPath, tempDir } from './helpers.js';
 
 type Dict = Record<string, any>;
@@ -103,6 +103,72 @@ test('golden eval requires assurance_open for contract scope', async (t) => {
   assert.ok(
     (result['errors'] as string[]).some((error) =>
       error.includes('assurance_open'),
+    ),
+    (result['errors'] as string[]).join('; '),
+  );
+});
+
+test('golden eval anchors code files to the sealed baseline manifest', async (t) => {
+  const dir = await tempDir(t);
+  const copy = join(dir.path, 'AUTO-001');
+  await cp(REFERENCE, copy, { recursive: true });
+
+  const relative = 'tests/orders/test_tc_auto_001.py';
+  const codeFile = join(copy, 'workspace', 'code', relative);
+  await appendFile(codeFile, '\n# coordinated tamper\n', 'utf8');
+
+  // 协同篡改：代码文件与 code-manifest 的 content_hash 一起改，单看清单会
+  // 自洽，只有与封存基线比对才能发现。
+  const manifestPath = join(copy, 'artifacts', 'code-manifest.json');
+  const manifest = loadJson(manifestPath) as Dict;
+  const entry = (manifest['artifacts'] as Dict[]).find(
+    (item) => item['path'] === relative,
+  );
+  assert.ok(entry, 'fixture must contain the tampered code artifact');
+  entry['content_hash'] = sha256File(codeFile);
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
+  const result = evaluateSample('AUTO-001', copy, THRESHOLDS, 'automation');
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['errors'] as string[]).includes(
+      `baseline code hash mismatch: ${relative}`,
+    ),
+    (result['errors'] as string[]).join('; '),
+  );
+});
+
+test('golden eval rejects an artifact that no longer matches the sealed baseline', async (t) => {
+  const dir = await tempDir(t);
+  const copy = join(dir.path, 'AUTO-001');
+  await cp(REFERENCE, copy, { recursive: true });
+
+  // 改写封存基线登记过的产物（追加空白，JSON 仍合法）：
+  // 评估必须以 baseline.files[] 为依据阻断，而不是只看各产物自报哈希。
+  const artifact = 'artifacts/execution-report-ir.json';
+  await appendFile(join(copy, artifact), '\n', 'utf8');
+
+  const result = evaluateSample('AUTO-001', copy, THRESHOLDS, 'automation');
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['errors'] as string[]).includes(
+      `baseline file hash mismatch: ${artifact}`,
+    ),
+    (result['errors'] as string[]).join('; '),
+  );
+});
+
+test('golden eval requires the sealed baseline manifest', async (t) => {
+  const dir = await tempDir(t);
+  const copy = join(dir.path, 'AUTO-001');
+  await cp(REFERENCE, copy, { recursive: true });
+  rmSync(join(copy, 'automation-baseline-manifest.json'));
+
+  const result = evaluateSample('AUTO-001', copy, THRESHOLDS, 'automation');
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['errors'] as string[]).includes(
+      'missing automation-baseline-manifest.json',
     ),
     (result['errors'] as string[]).join('; '),
   );
