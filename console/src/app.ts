@@ -7,6 +7,7 @@ import { authHook } from './auth.js';
 import { healthRoutes } from './routes/health.js';
 import { runRoutes } from './routes/runs.js';
 import { decisionRoutes } from './routes/decisions.js';
+import { reviewRoutes } from './routes/reviews.js';
 import { artifactRoutes } from './routes/artifacts.js';
 import { viewRoutes } from './routes/views.js';
 import { agentRoutes } from './routes/agents.js';
@@ -25,6 +26,9 @@ export function buildServer(config: ConsoleConfig): FastifyInstance {
   });
   app.register(async (instance) => {
     await decisionRoutes(instance, config);
+  });
+  app.register(async (instance) => {
+    await reviewRoutes(instance, config);
   });
   app.register(async (instance) => {
     await artifactRoutes(instance, config);

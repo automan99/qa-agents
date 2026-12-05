@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { appendEvent } from '../audit.js';
 import { buildRunCard, loadConsoleInfo, renderRunCard } from '../card.js';
 import { askDecision } from '../decisions.js';
+import { openReview } from '../hitl.js';
 import { initRun } from '../init_run.js';
 import { recordGate, updatePhase } from '../run_state.js';
 import { runCli, tempDir } from './helpers.js';
@@ -145,4 +146,23 @@ test('card counts open structured decisions instead of legacy pending', async (t
   });
   const card = buildRunCard(runDir);
   assert.equal(card['pending_decisions'], 1);
+});
+
+test('run card counts pending reviews and renders the label', async (t) => {
+  const dir = await tempDir(t);
+  const runDir = await makeRun(dir.path);
+  writeFileSync(
+    join(runDir, 'artifacts', 'test-case-ir.json'),
+    JSON.stringify({
+      artifact_type: 'test_case_ir',
+      schema_version: '2.0',
+      test_cases: [{ case_id: 'TC-001', title: 'A' }],
+    }),
+    'utf8',
+  );
+  recordGate(runDir, 'G4', 'pass');
+  openReview(runDir, { stage: 'cases' });
+  const card = buildRunCard(runDir);
+  assert.equal(card['pending_reviews'], 1);
+  assert.match(renderRunCard(card), /待评审 1/);
 });

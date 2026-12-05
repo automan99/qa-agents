@@ -18,12 +18,13 @@
    - `atd-workflows` → `dsh-atd-test-design/workflow-tool.js`
 2. **对真实宿主包的插件 apply** —— 使用真实 `@deepseek-ai/dsh-tools` 调用
    `apply(ctx)` 成功，并注册：
-   - **65 个工具**（当前 registry 数量；本文件 2026-12-04 的 apply 记录早于 `atd_console` 以及统一入口/用例导入导出工具，宿主级 apply 需重跑）
+   - **76 个工具**（当前 registry 数量；本文件 2026-12-04 的 apply 记录早于 `atd_console` 以及统一入口/用例导入导出工具，宿主级 apply 需重跑）
    - **65 个技能**
    - **2 个 hook**：`tools/pre-execute`、`tool/pre-execute`
-   - **2 个工作流工具**（来自 `workflow-tool.js`，使用 stub
+   - **5 个工作流工具**（来自 `workflow-tool.js`，使用 stub
      `ctx.workflowEngine`）：`atd_run_design_workflow`、
-     `atd_run_change_workflow`
+     `atd_resume_design_workflow`、`atd_run_change_workflow`、
+     `atd_resume_change_workflow`、`atd_run_case_workers`
 3. **工具形状** —— 注册的工具暴露 `name`、`description`、
    `parameters`、`output`、`execute`；技能暴露 `name`、`description`、
    `content`、`provider`、`invocation`，与预期的宿主形状一致。

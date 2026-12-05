@@ -1282,6 +1282,262 @@ export const TOOL_SPECS = [
     },
   },
   {
+    name: 'atd_open_review',
+    description:
+      '打开某个 HITL 阶段的第 1 轮人工评审；由编排层调用，代理不得自行打开或代替人提交评审。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      stage: {
+        type: 'string',
+        required: true,
+        description: 'requirement、strategy、test_points 或 cases',
+      },
+      phase: { type: 'string' },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'open-review',
+        '--run-dir',
+        args.run_dir,
+        '--stage',
+        args.stage,
+      ]
+      pushOptional(argv, '--phase', args.phase)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_get_review',
+    description: '读取一条评审记录，或某阶段当前轮次的评审记录。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      id: { type: 'string', description: '评审 ID；与 stage 二选一' },
+      stage: {
+        type: 'string',
+        description: 'requirement、strategy、test_points 或 cases',
+      },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = ['get-review', '--run-dir', args.run_dir]
+      pushOptional(argv, '--id', args.id)
+      pushOptional(argv, '--stage', args.stage)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_list_reviews',
+    description:
+      '列出评审轮次；可按阶段或状态过滤，用 all_rounds 包含历史轮次。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      stage: {
+        type: 'string',
+        description: 'requirement、strategy、test_points 或 cases',
+      },
+      status: {
+        type: 'string',
+        description: 'open、changes_requested、approved、cancelled 或 all',
+      },
+      all_rounds: { type: 'boolean', description: '包含历史轮次' },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = ['list-reviews', '--run-dir', args.run_dir]
+      pushOptional(argv, '--stage', args.stage)
+      pushOptional(argv, '--status', args.status)
+      if (args.all_rounds === true) argv.push('--all-rounds')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_mark_review_item',
+    description:
+      '把评审条目标记为有问题并记录说明；这是人的操作，代理不得调用。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      id: { type: 'string', required: true, description: '评审 ID' },
+      item: { type: 'string', required: true, description: '产物条目 ID' },
+      note: { type: 'string', required: true, description: '问题说明' },
+      suggestion: { type: 'string', description: '可选的修改建议' },
+      by: { type: 'string', description: '评审人' },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'mark-review-item',
+        '--run-dir',
+        args.run_dir,
+        '--id',
+        args.id,
+        '--item',
+        args.item,
+        '--note',
+        args.note,
+      ]
+      pushOptional(argv, '--suggestion', args.suggestion)
+      pushOptional(argv, '--by', args.by)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_unmark_review_item',
+    description:
+      '取消评审条目的问题标记；这是人的操作，代理不得调用。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      id: { type: 'string', required: true, description: '评审 ID' },
+      item: { type: 'string', required: true, description: '产物条目 ID' },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'unmark-review-item',
+        '--run-dir',
+        args.run_dir,
+        '--id',
+        args.id,
+        '--item',
+        args.item,
+      ]
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_submit_review',
+    description:
+      '由人提交评审：没有问题即通过，有问题则请求返工；这是人的结论，代理不得调用。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      id: { type: 'string', required: true, description: '评审 ID' },
+      by: { type: 'string', description: '评审人' },
+      no_notify: { type: 'boolean', description: '不唤醒会话' },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'submit-review',
+        '--run-dir',
+        args.run_dir,
+        '--id',
+        args.id,
+      ]
+      pushOptional(argv, '--by', args.by)
+      if (args.no_notify === true) argv.push('--no-notify')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_reopen_review',
+    description:
+      '返工完成后按声明范围打开新一轮评审；items 是逗号分隔的条目 ID。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      id: { type: 'string', required: true, description: '上一轮评审 ID' },
+      items: { type: 'string', description: '逗号分隔的返工条目 ID' },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'reopen-review',
+        '--run-dir',
+        args.run_dir,
+        '--id',
+        args.id,
+      ]
+      pushOptional(argv, '--items', args.items)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_check_review',
+    description:
+      '检查某阶段评审是否通过；阶段推进到 passed 之前必须用它确认门禁结论。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      stage: {
+        type: 'string',
+        required: true,
+        description: 'requirement、strategy、test_points 或 cases',
+      },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'check-review',
+        '--run-dir',
+        args.run_dir,
+        '--stage',
+        args.stage,
+      ]
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_cancel_review',
+    description: '取消一条未完成的评审（编排层）。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      id: { type: 'string', required: true, description: '评审 ID' },
+      reason: { type: 'string', description: '取消原因' },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'cancel-review',
+        '--run-dir',
+        args.run_dir,
+        '--id',
+        args.id,
+      ]
+      pushOptional(argv, '--reason', args.reason)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_get_hitl',
+    description: '读取项目 HITL 配置，返回各阶段是否启用人工评审。',
+    parameters: {
+      root: { type: 'string', required: true, description: '运行根目录，默认 .atd' },
+      project: { type: 'string', required: true, description: '项目 ID' },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = ['get-hitl', '--root', args.root, '--project', args.project]
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_set_hitl',
+    description:
+      '修改项目 HITL 配置；enable 与 disable 是逗号分隔的阶段列表，只影响之后新建的运行。',
+    parameters: {
+      root: { type: 'string', required: true, description: '运行根目录，默认 .atd' },
+      project: { type: 'string', required: true, description: '项目 ID' },
+      enable: { type: 'string', description: '逗号分隔的启用阶段' },
+      disable: { type: 'string', description: '逗号分隔的停用阶段' },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = ['set-hitl', '--root', args.root, '--project', args.project]
+      pushOptional(argv, '--enable', args.enable)
+      pushOptional(argv, '--disable', args.disable)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
     name: 'atd_console',
     transport: 'node',
     description:

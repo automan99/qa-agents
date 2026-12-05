@@ -60,7 +60,7 @@ function absoluteUrl(path: string): string {
 }
 
 async function request<T>(
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
 ): Promise<T> {
@@ -101,4 +101,14 @@ export function apiGet<T>(path: string): Promise<T> {
 
 export function apiPost<T>(path: string, body: unknown): Promise<T> {
   return request<T>('POST', path, body);
+}
+
+export function apiPut<T>(path: string, body: unknown): Promise<T> {
+  return request<T>('PUT', path, body);
+}
+
+export function apiDelete<T>(path: string): Promise<T> {
+  // Delete routes share the JSON write guard with other writes, so send an
+  // empty JSON object even though the payload is not meaningful.
+  return request<T>('DELETE', path, {});
 }

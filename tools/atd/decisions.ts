@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,6 +5,7 @@ import { join } from 'node:path';
 import { isDict, loadJson, utcNow, writeJsonAtomic } from './common.js';
 import { emitEvent } from './events.js';
 import { LockTimeout, runLock } from './locking.js';
+import { notifySession } from './notify.js';
 
 export type DecisionKind = 'clarify' | 'choose' | 'confirm';
 export type DecisionStatus = 'open' | 'answered' | 'expired' | 'cancelled';
@@ -554,33 +554,10 @@ export function buildDecisionNotification(record: DecisionRecord): string {
 }
 
 export function notifyClaudeCodeSession(record: DecisionRecord): boolean {
-  if (process.env.ATD_DECISION_NOTIFY !== '1') {
-    return false;
-  }
-  const socketPath = process.env.CLAUDE_CODE_MESSAGING_SOCKET;
-  const token = process.env.CLAUDE_CODE_MESSAGING_TOKEN;
-  if (!socketPath || !token) {
-    return false;
-  }
-  const message = buildDecisionNotification(record);
-  // The payload beyond the auth line is not documented; best effort only.
-  const script = `
-const net = require('node:net');
-const socket = net.connect(process.env.ATD_NOTIFY_SOCKET);
-socket.on('error', () => process.exit(1));
-socket.write(JSON.stringify({ type: 'auth', token: process.env.ATD_NOTIFY_TOKEN }) + '\\n' + process.env.ATD_NOTIFY_MESSAGE);
-socket.end(() => process.exit(0));
-`;
-  const result = spawnSync(process.execPath, ['-e', script], {
-    env: {
-      ...process.env,
-      ATD_NOTIFY_SOCKET: socketPath,
-      ATD_NOTIFY_TOKEN: token,
-      ATD_NOTIFY_MESSAGE: message,
-    },
-    timeout: 1000,
-  });
-  return result.status === 0;
+  return notifySession(
+    buildDecisionNotification(record),
+    'ATD_DECISION_NOTIFY',
+  );
 }
 
 function sameAnswer(

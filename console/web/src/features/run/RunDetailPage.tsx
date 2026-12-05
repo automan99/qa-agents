@@ -10,13 +10,15 @@ import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
 import { RunAgentsView } from './RunAgentsView';
 import { RunLogsView } from './RunLogsView';
+import { RunReviewView } from './RunReviewView';
 import { RunStageView } from './RunStageView';
 import { formatTime, statusLabel, statusTone } from './status';
 import { useDecisionEvents } from './useDecisionEvents';
+import { useReviewEvents } from './useReviewEvents';
 
-const TAB_IDS = ['stage', 'agents', 'artifacts', 'logs'];
+const TAB_IDS = ['stage', 'review', 'agents', 'artifacts', 'logs'];
 
-const TABS = [
+const BASE_TABS = [
   { id: 'stage', label: '阶段' },
   { id: 'agents', label: '代理' },
   { id: 'artifacts', label: '产物' },
@@ -40,6 +42,7 @@ export function RunDetailPage() {
     enabled: Boolean(projectId && runId),
   });
   useDecisionEvents(projectId, runId);
+  useReviewEvents(projectId, runId);
 
   if (!projectId || !runId) {
     return <ErrorState message="缺少运行参数，请从运行列表进入。" />;
@@ -80,6 +83,27 @@ export function RunDetailPage() {
   const segment = rest.split('/').filter(Boolean)[0] ?? 'stage';
   const activeTab = TAB_IDS.includes(segment) ? segment : 'stage';
 
+  const hitl = status.hitl;
+  const hitlEnabled = Boolean(
+    hitl &&
+      (hitl.requirement ||
+        hitl.strategy ||
+        hitl.test_points ||
+        hitl.cases),
+  );
+  const pendingReviews = status.pending_reviews?.length ?? 0;
+  const showReviewTab = hitlEnabled || (status.reviews?.length ?? 0) > 0;
+  const tabs = showReviewTab
+    ? [
+        BASE_TABS[0],
+        {
+          id: 'review',
+          label: pendingReviews > 0 ? `评审 ${pendingReviews}` : '评审',
+        },
+        ...BASE_TABS.slice(1),
+      ]
+    : BASE_TABS;
+
   return (
     <div className="min-w-0">
       <PageHeader
@@ -98,7 +122,7 @@ export function RunDetailPage() {
       />
 
       <Tabs
-        tabs={TABS}
+        tabs={tabs}
         value={activeTab}
         onChange={(id) => navigate(`${basePath}/${id}`)}
       />
@@ -107,6 +131,12 @@ export function RunDetailPage() {
         <Routes>
           <Route index element={<RunStageView status={status} />} />
           <Route path="stage" element={<RunStageView status={status} />} />
+          <Route
+            path="review"
+            element={
+              <RunReviewView projectId={projectId} runId={runId} />
+            }
+          />
           <Route
             path="agents"
             element={

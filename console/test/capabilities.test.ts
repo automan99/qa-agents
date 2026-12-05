@@ -27,7 +27,7 @@ test('capabilities describes pipelines, skills, methods, agents, and rules', asy
   );
   assert.equal(first.phases[0].agent, 'requirement-analyzer');
 
-  assert.equal(body.skills.length, 20);
+  assert.equal(body.skills.length, 26);
   assert.equal(body.methods.length, 42);
   assert.equal(body.agents.length, 15);
   assert.ok(body.rulesSummary.byScope.global >= 1);

@@ -100,6 +100,9 @@ export function buildRunCard(
     ? status['pending_decisions'].length
     : 0;
   const pendingCount = hasStructured ? openCount : pendingLegacy;
+  const pendingReviewCount = Array.isArray(status['pending_reviews'])
+    ? status['pending_reviews'].length
+    : 0;
   const info: { port?: number; token?: string } = consoleInfo ?? {};
   let consoleUrl: string | null = null;
   if (info.port && info.token) {
@@ -115,6 +118,7 @@ export function buildRunCard(
     modules_finished: progress['finished_modules'] ?? 0,
     modules_total: progress['total_modules'] ?? 0,
     pending_decisions: pendingCount,
+    pending_reviews: pendingReviewCount,
     gates,
     console_url: consoleUrl,
   };
@@ -140,7 +144,8 @@ export function renderRunCard(card: JsonObject): string {
   return [
     `**${String(card['run_id'])} · ${String(phase)}** — 模块 ` +
       `${String(card['modules_finished'])}/${String(card['modules_total'])}，` +
-      `待决策 ${String(card['pending_decisions'])}`,
+      `待决策 ${String(card['pending_decisions'])}，` +
+      `待评审 ${String(card['pending_reviews'] ?? 0)}`,
     gateLine,
     link,
   ].join('\n');

@@ -18,7 +18,91 @@ export interface RunStatus {
   pending_decisions: { source: string; message: string; id?: string }[];
   decisions: DecisionRecord[];
   decision_errors?: string[];
+  hitl?: HitlConfig | null;
+  reviews?: ReviewSummary[];
+  pending_reviews?: ReviewSummary[];
+  review_errors?: string[];
   last_event_at: string | null;
+}
+
+export type HitlStage = 'requirement' | 'strategy' | 'test_points' | 'cases';
+
+export interface HitlConfig {
+  requirement: boolean;
+  strategy: boolean;
+  test_points: boolean;
+  cases: boolean;
+}
+
+export type ReviewStatus =
+  | 'open'
+  | 'changes_requested'
+  | 'approved'
+  | 'cancelled';
+
+export type ReviewItemKind = 'artifact' | 'test_point' | 'test_case';
+
+export interface ReviewMark {
+  item_id: string;
+  artifact: string;
+  item_kind: ReviewItemKind;
+  verdict: 'problem';
+  note: string;
+  suggestion: string | null;
+  content_hash: string;
+  created_at: string;
+  created_by: string;
+  carried_from: string | null;
+}
+
+export interface ReviewTarget {
+  artifact: string;
+  path: string;
+  item_kind: ReviewItemKind;
+  content_hash: string;
+  item_count: number;
+}
+
+export interface ReviewRecord {
+  schema_version: '1.0';
+  review_id: string;
+  run_id: string;
+  project_id: string;
+  dag: string;
+  stage: HitlStage;
+  phase: string;
+  round: number;
+  previous_review_id: string | null;
+  status: ReviewStatus;
+  targets: ReviewTarget[];
+  item_hashes: Record<string, string>;
+  marks: ReviewMark[];
+  changed_items: string[];
+  created_at: string;
+  created_by: string;
+  submitted_at: string | null;
+  submitted_by: string | null;
+  approved_at: string | null;
+  approved_by: string | null;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+}
+
+export interface ReviewView extends ReviewRecord {
+  stale: boolean;
+  active: boolean;
+}
+
+/** Compact review entry embedded in `RunStatus`. */
+export interface ReviewSummary {
+  review_id: string;
+  stage: HitlStage;
+  phase?: string;
+  round: number;
+  status: ReviewStatus;
+  created_at: string;
+  submitted_at: string | null;
+  mark_count: number;
 }
 
 export interface DecisionOption {

@@ -33,6 +33,40 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" init-run \
 
 把打印出的运行目录记为 `<run_dir>`。
 
+## 人工评审（HITL）
+
+门禁通过后，若该阶段的人工评审已启用，必须停下来等待人在控制台确认。启用情况以新建运行时
+从项目配置生成的快照为准：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" get-hitl --root .atd --project "<project>" --json
+```
+
+固定映射：G1 → `requirement`（A1）、G2 → `strategy`（A3）、G3 → `test_points`（A5）、
+G4 → `cases`（A8）。G5 不做人工评审。
+
+每个启用阶段按同一流程执行：
+
+1. 用 `open-review` 打开评审，然后在对话里告诉用户评审已打开、控制台评审页地址
+   （`run-card` 的 `console_url`，或提示运行 `/atd-test-design:console`），并说明
+   “请在控制台『评审』页标记问题后提交；提交后我会继续”。然后结束本轮，不要轮询；
+   会话可以空闲或关闭，评审记录已落盘。
+   如果返回 `reopen_required`，说明产物在上一轮之后发生了变化：变化是本次阶段或返工
+   预期内的，就调用 `reopen-review`；否则先调查产物为什么被改动，不要直接放行。
+2. 用户说“继续”或被唤醒后，用 `get-review --stage <stage> --json` 读取结果：
+   - `open`：仍在等人，提示用户去控制台，再次结束本轮；
+   - `changes_requested`：按本阶段下面的返工规则执行，重跑对应门禁后调用
+     `reopen-review`，回到第 1 步；
+   - `approved`：调用 `update-phase --phase <phase> --status passed`，进入下一阶段；
+   - stale：代理已改产物却没有重开评审，按返工流程重新打开评审。
+3. 代理绝不自己调用 `mark-review-item`、`submit-review` 或 `cancel-review`；评审结论只能
+   由人在控制台给出（或人明确要求时代记）。代理只消费 approved / changes_requested，
+   并修复被标记的条目。
+
+阶段开始、结束和收到“继续”后，运行
+`list-reviews --status open --json` 与 `list-reviews --status changes_requested --json`，
+先处理未完成的评审。
+
 ## A1 —— 需求分析（G1）
 
 先标记阶段开始：
@@ -96,6 +130,36 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" answer-decision \
 然后按答案修改 conflict IR，重跑 `validate` 和 `check-gate G1`；决策记录本身不改变门禁结论。
 在阶段边界运行 `list-decisions --status open --json`，有 open 决策就先处理。
 
+### A1 之后：需求评审（HITL stage `requirement`）
+
+若 `hitl.requirement` 为 true，G1 通过后不要进入 A2，先打开需求评审：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" open-review --run-dir "<run_dir>" --stage requirement --phase A1 --json
+```
+
+`changes_requested` 时，把 `marks[].note` 当作对需求分析的反馈，重新运行
+`requirement-analyzer`，更新 `requirement-ir.json` 与 `business-rule-ir.json`；不要修改
+其他阶段的产物，也不要直接改评审记录。然后重跑：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-rules --run-dir "<run_dir>" --rules-root "${CLAUDE_PLUGIN_ROOT}/rules"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G1 --run-dir "<run_dir>"
+```
+
+门禁通过后调用 `reopen-review`（带上被打回的评审 id）：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" reopen-review --run-dir "<run_dir>" --id "<review_id>" --json
+```
+
+`approved` 后：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A1 --status passed --agent requirement-analyzer
+```
+
 ## A2 —— 经验检索
 
 先标记阶段开始：
@@ -139,6 +203,28 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 ```
 
 如果 G2 失败，用精确阻塞项重新运行策略师一次。如果仍然失败，停止并报告。
+
+### A3 之后：测试策略评审（HITL stage `strategy`）
+
+若 `hitl.strategy` 为 true，G2 通过后先打开策略评审：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" open-review --run-dir "<run_dir>" --stage strategy --phase A3 --json
+```
+
+`changes_requested` 时，把反馈交给 `test-strategist`，更新 `strategy-ir.json`，重跑：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G2 --run-dir "<run_dir>"
+```
+
+门禁通过后 `reopen-review --run-dir "<run_dir>" --id "<review_id>" --json`；
+`approved` 后：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A3 --status passed --agent test-strategist
+```
 
 ## A4 —— 测试建模
 
@@ -205,6 +291,42 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 ```
 
 如果 G3 失败，用精确阻塞项重新运行受影响分片一次。如果仍然失败，停止并报告。
+
+### A5 之后：测试点评审（HITL stage `test_points`）
+
+若 `hitl.test_points` 为 true，G3 通过后先打开测试点评审：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" open-review --run-dir "<run_dir>" --stage test_points --phase A5 --json
+```
+
+`changes_requested` 的 item id 是 `TP-...`。按模块分组，只把被标记的测试点和说明传给它
+对应的 `test-point-designer`，并明确要求：保留所有未标记测试点，只修改被标记的条目。
+然后重跑：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" merge-test-points --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-coverage --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G3 --run-dir "<run_dir>"
+```
+
+门禁通过后带标记的测试点 id 重开评审：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" reopen-review --run-dir "<run_dir>" --id "<review_id>" --items "<TP-id-1>,<TP-id-2>" --json
+```
+
+如果修复必须连带改某个已合格测试点，把它也加入 `--items`；工具会允许并在新一轮提示
+人工确认。`approved` 后：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A5 --status passed --agent test-point-designer
+```
+
+如果 A7.5/A5.5 在设计流程中改了测试点，A8 前必须运行
+`check-review --stage test_points --json`；stale 时先 `reopen-review` 或在 A5.5 完成后
+重新评审，通过后再继续 A8。
 
 ## A6 + A7 —— 用例分片设计与风险探索
 
@@ -311,6 +433,40 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 4. 两轮修复后停止，并报告未解决的阻塞项。
 
 不要让评审员修改产物，也不要把设计者推理传给它。
+
+### A8 之后：用例评审（HITL stage `cases`）
+
+若 `hitl.cases` 为 true，G4 通过后不要进入 A9，先打开用例评审：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" open-review --run-dir "<run_dir>" --stage cases --phase A8 --json
+```
+
+`changes_requested` 的 item id 是 `TC-...`。按模块分组，只把被标记的用例和说明传给它
+对应的 `module-case-designer`，并明确要求：保留所有未标记用例，只修改被标记的条目。
+然后重跑：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" merge-cases --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-coverage --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" build-traceability --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G4 --run-dir "<run_dir>"
+```
+
+重跑 A8 的独立评审第一、二遍后，带标记的用例 id 重开评审：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" reopen-review --run-dir "<run_dir>" --id "<review_id>" --items "<TC-id-1>,<TC-id-2>" --json
+```
+
+自动门禁通过后 `reopen-review`，回到 HITL 流程第 1 步等待人工确认。`approved` 后：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A8 --status passed --agent independent-reviewer
+```
+
+生命周期封存/发布仍在评审通过后按现有流程执行。
 
 ## A9 —— 文档装配（G5）
 

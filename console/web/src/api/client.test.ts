@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw';
-import { ApiError, getToken } from './client';
+import { ApiError, apiDelete, getToken } from './client';
 import { getRun, getRuns } from './endpoints';
 import { openEventStream } from './sse';
 
@@ -41,6 +41,24 @@ describe('api client', () => {
 
     await expect(getRuns()).resolves.toEqual({ items: [] });
     expect(seenToken).toBe('t1');
+  });
+
+  it('sends an empty JSON body on DELETE so write guards accept it', async () => {
+    localStorage.setItem('atd-token', 't1');
+    let contentType: string | null = null;
+    let body = '';
+    server.use(
+      http.delete('/api/runs/P1/RUN-1/reviews/REV-1/marks/TC-001', async ({ request }) => {
+        contentType = request.headers.get('content-type');
+        body = await request.text();
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+
+    await apiDelete('/api/runs/P1/RUN-1/reviews/REV-1/marks/TC-001');
+
+    expect(contentType).toContain('application/json');
+    expect(body).toBe('{}');
   });
 
   it('rejects with ApiError carrying status and server code', async () => {

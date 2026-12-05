@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.16",
+  "contract_version": "1.17",
   "tools": [
     {
       "name": "atd.init_run",
@@ -301,6 +301,72 @@
       "argv": ["node", "tools/atd/cli.js", "scaffold-incremental-automation"],
       "inputs": ["run_dir", "baseline_dir", "code_root?"],
       "outputs": ["code-manifest.json", "pytest scaffold files"]
+    },
+    {
+      "name": "atd.open_review",
+      "argv": ["node", "tools/atd/cli.js", "open-review"],
+      "inputs": ["run_dir", "stage", "phase?"],
+      "outputs": ["review", "created"]
+    },
+    {
+      "name": "atd.get_review",
+      "argv": ["node", "tools/atd/cli.js", "get-review"],
+      "inputs": ["run_dir", "id?", "stage?"],
+      "outputs": ["review"]
+    },
+    {
+      "name": "atd.list_reviews",
+      "argv": ["node", "tools/atd/cli.js", "list-reviews"],
+      "inputs": ["run_dir", "stage?", "status?", "all_rounds?"],
+      "outputs": ["reviews[]", "errors[]"]
+    },
+    {
+      "name": "atd.mark_review_item",
+      "argv": ["node", "tools/atd/cli.js", "mark-review-item"],
+      "inputs": ["run_dir", "review_id", "item_id", "note", "suggestion?", "by?"],
+      "outputs": ["review"]
+    },
+    {
+      "name": "atd.unmark_review_item",
+      "argv": ["node", "tools/atd/cli.js", "unmark-review-item"],
+      "inputs": ["run_dir", "review_id", "item_id"],
+      "outputs": ["review"]
+    },
+    {
+      "name": "atd.submit_review",
+      "argv": ["node", "tools/atd/cli.js", "submit-review"],
+      "inputs": ["run_dir", "review_id", "by?", "no_notify?"],
+      "outputs": ["review", "notified"]
+    },
+    {
+      "name": "atd.reopen_review",
+      "argv": ["node", "tools/atd/cli.js", "reopen-review"],
+      "inputs": ["run_dir", "review_id", "items?"],
+      "outputs": ["review"]
+    },
+    {
+      "name": "atd.check_review",
+      "argv": ["node", "tools/atd/cli.js", "check-review"],
+      "inputs": ["run_dir", "stage"],
+      "outputs": ["check_result"]
+    },
+    {
+      "name": "atd.cancel_review",
+      "argv": ["node", "tools/atd/cli.js", "cancel-review"],
+      "inputs": ["run_dir", "review_id", "reason?"],
+      "outputs": ["review"]
+    },
+    {
+      "name": "atd.get_hitl",
+      "argv": ["node", "tools/atd/cli.js", "get-hitl"],
+      "inputs": ["root", "project_id"],
+      "outputs": ["hitl_config", "exists", "path"]
+    },
+    {
+      "name": "atd.set_hitl",
+      "argv": ["node", "tools/atd/cli.js", "set-hitl"],
+      "inputs": ["root", "project_id", "enable?", "disable?"],
+      "outputs": ["hitl_config"]
     }
   ]
 }

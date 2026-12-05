@@ -5,9 +5,10 @@ import { test } from 'node:test';
 
 import { appendEvent } from '../audit.js';
 import { answerDecision, askDecision } from '../decisions.js';
+import { openReview, markReviewItem } from '../hitl.js';
 import { initRun } from '../init_run.js';
 import { updateModule } from '../progress.js';
-import { updatePhase } from '../run_state.js';
+import { recordGate, updatePhase } from '../run_state.js';
 import { buildRunStatus } from '../status.js';
 import { tempDir } from './helpers.js';
 
@@ -181,4 +182,36 @@ test('corrupt decision files are reported', async (t) => {
   writeFileSync(join(runDir, 'decisions', 'DEC-BAD.json'), '{bad', 'utf8');
   const status = buildRunStatus(runDir);
   assert.equal((status['decision_errors'] as unknown[]).length, 1);
+});
+
+test('status includes hitl, active reviews, and pending count', async (t) => {
+  const dir = await tempDir(t);
+  const runDir = await makeRun(dir.path);
+  writeFileSync(
+    join(runDir, 'artifacts', 'test-case-ir.json'),
+    JSON.stringify({
+      artifact_type: 'test_case_ir',
+      schema_version: '2.0',
+      test_cases: [{ case_id: 'TC-001', title: 'A' }],
+    }),
+    'utf8',
+  );
+  recordGate(runDir, 'G4', 'pass');
+  const id = openReview(runDir, { stage: 'cases' }).review.review_id;
+  markReviewItem(runDir, id, { itemId: 'TC-001', note: 'x' });
+  const status = buildRunStatus(runDir);
+  assert.equal((status['hitl'] as any).cases, true);
+  assert.equal((status['reviews'] as any[]).length, 1);
+  assert.equal((status['pending_reviews'] as any[])[0].mark_count, 1);
+  assert.equal(status['current_phase'], 'A8');
+});
+
+test('status reports corrupt review files without crashing', async (t) => {
+  const dir = await tempDir(t);
+  const runDir = await makeRun(dir.path);
+  mkdirSync(join(runDir, 'reviews'), { recursive: true });
+  writeFileSync(join(runDir, 'reviews', 'REV-bad.json'), '{bad', 'utf8');
+  const status = buildRunStatus(runDir);
+  assert.equal((status['reviews'] as unknown[]).length, 0);
+  assert.equal((status['review_errors'] as unknown[]).length, 1);
 });

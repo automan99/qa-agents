@@ -33,7 +33,7 @@ dsh plugin --profile desktop add ./dist/dsh
 ## 验证状态
 
 Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
-`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 65 个工具、65 个技能、
+`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 76 个工具、65 个技能、
 2 个 pre-tool-use hook（`atd_console` 加入后需重跑宿主级 `apply()`）。由模型驱动的工作流运行和 hook
 拒绝行为仍未验证。完整复现步骤见 `evaluation/dsh-live-verification.md`。
 
@@ -67,14 +67,67 @@ Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
   `atd_get_decision`、`atd_list_decisions`、`atd_consume_decision`、
   `atd_cancel_decision`、`atd_plan_incremental_automation`、
   `atd_scaffold_incremental_automation`、`atd_console`。
+- 评审与 HITL：`atd_open_review`、`atd_get_review`、`atd_list_reviews`、
+  `atd_mark_review_item`、`atd_unmark_review_item`、`atd_submit_review`、
+  `atd_reopen_review`、`atd_check_review`、`atd_cancel_review`、
+  `atd_get_hitl`、`atd_set_hitl`。
+- 分段工作流（仅组合 `workflowEngine` 时）：`atd_run_design_workflow`、
+  `atd_resume_design_workflow`、`atd_run_change_workflow`、
+  `atd_resume_change_workflow`。
 
 `atd_console` 不是 CLI 包装器：它直接启动随附的 `console/main.js`（Node 子进程），
 将日志写入 `<root>/console.log`（0600），并等待 `.atd/console.json` 出现。`start` 返回带
 token 的本地 URL；`stop` 发送 SIGTERM 并清理实例文件；`status` 只读查询。控制台读取
 插件内置规则（只读）和项目覆盖层（默认 `<root 的父目录>/rules`，可用 `rules_root`
 参数覆盖）；编辑内置规则时会写入同 ID 的 `project` 作用域覆盖，内置文件不变。
-运行数据只读；决策回答是唯一的运行数据写路径，经 `answer-decision` 工具面写入，
-不写门禁、生命周期或产物。
+运行数据只读；受控写路径只有回答决策（`answer-decision` → `decisions/*.json`）、
+评审标记/提交（`mark-review-item` / `unmark-review-item` / `submit-review` →
+`reviews/*.json`）和项目 HITL 配置（`get-hitl` / `set-hitl` →
+`projects/<project>/config.json` 的 `hitl` 子树）。控制台不写门禁、生命周期或产物正文。
+
+## 人在环评审（HITL）
+
+项目配置位于 `<root>/projects/<project>/config.json`，缺失时默认只有 `cases=true`。
+`init-run` 创建默认配置并快照进 `run.json.hitl`；之后修改项目配置只影响新运行。
+没有 `hitl` 快照的旧运行不做 HITL 检查。
+
+```json
+{
+  "version": 1,
+  "hitl": {
+    "requirement": false,
+    "strategy": false,
+    "test_points": false,
+    "cases": true
+  }
+}
+```
+
+原生 workflow 按门禁分段，并在已启用 HITL 的门禁后停下：
+
+| 流水线 | 段 | 段末门禁 | HITL stage |
+|---|---|---|---|
+| 首次设计 | `seg1` A1 | G1 | `requirement` |
+| 首次设计 | `seg2` A2–A3 | G2 | `strategy` |
+| 首次设计 | `seg3` A4–A5 | G3 | `test_points` |
+| 首次设计 | `seg4` A6–A8 | G4 | `cases` |
+| 首次设计 | `seg5` A9 | G5（纯技术，不停） | — |
+| 变更 | `seg1` C1–C2 | C-G1 | `requirement` |
+| 变更 | `seg2` C3–C6 | C-G4 | `cases` |
+| 变更 | `seg3` C6B–C7 | —（不停） | — |
+
+`atd_run_*_workflow` 会连续执行到下一个已启用的 HITL 门禁，打开评审并返回
+`{status: "awaiting_review", review_id, stage, phase, next_segment}`；此时只有
+`atd_resume_*_workflow` 能继续。resume 先执行 `check-review`，未通过返回
+`review_pending`；通过后才把刚评审的阶段置为 `passed` 并继续下一段。启动时已有活动评审
+（`run.json.phases[].status === "awaiting_review"`）也会返回 `review_pending`，不会从头重跑。
+全部 HITL 关闭时一次调用跑完。返工由编排层在 workflow 之外完成：按 `changes_requested`
+修复、重跑门禁、`reopen-review`，再调用 resume。
+
+评审记录写入 `<run>/reviews/<review_id>.json`；`atd_mark_review_item` /
+`atd_submit_review` 是人的操作，代理不得调用，只消费 `atd_get_review` /
+`atd_check_review` 的结果。G5 不做人工确认；变更没有 `strategy` / `test_points` 阶段。
+控制台未启动时评审仍是硬门禁，阶段会阻塞而不是放行。
 
 ## 效率与并发
 
@@ -109,7 +162,10 @@ token 的本地 URL；`stop` 发送 SIGTERM 并清理实例文件；`status` 只
 会封存 `content_hash`；批准需要 `quality_status: passed`、评审门禁，以及通过的评审/回归报告；发布需要运行门禁。状态迁移会获取带日志恢复的排他运行锁
 （`atd_recover_lifecycle`），`atd_verify_lifecycle` 会检查 `run.json` 台账、基线 manifest 哈希和未列出文件。`atd_migrate_run` 对旧式运行执行 dry-run/apply 封存。
 - 原生工作流：`atd_run_design_workflow` 和 `atd_run_change_workflow`
-  （仅在组合了 `workflowEngine` 时可用）。它们运行 A1–A9 / C1–C7、模块并行分发、一轮修复以及相关门禁。
+  （仅在组合了 `workflowEngine` 时可用）。它们按门禁分段运行 A1–A9 / C1–C7、
+  模块并行分发、一轮修复以及相关门禁；在已启用 HITL 的门禁后打开评审并返回
+  `awaiting_review`，评审通过后用 `atd_resume_design_workflow` /
+  `atd_resume_change_workflow` 继续。G5 不停。
 - 技能：`skills/` 下的每个内置技能、`methods/functional/` 下的每种方法，以及编排技能 `atd-pipeline`。
 - C-G4 发布前置条件、确定性 diff/impact 和质量门禁仍位于工具平面中，而不是提示词中。
 

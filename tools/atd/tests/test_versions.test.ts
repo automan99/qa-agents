@@ -68,7 +68,7 @@ test('progress tools in contract', () => {
   ]) {
     assert.ok(names.has(required), required);
   }
-  assert.equal(contract.contract_version, '1.16');
+  assert.equal(contract.contract_version, '1.17');
   const updatePhase = contract.tools.find((tool) => tool.name === 'atd.update_phase');
   assert.ok(updatePhase);
   assert.ok(updatePhase.inputs.includes('agent?'));
@@ -100,14 +100,13 @@ test('P5 review, flake, and change-set tools in contract', () => {
   assert.ok(execute.inputs.includes('append?'));
 });
 
-test('P5.5 incremental automation tools in contract', () => {
-  const contract = JSON.parse(
+test('P5.5 incremental automation tools in contract', () => {  const contract = JSON.parse(
     readFileSync(repoPath('tools', 'atd', 'tool_contract.json'), 'utf8'),
   ) as {
     contract_version: string;
     tools: Array<{ name: string; inputs: string[] }>;
   };
-  assert.equal(contract.contract_version, '1.16');
+  assert.equal(contract.contract_version, '1.17');
   const names = new Set(contract.tools.map((tool) => tool.name));
   for (const required of [
     'atd.plan_incremental_automation',
@@ -121,4 +120,36 @@ test('P5.5 incremental automation tools in contract', () => {
   assert.ok(plan);
   assert.ok(plan.inputs.includes('change_set?'));
   assert.ok(plan.inputs.includes('code_root?'));
+});
+
+test('run manifest schema allows hitl and awaiting_review', () => {
+  const schema = JSON.parse(
+    readFileSync(repoPath('schemas/run-manifest.schema.json'), 'utf8'),
+  ) as Record<string, any>;
+  const statuses = schema.properties.phases.additionalProperties.properties
+    .status.enum as string[];
+  assert.ok(statuses.includes('awaiting_review'));
+  assert.ok('hitl' in schema.properties);
+});
+
+test('review, hitl, and phase-advance semantics are in the contract', () => {
+  const contract = JSON.parse(
+    readFileSync(repoPath('tools', 'atd', 'tool_contract.json'), 'utf8'),
+  ) as { tools: Array<{ name: string; inputs: string[] }> };
+  const names = new Set(contract.tools.map((tool) => tool.name));
+  for (const name of [
+    'atd.open_review',
+    'atd.get_review',
+    'atd.list_reviews',
+    'atd.mark_review_item',
+    'atd.unmark_review_item',
+    'atd.submit_review',
+    'atd.reopen_review',
+    'atd.check_review',
+    'atd.cancel_review',
+    'atd.get_hitl',
+    'atd.set_hitl',
+  ]) {
+    assert.ok(names.has(name), name);
+  }
 });

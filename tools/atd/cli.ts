@@ -81,6 +81,26 @@ import type {
 import { EVENT_KINDS, emitEvent } from './events.js';
 import { analyzeExecutionFlakes } from './flake.js';
 import { checkGate } from './gate.js';
+import {
+  ReviewError,
+  cancelReview,
+  checkReview,
+  checkReviewForPhase,
+  getReview,
+  listReviews,
+  markReviewItem,
+  openReview,
+  reopenReview,
+  submitReview,
+  unmarkReviewItem,
+} from './hitl.js';
+import {
+  HITL_STAGES,
+  loadProjectHitl,
+  saveProjectHitl,
+  type HitlConfig,
+  type HitlStage,
+} from './hitl_config.js';
 import { buildImpactIr } from './impact.js';
 import { mergeIncrementalCases } from './incremental_merge.js';
 import { initRun } from './init_run.js';
@@ -817,15 +837,20 @@ function _run_created_at(runDir: string): string {
 }
 
 function _cmd_init_run(args: Args): number {
-  const runDir = initRun(
-    String(args.root),
-    String(args.project),
-    args.run_id === undefined ? null : String(args.run_id),
-    (args.doc as string[]).map((doc) => String(doc)),
-    String(args.dag),
-  );
-  console.log(runDir);
-  return 0;
+  try {
+    const runDir = initRun(
+      String(args.root),
+      String(args.project),
+      args.run_id === undefined ? null : String(args.run_id),
+      (args.doc as string[]).map((doc) => String(doc)),
+      String(args.dag),
+    );
+    console.log(runDir);
+    return 0;
+  } catch (error) {
+    console.error(`init-run：${errText(error)}`);
+    return 1;
+  }
 }
 
 function _cmd_plan_workflow(args: Args): number {
@@ -1048,6 +1073,26 @@ function _cmd_build_traceability(args: Args): number {
   return 0;
 }
 
+/**
+ * 门禁通过后应写入的阶段状态；返回 null 表示保持原状态不变。
+ *
+ * HITL 安全不变量：已启用人工评审的触发阶段不能在评审通过前变成 passed。
+ * 这里选择“保持原状态不变”，由随后的 open-review 置为 awaiting_review；
+ * 只有评审 approved 后的 update-phase --status passed 才能推进阶段。
+ */
+function _gatePhaseStatus(
+  runDir: string,
+  phase: string,
+  gateStatus: string,
+): string | null {
+  if (gateStatus !== 'pass') return 'failed';
+  const check = checkReviewForPhase(runDir, phase);
+  if (check !== null && check.required && !check.ok) {
+    return null;
+  }
+  return 'passed';
+}
+
 function _cmd_check_gate(args: Args): number {
   const runDir = String(args.run_dir);
   const [artifacts, runError] = _artifacts_with_run_metadata(runDir);
@@ -1065,13 +1110,19 @@ function _cmd_check_gate(args: Args): number {
   });
   const phase = GATE_PHASES[String(result['gate'])];
   if (phase) {
-    const phaseStatus = result['status'] === 'pass' ? 'passed' : 'failed';
-    updatePhase(runDir, phase, phaseStatus);
-    emitEvent(runDir, 'phase_finished', {
+    const phaseStatus = _gatePhaseStatus(
+      runDir,
       phase,
-      status: phaseStatus,
-      message: `${result['gate']} ${result['status']}`,
-    });
+      String(result['status']),
+    );
+    if (phaseStatus !== null) {
+      updatePhase(runDir, phase, phaseStatus);
+      emitEvent(runDir, 'phase_finished', {
+        phase,
+        status: phaseStatus,
+        message: `${result['gate']} ${result['status']}`,
+      });
+    }
   }
   console.log(pyJsonDumps(result, { indent: 2 }));
   return result['status'] === 'pass' ? 0 : 1;
@@ -1092,22 +1143,46 @@ function _cmd_emit_event(args: Args): number {
 
 function _cmd_update_phase(args: Args): number {
   const runDir = String(args.run_dir);
-  const run = updatePhase(runDir, String(args.phase), String(args.status));
-  if (args.status === 'running') {
+  const phase = String(args.phase);
+  const status = String(args.status);
+  if (status === 'passed') {
+    const check = checkReviewForPhase(runDir, phase);
+    if (check && !check.ok) {
+      const error = check.error ?? 'review_pending';
+      const message = check.blockers[0] ?? `阶段 ${phase} 尚未通过人工评审`;
+      if (args.json) {
+        console.log(
+          pyJsonDumps(
+            {
+              ok: false,
+              error,
+              message,
+              review_id: check.review_id,
+              status: check.status,
+            },
+            { indent: 2 },
+          ),
+        );
+      } else {
+        console.error(`${error}：${message}`);
+      }
+      return 1;
+    }
+  }
+  const run = updatePhase(runDir, phase, status);
+  if (status === 'running') {
     emitEvent(runDir, 'phase_started', {
-      phase: String(args.phase),
+      phase,
       agent: args.agent,
     });
-  } else if (['passed', 'failed', 'skipped'].includes(String(args.status))) {
+  } else if (['passed', 'failed', 'skipped'].includes(status)) {
     emitEvent(runDir, 'phase_finished', {
-      phase: String(args.phase),
+      phase,
       agent: args.agent,
-      status: String(args.status),
+      status,
     });
   }
-  console.log(
-    pyJsonDumps((run['phases'] as Obj)[String(args.phase)], { indent: 2 }),
-  );
+  console.log(pyJsonDumps((run['phases'] as Obj)[phase], { indent: 2 }));
   return 0;
 }
 
@@ -3164,6 +3239,311 @@ function _cmd_cancel_decision(args: Args): number {
   }
 }
 
+function reviewErrorOutput(error: unknown, json: boolean): number {
+  let code = 'io_error';
+  let message = error instanceof Error ? error.message : String(error);
+  let review: unknown;
+  if (error instanceof ReviewError) {
+    code = error.code;
+    review = error.review;
+  } else if (error instanceof ValueError) {
+    code = 'invalid_request';
+  }
+  if (json) {
+    console.log(
+      pyJsonDumps(
+        { ok: false, error: code, message, ...(review ? { review } : {}) },
+        { indent: 2 },
+      ),
+    );
+  } else {
+    console.error(`${code}：${message}`);
+  }
+  return 1;
+}
+
+function reviewStage(value: unknown): HitlStage {
+  const stage = String(value) as HitlStage;
+  if (!HITL_STAGES.includes(stage)) {
+    throw new ReviewError('invalid_stage', `未知阶段：${String(value)}`);
+  }
+  return stage;
+}
+
+function splitItems(raw: unknown): string[] | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const items = String(raw)
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return items.length > 0 ? items : undefined;
+}
+
+function _cmd_open_review(args: Args): number {
+  try {
+    const input: { stage: HitlStage; phase?: string } = {
+      stage: reviewStage(args.stage),
+    };
+    if (args.phase !== undefined) input.phase = String(args.phase);
+    const result = openReview(String(args.run_dir), input);
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          { ok: true, created: result.created, review: result.review },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(
+        `${result.created ? '已打开' : '已存在'}评审：` +
+          `${result.review.review_id}（${result.review.status}）`,
+      );
+    }
+    return 0;
+  } catch (error) {
+    return reviewErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_get_review(args: Args): number {
+  try {
+    const hasId = args.id !== undefined;
+    const hasStage = args.stage !== undefined;
+    if (hasId === hasStage) {
+      throw new ReviewError('invalid_request', '必须且只能提供 --id 或 --stage');
+    }
+    const view = getReview(
+      String(args.run_dir),
+      hasId
+        ? { id: String(args.id) }
+        : { stage: reviewStage(args.stage) },
+    );
+    if (args.json) {
+      console.log(pyJsonDumps(view, { indent: 2 }));
+    } else {
+      console.log(`${view.review_id} ${view.status}`);
+    }
+    return 0;
+  } catch (error) {
+    return reviewErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_list_reviews(args: Args): number {
+  try {
+    const result = listReviews(String(args.run_dir), {
+      stage: args.stage !== undefined ? reviewStage(args.stage) : undefined,
+      status: args.status !== undefined ? (String(args.status) as any) : undefined,
+      allRounds: args.all_rounds === true,
+    });
+    if (args.json) {
+      console.log(pyJsonDumps(result, { indent: 2 }));
+    } else {
+      for (const item of result.items) {
+        console.log(
+          `${item.review_id} ${item.stage} ${item.status} ` +
+            `round=${item.round} marks=${item.marks.length}`,
+        );
+      }
+      for (const error of result.errors) console.error(error);
+    }
+    return 0;
+  } catch (error) {
+    return reviewErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_mark_review_item(args: Args): number {
+  try {
+    const record = markReviewItem(String(args.run_dir), String(args.id), {
+      itemId: String(args.item),
+      note: String(args.note),
+      suggestion:
+        args.suggestion !== undefined ? String(args.suggestion) : null,
+      by: args.by !== undefined ? String(args.by) : null,
+    });
+    if (args.json) {
+      console.log(pyJsonDumps(record, { indent: 2 }));
+    } else {
+      console.log(`已标记 ${String(args.item)}（共 ${record.marks.length} 条）`);
+    }
+    return 0;
+  } catch (error) {
+    return reviewErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_unmark_review_item(args: Args): number {
+  try {
+    const record = unmarkReviewItem(
+      String(args.run_dir),
+      String(args.id),
+      String(args.item),
+    );
+    if (args.json) {
+      console.log(pyJsonDumps(record, { indent: 2 }));
+    } else {
+      console.log(`已取消标记 ${String(args.item)}`);
+    }
+    return 0;
+  } catch (error) {
+    return reviewErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_submit_review(args: Args): number {
+  try {
+    const result = submitReview(String(args.run_dir), String(args.id), {
+      by: args.by !== undefined ? String(args.by) : null,
+      noNotify: args.no_notify === true,
+    });
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          { ok: result.ok, review: result.review, notified: result.notified },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`已提交评审：${result.review.status}`);
+    }
+    return 0;
+  } catch (error) {
+    return reviewErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_reopen_review(args: Args): number {
+  try {
+    const record = reopenReview(String(args.run_dir), String(args.id), {
+      items: splitItems(args.items),
+    });
+    if (args.json) {
+      console.log(pyJsonDumps(record, { indent: 2 }));
+    } else {
+      console.log(`已重开评审：${record.review_id}（第 ${record.round} 轮）`);
+    }
+    return 0;
+  } catch (error) {
+    return reviewErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_check_review(args: Args): number {
+  try {
+    const result = checkReview(String(args.run_dir), reviewStage(args.stage));
+    if (args.json) {
+      console.log(pyJsonDumps(result, { indent: 2 }));
+    } else {
+      console.log(
+        result.ok ? '评审检查通过' : `${result.error ?? 'blocked'}：` +
+          `${result.blockers.join('；')}`,
+      );
+    }
+    return result.ok || !result.required ? 0 : 1;
+  } catch (error) {
+    return reviewErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_cancel_review(args: Args): number {
+  try {
+    const record = cancelReview(
+      String(args.run_dir),
+      String(args.id),
+      args.reason !== undefined ? String(args.reason) : null,
+    );
+    if (args.json) {
+      console.log(pyJsonDumps(record, { indent: 2 }));
+    } else {
+      console.log(`已取消评审：${record.review_id}`);
+    }
+    return 0;
+  } catch (error) {
+    return reviewErrorOutput(error, args.json === true);
+  }
+}
+
+function _cmd_get_hitl(args: Args): number {
+  try {
+    const result = loadProjectHitl(String(args.root), String(args.project));
+    if (args.json) {
+      console.log(pyJsonDumps(result, { indent: 2 }));
+    } else {
+      console.log(
+        `requirement=${result.config.requirement} ` +
+          `strategy=${result.config.strategy} ` +
+          `test_points=${result.config.test_points} ` +
+          `cases=${result.config.cases}`,
+      );
+    }
+    return 0;
+  } catch (error) {
+    return reviewErrorOutput(error, args.json === true);
+  }
+}
+
+function parseHitlStages(raw: unknown): HitlStage[] {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return [];
+  const stages: HitlStage[] = [];
+  for (const part of String(raw).split(',')) {
+    const value = part.trim();
+    if (!value) continue;
+    stages.push(reviewStage(value));
+  }
+  return stages;
+}
+
+function _cmd_set_hitl(args: Args): number {
+  try {
+    const enable = parseHitlStages(args.enable);
+    const disable = parseHitlStages(args.disable);
+    if (enable.length === 0 && disable.length === 0) {
+      throw new ReviewError(
+        'invalid_request',
+        '必须至少提供 --enable 或 --disable',
+      );
+    }
+    const enabled = new Set(enable);
+    for (const stage of disable) {
+      if (enabled.has(stage)) {
+        throw new ReviewError(
+          'invalid_request',
+          `阶段 ${stage} 不能同时 enable 和 disable`,
+        );
+      }
+    }
+    const updates: Partial<HitlConfig> = {};
+    for (const stage of enable) updates[stage] = true;
+    for (const stage of disable) updates[stage] = false;
+    const config = saveProjectHitl(
+      String(args.root),
+      String(args.project),
+      updates,
+    );
+    if (args.json) {
+      console.log(pyJsonDumps({ config }, { indent: 2 }));
+    } else {
+      console.log(
+        `requirement=${config.requirement} strategy=${config.strategy} ` +
+          `test_points=${config.test_points} cases=${config.cases}`,
+      );
+    }
+    return 0;
+  } catch (error) {
+    return reviewErrorOutput(error, args.json === true);
+  }
+}
+
+const REVIEW_STAGE_CHOICES = [...HITL_STAGES];
+const REVIEW_STATUS_CHOICES = [
+  'open',
+  'changes_requested',
+  'approved',
+  'cancelled',
+  'all',
+];
+
 const EVENT_CHOICES = [...EVENT_KINDS].sort();
 
 const COMMANDS: CliCommand[] = [
@@ -3346,6 +3726,7 @@ const COMMANDS: CliCommand[] = [
         choices: ['pending', 'running', 'passed', 'failed', 'skipped'],
       }),
       opt('agent'),
+      opt('json', { kind: 'flag' }),
     ],
   },
   {
@@ -3473,6 +3854,131 @@ const COMMANDS: CliCommand[] = [
       opt('run-dir', { required: true }),
       opt('id', { required: true }),
       opt('reason'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'open-review',
+    help: '打开一个阶段的评审',
+    run: _cmd_open_review,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('stage', { required: true, choices: REVIEW_STAGE_CHOICES }),
+      opt('phase'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'get-review',
+    help: '读取一条评审或某阶段的当前评审',
+    run: _cmd_get_review,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id'),
+      opt('stage', { choices: REVIEW_STAGE_CHOICES }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'list-reviews',
+    help: '列出评审轮次',
+    run: _cmd_list_reviews,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('stage', { choices: REVIEW_STAGE_CHOICES }),
+      opt('status', { choices: REVIEW_STATUS_CHOICES }),
+      opt('all-rounds', { kind: 'flag' }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'mark-review-item',
+    help: '把评审条目标记为有问题',
+    run: _cmd_mark_review_item,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('item', { required: true }),
+      opt('note', { required: true }),
+      opt('suggestion'),
+      opt('by'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'unmark-review-item',
+    help: '取消评审条目的问题标记',
+    run: _cmd_unmark_review_item,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('item', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'submit-review',
+    help: '提交评审（零问题通过，有问题请求返工）',
+    run: _cmd_submit_review,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('by'),
+      opt('json', { kind: 'flag' }),
+      opt('no-notify', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'reopen-review',
+    help: '返工后打开新一轮评审',
+    run: _cmd_reopen_review,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('items'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'check-review',
+    help: '检查某阶段的评审判定',
+    run: _cmd_check_review,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('stage', { required: true, choices: REVIEW_STAGE_CHOICES }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'cancel-review',
+    help: '取消一条未完成的评审',
+    run: _cmd_cancel_review,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('id', { required: true }),
+      opt('reason'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'get-hitl',
+    help: '读取项目人工评审配置',
+    run: _cmd_get_hitl,
+    options: [
+      opt('root', { required: true }),
+      opt('project', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'set-hitl',
+    help: '修改项目人工评审配置',
+    run: _cmd_set_hitl,
+    options: [
+      opt('root', { required: true }),
+      opt('project', { required: true }),
+      opt('enable'),
+      opt('disable'),
       opt('json', { kind: 'flag' }),
     ],
   },

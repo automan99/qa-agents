@@ -50,6 +50,12 @@ test('event kinds are exact', () => {
       'module_started',
       'phase_finished',
       'phase_started',
+      'review_cancelled',
+      'review_item_marked',
+      'review_item_unmarked',
+      'review_opened',
+      'review_reopened',
+      'review_submitted',
     ],
   );
 });

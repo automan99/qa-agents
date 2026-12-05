@@ -74,7 +74,6 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>"
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
-node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C2 --status passed --agent change-analyzer
 ```
 
 如果任何变更属于 `CONFLICT` 且 `requires_confirmation: true`，先创建决策：
@@ -98,6 +97,41 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" answer-decision \
 如果返回 `already_answered`，使用返回的 `decision`；然后按答案更新
 `change-ir.json` 的确认字段，重跑 `check-gate C-G1`。在阶段边界运行
 `list-decisions --status open --json`。
+
+### C2 之后：变更评审（HITL stage `requirement`，门禁 C-G1）
+
+变更流水线只有两个可配置的人工评审点：C-G1 → `requirement`（C2）、
+C-G4 → `cases`（C6）。没有测试点和策略评审。每个启用阶段按与首次设计相同的流程执行：
+打开评审、提示用户去控制台、结束本轮；收到“继续”后 `get-review`，
+`changes_requested` 时返工后 `reopen-review`，`approved` 后 `update-phase --status passed`。
+代理不得自己调用 `mark-review-item` 或 `submit-review`；只消费评审结论并修复被标记的条目。
+
+先运行 C-G1 门禁：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate C-G1 --run-dir "<run_dir>"
+```
+
+若 `hitl.requirement` 为 true（可用 `get-hitl --root .atd --project "<project>" --json`
+查看），门禁通过后打开变更评审：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" open-review --run-dir "<run_dir>" --stage requirement --phase C2 --json
+```
+
+`changes_requested` 时，把 `marks[].note` 当作对语义变更分析的反馈，重新运行
+`change-analyzer`，只更新 `change-ir.json`；不要修改其他阶段的产物，也不要直接改评审记录。
+然后重跑 `check-gate --gate C-G1`，通过后带评审 id 重开：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" reopen-review --run-dir "<run_dir>" --id "<review_id>" --json
+```
+
+`approved`（或该阶段未启用 HITL）后：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C2 --status passed --agent change-analyzer
+```
 
 ## C3 —— 影响分析
 
@@ -243,9 +277,45 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 
 如果 C-G4 失败，只把发现传给受影响的增量设计器并重新运行，然后重新评审。两轮后停止。
 
+### C6 之后：用例评审（HITL stage `cases`，门禁 C-G4）
+
+若 `hitl.cases` 为 true，C-G4 通过后先打开用例评审：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" open-review --run-dir "<run_dir>" --stage cases --phase C6 --json
+```
+
+`changes_requested` 的 item id 是 `TC-...`。按模块分组，只把被标记的用例和说明传给受影响
+模块的 `incremental-designer`，并明确要求：保留所有未标记用例，只修改被标记的条目；
+不要重新生成未受影响的模块。然后重跑：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" merge-incremental --baseline-dir "<baseline_dir>" --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" revalidate-coverage --run-dir "<run_dir>" --baseline-dir "<baseline_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" build-traceability --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" verify-regression \
+  --baseline-dir "<baseline_dir>" --run-dir "<run_dir>" \
+  --change-set "<run_dir>/artifacts/change-set.json" \
+  --out "<run_dir>/artifacts/unaffected-verification.json"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate C-G4 --run-dir "<run_dir>"
+```
+
+门禁通过后带标记的用例 id 重开评审：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" reopen-review --run-dir "<run_dir>" --id "<review_id>" --items "<TC-id-1>,<TC-id-2>" --json
+```
+
+`approved` 后：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase C6 --status passed --agent regression-reviewer
+```
+
 ## C6A —— 产物生命周期
 
-C-G4 通过后，封存并晋升合并后的用例产物：
+评审通过后，封存并晋升合并后的用例产物：
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" transition-artifact \

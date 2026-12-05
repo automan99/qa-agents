@@ -9,6 +9,7 @@ import {
   writeJsonAtomic,
 } from './common.js';
 import { loadVersions } from './versions.js';
+import { ensureProjectHitlConfig } from './hitl_config.js';
 
 export const DEFAULT_PHASES = [
   'A1', 'A2', 'A3', 'A4', 'A4.5', 'A5', 'A5.5', 'A6', 'A7', 'A7.5',
@@ -52,10 +53,8 @@ export function initRun(
     throw fileExistsError(`运行目录已存在：${runDir}`);
   }
 
-  for (const subdir of ['artifacts', 'gates', 'logs', 'final', 'inputs']) {
-    mkdirSync(join(runDir, subdir), { recursive: true });
-  }
-
+  // 先做只读校验（文档、项目 HITL 配置），再创建运行目录；
+  // 否则非法配置会留下没有 run.json 的半创建目录，重试必然撞 EEXIST。
   const inputs: Array<Record<string, unknown>> = [];
   for (const doc of docs) {
     if (!existsSync(doc) || !statSync(doc).isFile()) {
@@ -67,6 +66,12 @@ export function initRun(
       size: statSync(doc).size,
       sha256: sha256File(doc),
     });
+  }
+
+  const hitl = ensureProjectHitlConfig(root, validatedProjectId);
+
+  for (const subdir of ['artifacts', 'gates', 'logs', 'final', 'inputs']) {
+    mkdirSync(join(runDir, subdir), { recursive: true });
   }
 
   writeJsonAtomic(join(runDir, 'inputs', 'manifest.json'), {
@@ -91,6 +96,12 @@ export function initRun(
     schema_version: versions['core_schema_version'] ?? '1.0',
     tool_contract_version: versions['tool_contract_version'] ?? '1.0',
     coverage_profile: 'obligation-v1',
+    hitl: {
+      ...hitl.config,
+      source: 'project',
+      config_version: 1,
+      snapshot_at: utcNow(),
+    },
     inputs,
     phases,
     artifacts: [],
