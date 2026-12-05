@@ -19,7 +19,8 @@
     "orchestration",
     "tools",
     "runtime",
-    "workflows"
+    "workflows",
+    "console"
   ],
   "dsh": {
     "bundle": {

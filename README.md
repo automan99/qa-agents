@@ -61,6 +61,16 @@ build.py                  生成 dist/claude-code 和 dist/dsh
 python3 build.py --target all --out dist
 ```
 
+## 控制台
+
+控制台由 Node 构建并随插件打包。安装插件后运行 `/atd-test-design:console`，或手动：
+
+```bash
+node console/dist/main.js --root .atd
+```
+
+开发模式：`npm --prefix console run dev` 和 `npm --prefix console/web run dev`（Vite 代理 `/api` 到 `127.0.0.1:5174`）。实例信息写入 `.atd/console.json`（权限 0600），正常退出时删除。
+
 ## 测试
 
 ```bash

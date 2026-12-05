@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import shutil
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -44,6 +45,33 @@ def copy_tree(source: Path, target: Path) -> None:
         target,
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.tmp"),
     )
+
+
+def _npm_install_if_missing(directory: Path) -> None:
+    if (directory / "node_modules").exists():
+        return
+    subprocess.run(["npm", "ci"], cwd=directory, check=True)
+
+
+def build_console(repo_root: Path) -> Path:
+    console = repo_root / "console"
+    web = console / "web"
+    _npm_install_if_missing(console)
+    _npm_install_if_missing(web)
+    subprocess.run(["npm", "run", "build"], cwd=console, check=True)
+    subprocess.run(["npm", "run", "build"], cwd=web, check=True)
+    return console
+
+
+def copy_console(repo_root: Path, target: Path) -> None:
+    console = build_console(repo_root)
+    destination = target / "console"
+    if destination.exists():
+        shutil.rmtree(destination)
+    destination.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(console / "dist" / "main.js", destination / "main.js")
+    copy_tree(console / "web" / "dist", destination / "web" / "dist")
+    shutil.copy2(console / "package.json", destination / "package.json")
 
 
 def render_agent(profile_path: Path) -> str:
@@ -97,6 +125,8 @@ def build_claude_code(repo_root: Path, dist_dir: Path) -> Path:
     for relative in COPY_DIRS:
         copy_tree(repo_root / relative, target / relative)
 
+    copy_console(repo_root, target)
+
     return target
 
 
@@ -146,6 +176,8 @@ def build_dsh(repo_root: Path, dist_dir: Path) -> Path:
             repo_root / "orchestration" / "dag" / f"{dag_name}.yaml",
             target / "workflows" / f"{dag_name}.candidate.yaml",
         )
+
+    copy_console(repo_root, target)
 
     return target
 
