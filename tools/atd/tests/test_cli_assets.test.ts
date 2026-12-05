@@ -238,6 +238,53 @@ test('verify-keyword --dry-run writes no keyword-ir changes', async (t) => {
   assert.equal(await readFile(irPath, 'utf8'), before);
 });
 
+test('verify-keyword --with-execution promotes to verified on passing evidence', async (t) => {
+  const runDir = await makeKeywordRun(t);
+  const keywordPath = join(runDir, CREATE_PATH);
+  await mkdir(dirname(keywordPath), { recursive: true });
+  await copyFile(join(KEYWORD_FIXTURES, 'impl', 'create.py'), keywordPath);
+  await writeFile(
+    join(runDir, 'artifacts', 'execution-report-ir.json'),
+    JSON.stringify(
+      {
+        artifact_type: 'execution_report_ir',
+        runs: [
+          {
+            run_id: 'RUN-001',
+            finished_at: '2026-12-05T10:00:00Z',
+            results: [{ case_id: 'TC-ORDER-001', status: 'passed' }],
+          },
+        ],
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  const verify = await runCli([
+    'verify-keyword',
+    '--run-dir',
+    runDir,
+    '--keyword-id',
+    CREATE_ID,
+    '--with-execution',
+    '--json',
+  ]);
+  assert.equal(verify.status, 0, verify.stdout + verify.stderr);
+
+  const payload = JSON.parse(verify.stdout) as Record<string, any>;
+  assert.equal(payload['results'][0]['status'], 'verified');
+  assert.equal(payload['results'][0]['promoted_to_verified'], true);
+  assert.deepEqual(payload['results'][0]['execution_evidence'], [
+    'RUN-001/TC-ORDER-001',
+  ]);
+
+  const irPath = join(runDir, 'artifacts', 'keyword-ir.json');
+  const ir = (await readJson(irPath)) as Record<string, any>;
+  assert.equal(keywordEntry(ir, CREATE_ID)['status'], 'verified');
+});
+
 test('asset commands fail on missing inputs and unsafe paths', async (t) => {
   const dir = await tempDir(t);
 

@@ -45,12 +45,19 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" scaffold-keyword \
   --run-dir "<run_dir>" --keyword-id "<KW-id>" [--keywords-root "<dir>"] [--dry-run] --json
 
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" verify-keyword \
-  --run-dir "<run_dir>" [--keyword-id "<KW-id>"] [--keywords-root "<dir>"] [--dry-run] --json
+  --run-dir "<run_dir>" [--keyword-id "<KW-id>"] [--keywords-root "<dir>"] \
+  [--with-execution] [--dry-run] --json
 ```
 
 - `scaffold-keyword` 按 `keyword-ir` 的 `path` / `signature` 写确定性骨架；已有实现永不覆盖。
-- `verify-keyword` 只做词法/结构校验，不执行 Python：仍是 `NotImplementedError` 的骨架为
-  `failed`，缺文件为 `missing`；任一结果为 `failed`/`missing` 时退出码为 1。
+- `verify-keyword` 默认只做词法/结构校验：结构通过为 `implemented`，仍是
+  `NotImplementedError` 的骨架为 `failed`，缺文件为 `missing`；任一结果为
+  `failed`/`missing` 时退出码为 1。
+- `verify-keyword --with-execution` 读取最新执行报告：只有该关键字引用的用例全部
+  `passed`，且 `flake-report-ir` 未把其中任一条标记为 `flaky` 时，才把结构通过的
+  `implemented` 提升为 `verified`。执行报告缺失、用例未全部通过或存在 flaky 时保持
+  `implemented`，并给出 `execution_evidence_missing` / `execution_not_passed` /
+  `execution_result_missing` / `execution_flaky` 等提示。
 - 关键字实现必须放在 `keywords_root` 内；路径越界会被拒绝，不要绕过。
 - 关键字逻辑**不得内联**进用例或生成公共 helper；只能在关键字实现里改。
 

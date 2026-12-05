@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.20",
+  "contract_version": "1.21",
   "tools": [
     {
       "name": "atd.init_run",
@@ -421,7 +421,7 @@
     {
       "name": "atd.verify_keyword",
       "argv": ["node", "tools/atd/cli.js", "verify-keyword"],
-      "inputs": ["run_dir", "keyword_id?", "keywords_root?", "apply?"],
+      "inputs": ["run_dir", "keyword_id?", "keywords_root?", "apply?", "with_execution?"],
       "outputs": ["keyword verification report", "keyword-ir.json"]
     }
   ]

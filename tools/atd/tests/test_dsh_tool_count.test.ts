@@ -69,7 +69,7 @@ test('docs use the registry tool count', () => {
 
 test('docs use the workflow registry tool count', () => {
   const count = workflowToolCount();
-  assert.equal(count, 7, 'workflow-tool.js must register 7 workflow tools');
+  assert.equal(count, 8, 'workflow-tool.js must register 8 workflow tools');
   for (const doc of WORKFLOW_DOCS) {
     const text = readFileSync(repoPath(doc), 'utf8');
     const numbers = [...text.matchAll(WORKFLOW_COUNT_RE)].map((match) =>

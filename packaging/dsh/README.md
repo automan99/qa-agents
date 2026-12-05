@@ -34,7 +34,7 @@ dsh plugin --profile desktop add ./dist/dsh
 
 Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
 `@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 85 个工具、67 个技能、
-2 个 pre-tool-use hook（`atd_console` 加入后需重跑宿主级 `apply()`）。由模型驱动的工作流运行和 hook
+8 个工作流工具、2 个 pre-tool-use hook（`atd_console` 加入后需重跑宿主级 `apply()`）。由模型驱动的工作流运行和 hook
 拒绝行为仍未验证。完整复现步骤见 `evaluation/dsh-live-verification.md`。
 
 ## 环境要求
@@ -73,7 +73,7 @@ Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
   `atd_get_hitl`、`atd_set_hitl`。
 - 分段工作流（仅组合 `workflowEngine` 时）：`atd_run_design_workflow`、
   `atd_resume_design_workflow`、`atd_run_change_workflow`、
-  `atd_resume_change_workflow`。
+  `atd_resume_change_workflow`、`atd_run_workflow`。
 
 `atd_console` 不是 CLI 包装器：它直接启动随附的 `console/main.js`（Node 子进程），
 将日志写入 `<root>/console.log`（0600），并等待 `.atd/console.json` 出现。`start` 返回带
@@ -162,7 +162,8 @@ token 的本地 URL；`stop` 发送 SIGTERM 并清理实例文件；`status` 只
 会封存 `content_hash`；批准需要 `quality_status: passed`、评审门禁，以及通过的评审/回归报告；发布需要运行门禁。状态迁移会获取带日志恢复的排他运行锁
 （`atd_recover_lifecycle`），`atd_verify_lifecycle` 会检查 `run.json` 台账、基线 manifest 哈希和未列出文件。`atd_migrate_run` 对旧式运行执行 dry-run/apply 封存。
 - 原生工作流：`atd_run_design_workflow` 和 `atd_run_change_workflow`
-  （仅在组合了 `workflowEngine` 时可用）。它们按门禁分段运行 A1–A9 / C1–C7、
+  （仅在组合了 `workflowEngine` 时可用）。`atd_run_workflow` 是统一入口：先调用
+  `plan-workflow` 生成计划，确认后按 step 派发设计、变更或自动化工作流。它们按门禁分段运行 A1–A9 / C1–C7、
   模块并行分发、一轮修复以及相关门禁；在已启用 HITL 的门禁后打开评审并返回
   `awaiting_review`，评审通过后用 `atd_resume_design_workflow` /
   `atd_resume_change_workflow` 继续。G5 不停。

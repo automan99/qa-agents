@@ -62,6 +62,49 @@ async function readIr(path: string): Promise<Record<string, any>> {
   return JSON.parse(await readFile(path, 'utf8')) as Record<string, any>;
 }
 
+async function writeIr(
+  path: string,
+  ir: Record<string, any>,
+): Promise<void> {
+  await writeFile(path, JSON.stringify(ir, null, 2) + '\n', 'utf8');
+}
+
+/** 写一个最小 execution-report-ir，runs 顺序即写入顺序。 */
+async function writeExecutionReport(
+  runDir: string,
+  runs: Array<Record<string, any>>,
+): Promise<void> {
+  await writeFile(
+    join(runDir, 'artifacts', 'execution-report-ir.json'),
+    JSON.stringify({ artifact_type: 'execution_report_ir', runs }, null, 2) +
+      '\n',
+    'utf8',
+  );
+}
+
+async function writeFlakeReport(
+  runDir: string,
+  cases: Array<Record<string, any>>,
+): Promise<void> {
+  await writeFile(
+    join(runDir, 'artifacts', 'flake-report-ir.json'),
+    JSON.stringify(
+      { artifact_type: 'flake_report_ir', cases, summary: {} },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+}
+
+function executionRun(
+  runId: string,
+  finishedAt: string,
+  results: Array<{ case_id: string; status: string }>,
+): Record<string, any> {
+  return { run_id: runId, finished_at: finishedAt, results };
+}
+
 function entryOf(
   ir: Record<string, any>,
   keywordId: string,
@@ -281,4 +324,195 @@ test('verify checks every entry when keywordId is omitted', async (t) => {
   assert.deepEqual(result.results[2].errors, [
     `missing_file: ${STOCK_PATH}`,
   ]);
+});
+
+test('with execution promotes to verified when the latest run passed every referenced case', async (t) => {
+  const { runDir, keywordsRoot, keywordIrPath } = await makeRun(t);
+  const targetPath = join(keywordsRoot, CREATE_PATH);
+  await placeFixture('impl/create.py', targetPath);
+  await writeExecutionReport(runDir, [
+    executionRun('RUN-001', '2026-12-05T10:00:00Z', [
+      { case_id: 'TC-ORDER-001', status: 'failed' },
+    ]),
+    executionRun('RUN-002', '2026-12-05T11:00:00Z', [
+      { case_id: 'TC-ORDER-001', status: 'passed' },
+    ]),
+  ]);
+
+  const result = verifyKeyword({
+    runDir,
+    keywordId: CREATE_ID,
+    withExecution: true,
+  });
+
+  assert.equal(result.results[0].status, 'verified');
+  assert.equal(result.results[0].promoted_to_verified, true);
+  assert.deepEqual(result.results[0].execution_evidence, [
+    'RUN-002/TC-ORDER-001',
+  ]);
+  assert.deepEqual(result.results[0].errors, []);
+
+  const entry = entryOf(await readIr(keywordIrPath), CREATE_ID);
+  assert.equal(entry['status'], 'verified');
+  assert.equal(entry['implementation_hash'], sha256File(targetPath));
+});
+
+test('with execution keeps implemented when the execution report is missing', async (t) => {
+  const { runDir, keywordsRoot, keywordIrPath } = await makeRun(t);
+  await placeFixture('impl/create.py', join(keywordsRoot, CREATE_PATH));
+
+  const result = verifyKeyword({
+    runDir,
+    keywordId: CREATE_ID,
+    withExecution: true,
+  });
+
+  assert.equal(result.results[0].status, 'implemented');
+  assert.equal(result.results[0].promoted_to_verified, false);
+  assert.deepEqual(result.results[0].execution_evidence, []);
+  assert.ok(
+    result.results[0].errors.includes('execution_evidence_missing'),
+  );
+  const entry = entryOf(await readIr(keywordIrPath), CREATE_ID);
+  assert.equal(entry['status'], 'implemented');
+});
+
+test('with execution keeps implemented when referenced cases did not pass', async (t) => {
+  for (const status of ['failed', 'skipped', 'blocked', 'error']) {
+    const { runDir, keywordsRoot } = await makeRun(t);
+    await placeFixture('impl/create.py', join(keywordsRoot, CREATE_PATH));
+    await writeExecutionReport(runDir, [
+      executionRun('RUN-003', '2026-12-05T12:00:00Z', [
+        { case_id: 'TC-ORDER-001', status },
+      ]),
+    ]);
+
+    const result = verifyKeyword({
+      runDir,
+      keywordId: CREATE_ID,
+      withExecution: true,
+    });
+
+    assert.equal(result.results[0].status, 'implemented', status);
+    assert.equal(result.results[0].promoted_to_verified, false, status);
+    assert.ok(
+      result.results[0].errors.some((error) =>
+        error.startsWith('execution_not_passed'),
+      ),
+      status,
+    );
+  }
+});
+
+test('with execution reports execution_result_missing when a case has no result', async (t) => {
+  const { runDir, keywordsRoot } = await makeRun(t);
+  await placeFixture('impl/create.py', join(keywordsRoot, CREATE_PATH));
+  await writeExecutionReport(runDir, [
+    executionRun('RUN-004', '2026-12-05T12:30:00Z', []),
+  ]);
+
+  const result = verifyKeyword({
+    runDir,
+    keywordId: CREATE_ID,
+    withExecution: true,
+  });
+
+  assert.equal(result.results[0].status, 'implemented');
+  assert.ok(
+    result.results[0].errors.includes(
+      'execution_result_missing: TC-ORDER-001',
+    ),
+  );
+});
+
+test('with execution keeps implemented when the keyword has no case_ids', async (t) => {
+  const { runDir, keywordsRoot, keywordIrPath } = await makeRun(t);
+  await placeFixture('impl/create.py', join(keywordsRoot, CREATE_PATH));
+  const ir = await readIr(keywordIrPath);
+  entryOf(ir, CREATE_ID)['case_ids'] = [];
+  await writeIr(keywordIrPath, ir);
+  await writeExecutionReport(runDir, [
+    executionRun('RUN-005', '2026-12-05T13:00:00Z', [
+      { case_id: 'TC-ORDER-001', status: 'passed' },
+    ]),
+  ]);
+
+  const result = verifyKeyword({
+    runDir,
+    keywordId: CREATE_ID,
+    withExecution: true,
+  });
+
+  assert.equal(result.results[0].status, 'implemented');
+  assert.equal(result.results[0].promoted_to_verified, false);
+  assert.ok(result.results[0].errors.includes('no_case_evidence'));
+});
+
+test('with execution keeps implemented when a referenced case is flaky', async (t) => {
+  const { runDir, keywordsRoot } = await makeRun(t);
+  await placeFixture('impl/create.py', join(keywordsRoot, CREATE_PATH));
+  await writeExecutionReport(runDir, [
+    executionRun('RUN-006', '2026-12-05T14:00:00Z', [
+      { case_id: 'TC-ORDER-001', status: 'passed' },
+    ]),
+  ]);
+  await writeFlakeReport(runDir, [
+    { case_id: 'TC-ORDER-001', flaky: true },
+  ]);
+
+  const result = verifyKeyword({
+    runDir,
+    keywordId: CREATE_ID,
+    withExecution: true,
+  });
+
+  assert.equal(result.results[0].status, 'implemented');
+  assert.equal(result.results[0].promoted_to_verified, false);
+  assert.deepEqual(result.results[0].execution_evidence, [
+    'RUN-006/TC-ORDER-001',
+  ]);
+  assert.ok(
+    result.results[0].errors.includes('execution_flaky: TC-ORDER-001'),
+  );
+});
+
+test('withExecution: false keeps the structural implemented status', async (t) => {
+  const { runDir, keywordsRoot, keywordIrPath } = await makeRun(t);
+  await placeFixture('impl/create.py', join(keywordsRoot, CREATE_PATH));
+  await writeExecutionReport(runDir, [
+    executionRun('RUN-007', '2026-12-05T14:30:00Z', [
+      { case_id: 'TC-ORDER-001', status: 'passed' },
+    ]),
+  ]);
+
+  const result = verifyKeyword({ runDir, keywordId: CREATE_ID });
+
+  assert.equal(result.results[0].status, 'implemented');
+  assert.equal('promoted_to_verified' in result.results[0], false);
+  assert.equal('execution_evidence' in result.results[0], false);
+  const entry = entryOf(await readIr(keywordIrPath), CREATE_ID);
+  assert.equal(entry['status'], 'implemented');
+});
+
+test('with execution and apply: false writes no keyword-ir changes', async (t) => {
+  const { runDir, keywordsRoot, keywordIrPath } = await makeRun(t);
+  await placeFixture('impl/create.py', join(keywordsRoot, CREATE_PATH));
+  await writeExecutionReport(runDir, [
+    executionRun('RUN-008', '2026-12-05T15:00:00Z', [
+      { case_id: 'TC-ORDER-001', status: 'passed' },
+    ]),
+  ]);
+  const before = await readFile(keywordIrPath, 'utf8');
+
+  const result = verifyKeyword({
+    runDir,
+    keywordId: CREATE_ID,
+    withExecution: true,
+    apply: false,
+  });
+
+  assert.equal(result.results[0].status, 'verified');
+  assert.equal(await readFile(keywordIrPath, 'utf8'), before);
+  const entry = entryOf(await readIr(keywordIrPath), CREATE_ID);
+  assert.equal(entry['status'], 'missing');
 });

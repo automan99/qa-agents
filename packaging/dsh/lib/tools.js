@@ -1755,7 +1755,9 @@ export const TOOL_SPECS = [
   {
     name: 'atd_verify_keyword',
     description:
-      '静态校验 keyword-ir 中的关键字实现，回写 implemented/failed/missing 状态与哈希；任一结果为 failed 或 missing 时退出码为 1。默认 apply，apply 为 false 时只计算不写 keyword-ir。',
+      '校验 keyword-ir 中的关键字实现，回写 implemented/verified/failed/missing 状态与哈希；' +
+      'with_execution 为 true 时读取最新执行报告，引用用例全部通过且非 flaky 才提升为 verified。' +
+      '任一结果为 failed 或 missing 时退出码为 1。默认 apply，apply 为 false 时只计算不写 keyword-ir。',
     parameters: {
       run_dir: { type: 'string', required: true, description: '运行目录' },
       keyword_id: {
@@ -1770,6 +1772,11 @@ export const TOOL_SPECS = [
         type: 'boolean',
         description: '是否回写 keyword-ir（默认 true）；false 等价于 --dry-run',
       },
+      with_execution: {
+        type: 'boolean',
+        description:
+          '是否用最新执行报告的证据把 implemented 提升为 verified（默认 false）',
+      },
       json: { type: 'boolean', description: '输出 JSON' },
     },
     buildArgs(args) {
@@ -1777,6 +1784,7 @@ export const TOOL_SPECS = [
       pushOptional(argv, '--keyword-id', args.keyword_id)
       pushOptional(argv, '--keywords-root', args.keywords_root)
       if (args.apply === false) argv.push('--dry-run')
+      if (args.with_execution === true) argv.push('--with-execution')
       if (args.json !== false) argv.push('--json')
       return argv
     },

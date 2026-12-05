@@ -7,6 +7,7 @@ import {
   runDesignWorkflow,
 } from './lib/workflow.js'
 import {
+  planWorkflowViaCli,
   runAutomationChangeWorkflow,
   runAutomationWorkflow,
 } from './lib/automation-workflow.js'
@@ -23,6 +24,90 @@ function segmentParameter(description) {
     type: 'string',
     description,
   }
+}
+
+/** resume 计划用 current_step，其余计划取第一个启用的 step。 */
+function selectUnifiedStep(plan) {
+  const steps = Array.isArray(plan?.steps) ? plan.steps : []
+  if (plan?.intent === 'resume') {
+    const current = plan.current_step
+    const matched = steps.find(
+      (step) => step.step_id === current || step.kind === current,
+    )
+    if (matched) return matched
+  }
+  return steps.find((step) => step.enabled !== false) ?? null
+}
+
+async function runUnifiedWorkflow(ctx, exec, args) {
+  const plan = await planWorkflowViaCli(args, exec?.signal)
+
+  if (plan?.confirmation?.required === true && args.confirm !== true) {
+    return { plan, requires_confirmation: true, dispatched: false }
+  }
+
+  // plan.detected.existing_run 是 run_id，不是路径；派发只使用显式 run_dir。
+  const runDir = args.run_dir ?? null
+  const step = selectUnifiedStep(plan)
+  if (!runDir) {
+    return {
+      plan,
+      requires_run_init: true,
+      dispatched: false,
+      recommended_first_step: step,
+    }
+  }
+  if (!step) {
+    return { plan, dispatched: false, reason: '计划没有可执行的 step。' }
+  }
+
+  if (step.kind === 'change') {
+    // 变更工作流需要计划不携带的 old_doc/new_doc/version 参数，交给宿主命令。
+    return {
+      plan,
+      requires_host_command: '/atd-test-design:change',
+      dispatched: false,
+    }
+  }
+
+  if (step.kind === 'automation-change' && !args.baseline_dir) {
+    return { plan, requires_baseline: true, dispatched: false }
+  }
+
+  let result
+  if (step.kind === 'automation') {
+    result = await runAutomationWorkflow(ctx, exec, {
+      run_dir: runDir,
+      project: args.project,
+      provider: args.provider,
+      review: args.review,
+      publish: args.publish,
+      target_root: args.target_root,
+      baseline_dir: args.baseline_dir,
+      baseline_out: args.baseline_out,
+    })
+  } else if (step.kind === 'automation-change') {
+    result = await runAutomationChangeWorkflow(ctx, exec, {
+      run_dir: runDir,
+      baseline_dir: args.baseline_dir ?? args.baseline_out,
+      project: args.project,
+      provider: args.provider,
+      review: args.review,
+      publish: args.publish,
+      target_root: args.target_root,
+      baseline_out: args.baseline_out,
+    })
+  } else if (step.kind === 'first-design') {
+    result = await runDesignWorkflow(ctx, exec, { run_dir: runDir })
+  } else {
+    return {
+      plan,
+      dispatched: false,
+      reason: `未知的 step kind：${String(step.kind)}`,
+    }
+  }
+
+  return { plan, dispatched: true, result }
 }
 
 export function apply(ctx) {
@@ -212,7 +297,8 @@ export function apply(ctx) {
       name: 'atd_run_automation_change_workflow',
       description:
         '以原生 DSH 工作流运行 ATD E-C1–E-C5 自动化增量流水线：变更集、' +
-        '增量规划、增量脚手架、回归执行与回归评审。',
+        '增量规划、增量脚手架、回归执行与回归评审；publish=true 时在 ' +
+        'E-C-G4 之后发布代码、封存基线并运行 E-G5。',
       parameters: {
         run_dir: { type: 'string', required: true, description: '新运行目录' },
         baseline_dir: {
@@ -229,6 +315,15 @@ export function apply(ctx) {
           type: 'boolean',
           description: '是否运行 E-C5 回归评审与 E-G4，默认 true',
         },
+        publish: {
+          type: 'boolean',
+          description:
+            '是否在 E-C-G4 后发布、封存基线并运行 E-G5，默认 false',
+        },
+        target_root: {
+          type: 'string',
+          description: 'publish=true 时的目标仓库根目录',
+        },
         code_root: {
           type: 'string',
           description: '可选代码根目录，默认沿用增量计划的 code_root',
@@ -240,6 +335,76 @@ export function apply(ctx) {
       },
       async execute(args, exec) {
         return await runAutomationChangeWorkflow(ctx, exec, args)
+      },
+    }),
+  )
+
+  ctx.tools.register(
+    defineTool({
+      name: 'atd_run_workflow',
+      description:
+        'DSH 统一入口：先调用确定性 Run Router（plan-workflow）生成计划，确认后' +
+        '按计划的第一个启用 step 派发首次设计、变更、自动化或自动化增量工作流。' +
+        'confirmation.required 为 true 且 confirm 不为 true 时只返回计划；' +
+        '没有 run_dir 时返回 requires_run_init；变更 step 需要宿主执行 ' +
+        '/atd-test-design:change。',
+      parameters: {
+        project: { type: 'string', required: true, description: '项目标识' },
+        docs: {
+          type: 'string',
+          description: '换行分隔的文档路径；纯自动化场景可省略',
+        },
+        root: {
+          type: 'string',
+          description: 'ATD 根目录，默认 .atd',
+        },
+        baseline_dir: {
+          type: 'string',
+          description: '可选基线目录；automation-change 必填，publish 时作为封存目标',
+        },
+        automation: {
+          type: 'string',
+          description: 'off | auto（默认） | full',
+        },
+        intent: {
+          type: 'string',
+          description: 'auto（默认） | design | change | automation',
+        },
+        run_dir: {
+          type: 'string',
+          description: '已初始化的运行目录；存在 run.json 时按 resume 规划',
+        },
+        confirm: {
+          type: 'boolean',
+          description: '确认执行计划，默认 false（只返回计划）',
+        },
+        provider: {
+          type: 'string',
+          description: '传给自动化工作流：mock-pytest（默认）或 pytest-local',
+        },
+        review: {
+          type: 'boolean',
+          description: '传给自动化工作流：是否运行评审与 E-G4，默认 true',
+        },
+        publish: {
+          type: 'boolean',
+          description: '传给自动化工作流：是否发布、封存并运行 E-G5，默认 false',
+        },
+        target_root: {
+          type: 'string',
+          description: '传给自动化工作流：publish=true 时的目标仓库根目录',
+        },
+        baseline_out: {
+          type: 'string',
+          description: '传给自动化工作流：发布后封存的新基线目录',
+        },
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render,
+      },
+      async execute(args, exec) {
+        return await runUnifiedWorkflow(ctx, exec, args)
       },
     }),
   )

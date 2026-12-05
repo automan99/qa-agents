@@ -3,11 +3,121 @@
  *
  * 独立于 lib/workflow.js，避免与 HITL/设计/变更工作流的重构互相干扰。
  */
-import { readFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+/**
+ * 与 lib/workflow.js 保持同一套 CLI 解析顺序。放在这里供统一入口
+ * `atd_run_workflow` 调用 `plan-workflow`，避免把子进程逻辑复制进
+ * workflow-tool.js（现有静态测试禁止在该文件出现 child_process）。
+ */
+const CLI_CANDIDATES = [
+  {
+    // 打包后的 DSH bundle：tools/atd/cli.js 与 lib/ 同级。
+    args: [path.join(ROOT, 'tools', 'atd', 'cli.js')],
+    cwd: ROOT,
+  },
+  {
+    // 源码仓库：沿用测试/开发环境的 tsx 加载器。
+    args: [
+      '--import',
+      'tsx',
+      path.resolve(ROOT, '..', '..', 'tools', 'atd', 'cli.ts'),
+    ],
+    cwd: path.resolve(ROOT, '..', '..'),
+  },
+]
+
+function resolveCli() {
+  for (const candidate of CLI_CANDIDATES) {
+    const target = candidate.args[candidate.args.length - 1]
+    if (existsSync(target)) return candidate
+  }
+  throw new Error('找不到 ATD 工具平面（tools/atd/cli.js 或 tools/atd/cli.ts）。')
+}
+
+function parseJsonLoose(text) {
+  if (typeof text !== 'string' || !text.trim()) return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+async function runCliJson(argv, signal) {
+  const cli = resolveCli()
+  try {
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [...cli.args, ...argv, '--json'],
+      {
+        cwd: cli.cwd,
+        signal,
+        maxBuffer: 32 * 1024 * 1024,
+        env: { ...process.env },
+      },
+    )
+    return {
+      ok: true,
+      exitCode: 0,
+      data: parseJsonLoose(stdout),
+      stdout,
+      stderr: '',
+    }
+  } catch (error) {
+    if (signal?.aborted || error?.name === 'AbortError') throw error
+    const stdout = String(error?.stdout ?? '')
+    return {
+      ok: false,
+      exitCode: typeof error?.code === 'number' ? error.code : 1,
+      data: parseJsonLoose(stdout),
+      stdout,
+      stderr: String(error?.stderr ?? error?.message ?? error),
+    }
+  }
+}
+
+/** 通过工具平面生成 `workflow-plan-ir`；只读，不创建 run。 */
+export async function planWorkflowViaCli(args, signal) {
+  if (!args?.project) {
+    throw new Error('atd_run_workflow 需要 project。')
+  }
+  const argv = ['plan-workflow', '--project', args.project]
+  const docs = Array.isArray(args.docs)
+    ? args.docs
+    : String(args.docs ?? '')
+        .split(/\r?\n/)
+        .map((doc) => doc.trim())
+        .filter(Boolean)
+  for (const doc of docs) {
+    argv.push('--doc', doc)
+  }
+  if (args.root) argv.push('--root', args.root)
+  if (args.baseline_dir) argv.push('--baseline-dir', args.baseline_dir)
+  if (args.automation) argv.push('--automation', args.automation)
+  if (args.intent) argv.push('--intent', args.intent)
+  if (
+    args.run_dir &&
+    existsSync(path.join(String(args.run_dir), 'run.json'))
+  ) {
+    argv.push('--existing-run', args.run_dir)
+  }
+  const result = await runCliJson(argv, signal)
+  if (!result.ok || !result.data) {
+    const detail =
+      result.data?.message ?? result.stderr ?? `退出码 ${result.exitCode}`
+    throw new Error(`plan-workflow 失败：${detail}`)
+  }
+  return result.data
+}
 
 export const AUTOMATION_PROMPT_FILES = {
   designer: 'automation-designer.md',
@@ -89,7 +199,8 @@ export async function runAutomationWorkflow(ctx, exec, args) {
       review: args.review !== false,
       publish: args.publish === true,
       target_root: args.target_root,
-      baseline_dir: args.baseline_dir,
+      baseline_dir: args.baseline_dir ?? args.baseline_out,
+      baseline_out: args.baseline_out,
       code_root: args.code_root,
       max_parallel: args.max_parallel ?? 4,
       prompts,
@@ -130,6 +241,9 @@ export async function runAutomationChangeWorkflow(ctx, exec, args) {
       project: args.project,
       provider: args.provider ?? 'mock-pytest',
       review: args.review !== false,
+      publish: args.publish === true,
+      target_root: args.target_root,
+      baseline_out: args.baseline_out,
       code_root: args.code_root,
       max_parallel: args.max_parallel ?? 4,
       prompts,

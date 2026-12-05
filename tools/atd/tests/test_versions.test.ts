@@ -68,7 +68,7 @@ test('progress tools in contract', () => {
   ]) {
     assert.ok(names.has(required), required);
   }
-  assert.equal(contract.contract_version, '1.20');
+  assert.equal(contract.contract_version, '1.21');
   const updatePhase = contract.tools.find((tool) => tool.name === 'atd.update_phase');
   assert.ok(updatePhase);
   assert.ok(updatePhase.inputs.includes('agent?'));
@@ -106,7 +106,7 @@ test('P5.5 incremental automation tools in contract', () => {  const contract = 
     contract_version: string;
     tools: Array<{ name: string; inputs: string[] }>;
   };
-  assert.equal(contract.contract_version, '1.20');
+  assert.equal(contract.contract_version, '1.21');
   const names = new Set(contract.tools.map((tool) => tool.name));
   for (const required of [
     'atd.plan_incremental_automation',
@@ -161,7 +161,7 @@ test('automation coverage tool is in the contract', () => {
     contract_version: string;
     tools: Array<{ name: string; inputs: string[]; outputs: string[] }>;
   };
-  assert.equal(contract.contract_version, '1.20');
+  assert.equal(contract.contract_version, '1.21');
   const coverage = contract.tools.find(
     (tool) => tool.name === 'atd.build_automation_coverage',
   );
@@ -177,7 +177,7 @@ test('publish automation tool is in the contract', () => {
     contract_version: string;
     tools: Array<{ name: string; inputs: string[]; outputs: string[] }>;
   };
-  assert.equal(contract.contract_version, '1.20');
+  assert.equal(contract.contract_version, '1.21');
   const publish = contract.tools.find(
     (tool) => tool.name === 'atd.publish_automation_code',
   );
@@ -195,7 +195,7 @@ test('asset tools are in the contract', () => {
     contract_version: string;
     tools: Array<{ name: string; inputs: string[]; outputs: string[] }>;
   };
-  assert.equal(contract.contract_version, '1.20');
+  assert.equal(contract.contract_version, '1.21');
   const names = new Set(contract.tools.map((tool) => tool.name));
   const required: Record<string, string[]> = {
     'atd.import_environment_profile': [
@@ -218,6 +218,7 @@ test('asset tools are in the contract', () => {
       'keyword_id?',
       'keywords_root?',
       'apply?',
+      'with_execution?',
     ],
   };
   for (const [name, inputs] of Object.entries(required)) {
@@ -239,7 +240,7 @@ test('automation baseline seal/verify tools are in the contract', () => {
       outputs: string[];
     }>;
   };
-  assert.equal(contract.contract_version, '1.20');
+  assert.equal(contract.contract_version, '1.21');
   const names = new Set(contract.tools.map((tool) => tool.name));
   for (const name of [
     'atd.seal_automation_baseline',
