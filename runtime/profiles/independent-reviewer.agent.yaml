@@ -49,4 +49,4 @@ agent:
     format: json
   limits:
     timeout_seconds: 600
-    retry: 2
+    retry: 1

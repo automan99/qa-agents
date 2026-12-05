@@ -55,6 +55,7 @@ test('bundle manifest and payload', () => {
     'lib/console.js',
     'lib/skills.js',
     'lib/workflow.js',
+    'lib/dispatch.js',
     'lib/hooks.js',
     'lib/capabilities.js',
     'methods/catalog.json',
@@ -64,6 +65,7 @@ test('bundle manifest and payload', () => {
     'runtime/prompts/requirement-analyzer.md',
     'workflows/design.workflow.js',
     'workflows/change.workflow.js',
+    'workflows/worker.workflow.js',
     'workflows/first-design.candidate.yaml',
     'workflows/change.candidate.yaml',
   ]) {
@@ -95,6 +97,7 @@ test('javascript syntax', () => {
     'lib/console.js',
     'lib/skills.js',
     'lib/workflow.js',
+    'lib/dispatch.js',
     'lib/hooks.js',
     'lib/capabilities.js',
   ]) {
@@ -147,6 +150,7 @@ test('javascript syntax', () => {
     parser,
     join(bundle, 'workflows', 'design.workflow.js'),
     join(bundle, 'workflows', 'change.workflow.js'),
+    join(bundle, 'workflows', 'worker.workflow.js'),
   ]);
   assert.equal(result.status, 0, String(result.stderr));
   assert.ok(String(result.stdout).includes('workflow-ok'));
