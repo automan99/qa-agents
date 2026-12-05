@@ -48,3 +48,32 @@ export interface ParsedCaseFile {
   cases: ProductCaseDetail[];
   errors: string[];
 }
+
+export interface ProductScriptSummary {
+  path: string;
+  size: number;
+  modifiedAt: string;
+  linkedCaseIds: string[];
+  inferred: boolean;
+}
+
+export interface ProductScriptView extends ProductScriptSummary {
+  text: string | null;
+  binary: boolean;
+  truncated: boolean;
+}
+
+export type ProductFileKind = 'design' | 'keyword' | 'resource';
+
+export interface ProductFileEntry {
+  path: string;
+  size: number;
+  modifiedAt: string;
+}
+
+export interface ProductFileView extends ProductFileEntry {
+  kind: ProductFileKind;
+  text: string | null;
+  binary: boolean;
+  truncated: boolean;
+}
