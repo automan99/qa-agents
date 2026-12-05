@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "coverage-waiver.schema.json",
+  "$defs": {
+    "waiver": {
+      "type": "object",
+      "required": [
+        "waiver_id",
+        "obligation_id",
+        "risk_level",
+        "reason_code",
+        "rationale",
+        "residual_risk",
+        "residual_risk_owner",
+        "compensating_verification",
+        "remediation_plan",
+        "approved_by",
+        "approved_at",
+        "expires_at",
+        "ledger_digest",
+        "signature"
+      ],
+      "properties": {
+        "waiver_id": { "type": "string", "minLength": 1 },
+        "obligation_id": { "type": "string", "minLength": 1 },
+        "risk_level": { "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "reason_code": {
+          "enum": [
+            "environment_unavailable",
+            "tooling_gap",
+            "cost_benefit",
+            "legacy_constraint",
+            "external_dependency",
+            "other"
+          ]
+        },
+        "rationale": { "type": "string", "minLength": 1 },
+        "residual_risk": { "type": "string", "minLength": 1 },
+        "residual_risk_owner": { "type": "string", "minLength": 1 },
+        "compensating_verification": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["type", "description"],
+            "properties": {
+              "type": {
+                "enum": [
+                  "contract_test",
+                  "monitoring_alert",
+                  "manual_verification",
+                  "staged_rollout",
+                  "rollback_plan"
+                ]
+              },
+              "description": { "type": "string", "minLength": 1 },
+              "evidence_ref": { "type": "string", "minLength": 1 },
+              "schedule": { "type": "string", "minLength": 1 }
+            },
+            "anyOf": [
+              { "required": ["evidence_ref"] },
+              { "required": ["schedule"] }
+            ],
+            "additionalProperties": true
+          }
+        },
+        "remediation_plan": {
+          "type": "object",
+          "required": ["description", "target_date"],
+          "properties": {
+            "description": { "type": "string", "minLength": 1 },
+            "target_date": { "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": true
+        },
+        "approved_by": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "approved_at": { "type": "string", "minLength": 1 },
+        "expires_at": { "type": "string", "minLength": 1 },
+        "ledger_digest": { "type": "string", "minLength": 1 },
+        "signature": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": true
+    }
+  },
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "artifact_type": { "const": "coverage_waiver" },
+        "waivers": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/waiver" }
+        }
+      },
+      "if": { "not": { "required": ["waivers"] } },
+      "then": { "$ref": "#/$defs/waiver" }
+    }
+  ]
+}

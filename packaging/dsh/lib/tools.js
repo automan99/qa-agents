@@ -120,6 +120,103 @@ export const TOOL_SPECS = [
     },
   },
   {
+    name: 'atd_derive_obligations',
+    description:
+      '从来源 IR 与覆盖目录确定性生成覆盖义务台账 coverage-obligation-ir.json。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      catalog: { type: 'string', description: '可选的覆盖项目录路径' },
+      out: { type: 'string', description: '可选输出路径' },
+    },
+    buildArgs(args) {
+      const argv = ['derive-obligations', '--run-dir', args.run_dir]
+      pushOptional(argv, '--catalog', args.catalog)
+      pushOptional(argv, '--out', args.out)
+      return argv
+    },
+  },
+  {
+    name: 'atd_check_coverage',
+    description:
+      '按测试点/用例证据与已验证豁免重新调和覆盖义务台账并计算 L2/L4 指标。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      json: { type: 'boolean', description: '输出 JSON 摘要' },
+    },
+    buildArgs(args) {
+      const argv = ['check-coverage', '--run-dir', args.run_dir]
+      if (args.json === true) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_revalidate_coverage',
+    description:
+      '变更流水线：必要时从基线引入覆盖义务台账后重新调和。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      baseline_dir: { type: 'string', description: '可选基线目录' },
+      allow_uncovered: {
+        type: 'boolean',
+        description: '预设计阶段：uncovered 不算失败，仅 stale 阻塞',
+      },
+      json: { type: 'boolean' },
+    },
+    buildArgs(args) {
+      const argv = ['revalidate-coverage', '--run-dir', args.run_dir]
+      pushOptional(argv, '--baseline-dir', args.baseline_dir)
+      if (args.allow_uncovered === true) argv.push('--allow-uncovered')
+      if (args.json === true) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_merge_risk_obligations',
+    description:
+      'A7 后合并 Risk IR：抬升风险层并补充新的高风险覆盖义务。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      catalog: { type: 'string' },
+    },
+    buildArgs(args) {
+      const argv = ['merge-risk-obligations', '--run-dir', args.run_dir]
+      pushOptional(argv, '--catalog', args.catalog)
+      return argv
+    },
+  },
+  {
+    name: 'atd_review_obligations',
+    description:
+      '把评审员独立推导的义务并入台账，并写入合并审计。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      input: { type: 'string', required: true, description: 'review-obligations.json 路径' },
+    },
+    buildArgs: (args) => [
+      'review-obligations',
+      '--run-dir',
+      args.run_dir,
+      '--input',
+      args.input,
+    ],
+  },
+  {
+    name: 'atd_sanitize_review_input',
+    description:
+      '把独立评审第一遍可读的来源产物复制到 review-input/ 并写净化清单。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      out: { type: 'string', description: '可选输出目录，默认 <run_dir>/review-input' },
+      catalog: { type: 'string' },
+    },
+    buildArgs(args) {
+      const argv = ['sanitize-review-input', '--run-dir', args.run_dir]
+      pushOptional(argv, '--out', args.out)
+      pushOptional(argv, '--catalog', args.catalog)
+      return argv
+    },
+  },
+  {
     name: 'atd_select_methods',
     description:
       '根据需求信号选择测试设计方法，并写出 method-selection.json。',

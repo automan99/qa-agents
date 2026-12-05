@@ -1,0 +1,677 @@
+{
+  "catalog_version": "1.0.0",
+  "generator_version": "1.0.0",
+  "generated_at": "2026-12-05T00:00:00Z",
+  "obligations": [
+    {
+      "obligation_id": "COB-BOUNDARY-4f8f73a7a4ca",
+      "origin": "catalog",
+      "family": "boundary",
+      "dimension_id": "BVA",
+      "coverage_item": "max",
+      "technique": "boundary-value",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1",
+        "field": "amount"
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "boundary_field",
+          "match": "equals"
+        },
+        {
+          "field": "boundary_value",
+          "match": "equals"
+        },
+        {
+          "field": "expected_outcome",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-BVA-MAX"
+        ],
+        "test_case_ids": [
+          "TC-BVA-MAX"
+        ]
+      },
+      "disposition": null,
+      "expected_values": {
+        "boundary_field": "amount",
+        "boundary_value": 1000
+      }
+    },
+    {
+      "obligation_id": "COB-BOUNDARY-ff3b547fa973",
+      "origin": "catalog",
+      "family": "boundary",
+      "dimension_id": "BVA",
+      "coverage_item": "max_inside",
+      "technique": "boundary-value",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1",
+        "field": "amount"
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "boundary_field",
+          "match": "equals"
+        },
+        {
+          "field": "boundary_value",
+          "match": "equals"
+        },
+        {
+          "field": "expected_outcome",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-BVA-MAX-INSIDE"
+        ],
+        "test_case_ids": [
+          "TC-BVA-MAX-INSIDE"
+        ]
+      },
+      "disposition": null,
+      "expected_values": {
+        "boundary_field": "amount",
+        "boundary_value": 999
+      }
+    },
+    {
+      "obligation_id": "COB-BOUNDARY-933d76644733",
+      "origin": "catalog",
+      "family": "boundary",
+      "dimension_id": "BVA",
+      "coverage_item": "max_outside",
+      "technique": "boundary-value",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1",
+        "field": "amount"
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "boundary_field",
+          "match": "equals"
+        },
+        {
+          "field": "boundary_value",
+          "match": "equals"
+        },
+        {
+          "field": "expected_outcome",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-BVA-MAX-OUTSIDE"
+        ],
+        "test_case_ids": [
+          "TC-BVA-MAX-OUTSIDE"
+        ]
+      },
+      "disposition": null,
+      "expected_values": {
+        "boundary_field": "amount",
+        "boundary_value": 1001
+      }
+    },
+    {
+      "obligation_id": "COB-BOUNDARY-55f838bf2a32",
+      "origin": "catalog",
+      "family": "boundary",
+      "dimension_id": "BVA",
+      "coverage_item": "min",
+      "technique": "boundary-value",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1",
+        "field": "amount"
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "boundary_field",
+          "match": "equals"
+        },
+        {
+          "field": "boundary_value",
+          "match": "equals"
+        },
+        {
+          "field": "expected_outcome",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-BVA-MIN"
+        ],
+        "test_case_ids": [
+          "TC-BVA-MIN"
+        ]
+      },
+      "disposition": null,
+      "expected_values": {
+        "boundary_field": "amount",
+        "boundary_value": 200
+      }
+    },
+    {
+      "obligation_id": "COB-BOUNDARY-e009444d33eb",
+      "origin": "catalog",
+      "family": "boundary",
+      "dimension_id": "BVA",
+      "coverage_item": "min_inside",
+      "technique": "boundary-value",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1",
+        "field": "amount"
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "boundary_field",
+          "match": "equals"
+        },
+        {
+          "field": "boundary_value",
+          "match": "equals"
+        },
+        {
+          "field": "expected_outcome",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-BVA-MIN-INSIDE"
+        ],
+        "test_case_ids": [
+          "TC-BVA-MIN-INSIDE"
+        ]
+      },
+      "disposition": null,
+      "expected_values": {
+        "boundary_field": "amount",
+        "boundary_value": 201
+      }
+    },
+    {
+      "obligation_id": "COB-BOUNDARY-87e227d7ccf0",
+      "origin": "catalog",
+      "family": "boundary",
+      "dimension_id": "BVA",
+      "coverage_item": "min_outside",
+      "technique": "boundary-value",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1",
+        "field": "amount"
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "boundary_field",
+          "match": "equals"
+        },
+        {
+          "field": "boundary_value",
+          "match": "equals"
+        },
+        {
+          "field": "expected_outcome",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-BVA-MIN-OUTSIDE"
+        ],
+        "test_case_ids": [
+          "TC-BVA-MIN-OUTSIDE"
+        ]
+      },
+      "disposition": null,
+      "expected_values": {
+        "boundary_field": "amount",
+        "boundary_value": 199
+      }
+    },
+    {
+      "obligation_id": "COB-EXCEPTION-78638982106b",
+      "origin": "catalog",
+      "family": "exception",
+      "dimension_id": "NULL",
+      "coverage_item": "null",
+      "technique": "exception-handling",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1",
+        "exception": "amount 为 null"
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "invalid_input",
+          "match": "non_empty"
+        },
+        {
+          "field": "expected_error",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-EXC-NULL"
+        ],
+        "test_case_ids": [
+          "TC-EXC-NULL"
+        ]
+      },
+      "disposition": null
+    },
+    {
+      "obligation_id": "COB-FUNCTIONAL-2b0c0731bfc9",
+      "origin": "catalog",
+      "family": "functional",
+      "dimension_id": "EP-INVALID",
+      "coverage_item": "invalid_partition",
+      "technique": "equivalence-partitioning",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1"
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "input_partition",
+          "match": "non_empty"
+        },
+        {
+          "field": "expected_outcome",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-EP-INVALID"
+        ],
+        "test_case_ids": [
+          "TC-EP-INVALID"
+        ]
+      },
+      "disposition": null
+    },
+    {
+      "obligation_id": "COB-FUNCTIONAL-9b331ca1c361",
+      "origin": "catalog",
+      "family": "functional",
+      "dimension_id": "EP-VALID",
+      "coverage_item": "valid_partition",
+      "technique": "equivalence-partitioning",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1"
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "input_partition",
+          "match": "non_empty"
+        },
+        {
+          "field": "expected_outcome",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-EP-VALID"
+        ],
+        "test_case_ids": [
+          "TC-EP-VALID"
+        ]
+      },
+      "disposition": null
+    },
+    {
+      "obligation_id": "COB-REQUIREMENT-18582ecb25bd",
+      "origin": "catalog",
+      "family": "requirement",
+      "dimension_id": "AC",
+      "coverage_item": "acceptance_criterion",
+      "technique": "acceptance-criteria-coverage",
+      "target": {
+        "type": "acceptance_criterion",
+        "id": "REQ-1",
+        "index": 0
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "requirement_id",
+          "match": "equals"
+        },
+        {
+          "field": "test_point_id",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-AC-1"
+        ],
+        "test_case_ids": [
+          "TC-AC-1"
+        ]
+      },
+      "disposition": null,
+      "expected_values": {
+        "requirement_id": "REQ-1"
+      }
+    },
+    {
+      "obligation_id": "COB-REQUIREMENT-361c790e35ed",
+      "origin": "catalog",
+      "family": "requirement",
+      "dimension_id": "AC",
+      "coverage_item": "acceptance_criterion",
+      "technique": "acceptance-criteria-coverage",
+      "target": {
+        "type": "acceptance_criterion",
+        "id": "REQ-1",
+        "index": 1
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "requirement_id",
+          "match": "equals"
+        },
+        {
+          "field": "test_point_id",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-AC-2"
+        ],
+        "test_case_ids": [
+          "TC-AC-2"
+        ]
+      },
+      "disposition": null,
+      "expected_values": {
+        "requirement_id": "REQ-1"
+      }
+    },
+    {
+      "obligation_id": "COB-REQUIREMENT-ba9a61d55d97",
+      "origin": "catalog",
+      "family": "requirement",
+      "dimension_id": "REQ",
+      "coverage_item": "requirement",
+      "technique": "requirement-coverage",
+      "target": {
+        "type": "requirement",
+        "id": "REQ-1"
+      },
+      "risk_level": "CRITICAL",
+      "required_evidence": [
+        {
+          "field": "requirement_id",
+          "match": "equals"
+        },
+        {
+          "field": "test_point_id",
+          "match": "non_empty"
+        }
+      ],
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "covered",
+      "covered_by": {
+        "test_point_ids": [
+          "TP-REQ"
+        ],
+        "test_case_ids": [
+          "TC-REQ"
+        ]
+      },
+      "disposition": null,
+      "expected_values": {
+        "requirement_id": "REQ-1"
+      }
+    }
+  ],
+  "summary": {
+    "uncovered": 0,
+    "point_covered": 0,
+    "covered": 12,
+    "not_applicable_proposed": 0,
+    "not_applicable": 0,
+    "pending": 0,
+    "waived": 0,
+    "stale": 0,
+    "total": 12,
+    "by_disposition": {
+      "uncovered": 0,
+      "point_covered": 0,
+      "covered": 12,
+      "not_applicable_proposed": 0,
+      "not_applicable": 0,
+      "pending": 0,
+      "waived": 0,
+      "stale": 0
+    },
+    "by_family": {
+      "boundary": {
+        "uncovered": 0,
+        "point_covered": 0,
+        "covered": 6,
+        "not_applicable_proposed": 0,
+        "not_applicable": 0,
+        "pending": 0,
+        "waived": 0,
+        "stale": 0,
+        "total": 6,
+        "applicable": 6,
+        "point_obligation_coverage": 1.0,
+        "obligation_evidence_coverage": 1.0
+      },
+      "exception": {
+        "uncovered": 0,
+        "point_covered": 0,
+        "covered": 1,
+        "not_applicable_proposed": 0,
+        "not_applicable": 0,
+        "pending": 0,
+        "waived": 0,
+        "stale": 0,
+        "total": 1,
+        "applicable": 1,
+        "point_obligation_coverage": 1.0,
+        "obligation_evidence_coverage": 1.0
+      },
+      "functional": {
+        "uncovered": 0,
+        "point_covered": 0,
+        "covered": 2,
+        "not_applicable_proposed": 0,
+        "not_applicable": 0,
+        "pending": 0,
+        "waived": 0,
+        "stale": 0,
+        "total": 2,
+        "applicable": 2,
+        "point_obligation_coverage": 1.0,
+        "obligation_evidence_coverage": 1.0
+      },
+      "requirement": {
+        "uncovered": 0,
+        "point_covered": 0,
+        "covered": 3,
+        "not_applicable_proposed": 0,
+        "not_applicable": 0,
+        "pending": 0,
+        "waived": 0,
+        "stale": 0,
+        "total": 3,
+        "applicable": 3,
+        "point_obligation_coverage": 1.0,
+        "obligation_evidence_coverage": 1.0
+      }
+    },
+    "by_risk_tier": {
+      "CRITICAL": {
+        "uncovered": 0,
+        "point_covered": 0,
+        "covered": 12,
+        "not_applicable_proposed": 0,
+        "not_applicable": 0,
+        "pending": 0,
+        "waived": 0,
+        "stale": 0,
+        "total": 12,
+        "applicable": 12,
+        "point_obligation_coverage": 1.0,
+        "obligation_evidence_coverage": 1.0
+      }
+    }
+  },
+  "gaps": [],
+  "exclusions": [],
+  "source_artifact_hashes": {
+    "business_rule_ir": "sha256:ae39cb35d355e206013c56c4d3729722f682c7a44127984845f630ec46386059",
+    "conflict_ir": "sha256:424d51165edd7dcd4dcc396d2efab3b1168fe1ba1ad88fea91124cad18d4e908",
+    "requirement_ir": "sha256:35683e28bf56cc61aeaeeed7372fc84605c779618168990635023e44285e652d",
+    "requirement_quality_report": "sha256:da3d5fe0c7e6cba747da864cf109436ac874f0cbd2f3dae17b9f76e944450561",
+    "strategy_ir": "sha256:c0d60cdb5d5ac4bb0c1506faa9aae10bca7bacb975613249a8e64a032fd6145b",
+    "test_model_ir": "sha256:a6fe9ec6e26a38d99fca418b69826e0238b7a2bb319ff05eb153a6fcfd1fa28d"
+  },
+  "artifact_id": "COB-IR-ORD-001-V2",
+  "artifact_type": "coverage_obligation_ir",
+  "schema_version": "1.0",
+  "project_id": "ORD",
+  "task_id": "ORD-001-V2",
+  "source_refs": [
+    {
+      "document": "coverage-catalog",
+      "version": "1.0.0"
+    }
+  ],
+  "created_by": "reference-v2",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "status": "draft",
+  "quality_status": "passed",
+  "lineage": [],
+  "supersedes": null,
+  "content_hash": "sha256:0a6a6550b387afc8e39f8499cee4345847591dc1e2527cefd292e8b7789de515"
+}

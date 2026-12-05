@@ -1,0 +1,465 @@
+{
+  "artifact_id": "TP-IR-ORD-001-V2",
+  "artifact_type": "test_point_ir",
+  "schema_version": "2.0",
+  "project_id": "ORD",
+  "task_id": "ORD-001-V2",
+  "source_refs": [
+    {
+      "document": "requirements/ORD-001.md",
+      "version": "v2",
+      "section": "规则"
+    }
+  ],
+  "created_by": "reference-v2",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:b944cd1e37ea2ebaa2dd378e853b66521f04a64a001b5861c14f3fdbd250d3dd",
+  "status": "draft",
+  "quality_status": "passed",
+  "lineage": [],
+  "supersedes": null,
+  "test_points": [
+    {
+      "id": "TP-BVA-MAX",
+      "title": "金额上限 1000 元成功",
+      "module": "order",
+      "category": "boundary",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "boundary-value"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "BVA",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-4f8f73a7a4ca"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-4f8f73a7a4ca",
+          "test_point_id": "TP-BVA-MAX",
+          "case_id": "TC-BVA-MAX",
+          "boundary_field": "amount",
+          "boundary_value": 1000,
+          "expected_outcome": "订单创建成功，状态为 created"
+        }
+      ],
+      "expected_summary": "订单创建成功，状态为 created"
+    },
+    {
+      "id": "TP-BVA-MAX-INSIDE",
+      "title": "金额上限内侧 999 元成功",
+      "module": "order",
+      "category": "boundary",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "boundary-value"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "BVA",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-ff3b547fa973"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-ff3b547fa973",
+          "test_point_id": "TP-BVA-MAX-INSIDE",
+          "case_id": "TC-BVA-MAX-INSIDE",
+          "boundary_field": "amount",
+          "boundary_value": 999,
+          "expected_outcome": "订单创建成功，状态为 created"
+        }
+      ],
+      "expected_summary": "订单创建成功，状态为 created"
+    },
+    {
+      "id": "TP-BVA-MAX-OUTSIDE",
+      "title": "金额上限外侧 1001 元被拒绝",
+      "module": "order",
+      "category": "boundary",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "boundary-value"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "BVA",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-933d76644733"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-933d76644733",
+          "test_point_id": "TP-BVA-MAX-OUTSIDE",
+          "case_id": "TC-BVA-MAX-OUTSIDE",
+          "boundary_field": "amount",
+          "boundary_value": 1001,
+          "expected_outcome": "订单被拒绝，返回 ORDER_AMOUNT_TOO_HIGH"
+        }
+      ],
+      "expected_summary": "订单被拒绝，返回 ORDER_AMOUNT_TOO_HIGH"
+    },
+    {
+      "id": "TP-BVA-MIN",
+      "title": "金额下限 200 元成功",
+      "module": "order",
+      "category": "boundary",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "boundary-value"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "BVA",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-55f838bf2a32"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-55f838bf2a32",
+          "test_point_id": "TP-BVA-MIN",
+          "case_id": "TC-BVA-MIN",
+          "boundary_field": "amount",
+          "boundary_value": 200,
+          "expected_outcome": "订单创建成功，状态为 created"
+        }
+      ],
+      "expected_summary": "订单创建成功，状态为 created"
+    },
+    {
+      "id": "TP-BVA-MIN-INSIDE",
+      "title": "金额下限内侧 201 元成功",
+      "module": "order",
+      "category": "boundary",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "boundary-value"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "BVA",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-e009444d33eb"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-e009444d33eb",
+          "test_point_id": "TP-BVA-MIN-INSIDE",
+          "case_id": "TC-BVA-MIN-INSIDE",
+          "boundary_field": "amount",
+          "boundary_value": 201,
+          "expected_outcome": "订单创建成功，状态为 created"
+        }
+      ],
+      "expected_summary": "订单创建成功，状态为 created"
+    },
+    {
+      "id": "TP-BVA-MIN-OUTSIDE",
+      "title": "金额下限外侧 199 元被拒绝",
+      "module": "order",
+      "category": "boundary",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "boundary-value"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "BVA",
+      "coverage_obligation_ids": [
+        "COB-BOUNDARY-87e227d7ccf0"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-BOUNDARY-87e227d7ccf0",
+          "test_point_id": "TP-BVA-MIN-OUTSIDE",
+          "case_id": "TC-BVA-MIN-OUTSIDE",
+          "boundary_field": "amount",
+          "boundary_value": 199,
+          "expected_outcome": "订单被拒绝，返回 ORDER_AMOUNT_TOO_LOW"
+        }
+      ],
+      "expected_summary": "订单被拒绝，返回 ORDER_AMOUNT_TOO_LOW"
+    },
+    {
+      "id": "TP-EXC-NULL",
+      "title": "amount 为 null 被拒绝",
+      "module": "order",
+      "category": "exception",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "equivalence-partitioning"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "NULL",
+      "coverage_obligation_ids": [
+        "COB-EXCEPTION-78638982106b"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-EXCEPTION-78638982106b",
+          "test_point_id": "TP-EXC-NULL",
+          "case_id": "TC-EXC-NULL",
+          "invalid_input": "amount = null",
+          "expected_error": "ORDER_AMOUNT_REQUIRED"
+        }
+      ],
+      "expected_summary": "订单被拒绝，返回 ORDER_AMOUNT_REQUIRED"
+    },
+    {
+      "id": "TP-EP-INVALID",
+      "title": "无效区间 150 元被拒绝",
+      "module": "order",
+      "category": "negative",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "equivalence-partitioning"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "EP-INVALID",
+      "coverage_obligation_ids": [
+        "COB-FUNCTIONAL-2b0c0731bfc9"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-FUNCTIONAL-2b0c0731bfc9",
+          "test_point_id": "TP-EP-INVALID",
+          "case_id": "TC-EP-INVALID",
+          "input_partition": "无效区间（下限侧）：amount < 200；上限侧由边界用例覆盖",
+          "expected_outcome": "订单被拒绝，返回 ORDER_AMOUNT_TOO_LOW"
+        }
+      ],
+      "expected_summary": "订单被拒绝，返回 ORDER_AMOUNT_TOO_LOW"
+    },
+    {
+      "id": "TP-EP-VALID",
+      "title": "有效区间 500 元成功",
+      "module": "order",
+      "category": "positive",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "equivalence-partitioning"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "EP-VALID",
+      "coverage_obligation_ids": [
+        "COB-FUNCTIONAL-9b331ca1c361"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-FUNCTIONAL-9b331ca1c361",
+          "test_point_id": "TP-EP-VALID",
+          "case_id": "TC-EP-VALID",
+          "input_partition": "有效区间：200 ≤ amount ≤ 1000",
+          "expected_outcome": "订单创建成功，状态为 created"
+        }
+      ],
+      "expected_summary": "订单创建成功，状态为 created",
+      "rule_ids": [
+        "BR-AMOUNT-001"
+      ]
+    },
+    {
+      "id": "TP-AC-1",
+      "title": "验收标准一：边界值成功",
+      "module": "order",
+      "category": "positive",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "boundary-value"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "AC",
+      "coverage_obligation_ids": [
+        "COB-REQUIREMENT-18582ecb25bd"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-REQUIREMENT-18582ecb25bd",
+          "test_point_id": "TP-AC-1",
+          "case_id": "TC-AC-1",
+          "requirement_id": "REQ-1"
+        }
+      ],
+      "expected_summary": "订单创建成功，状态为 created"
+    },
+    {
+      "id": "TP-AC-2",
+      "title": "验收标准二：越界值被拒绝",
+      "module": "order",
+      "category": "negative",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "boundary-value"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "AC",
+      "coverage_obligation_ids": [
+        "COB-REQUIREMENT-361c790e35ed"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-REQUIREMENT-361c790e35ed",
+          "test_point_id": "TP-AC-2",
+          "case_id": "TC-AC-2",
+          "requirement_id": "REQ-1"
+        }
+      ],
+      "expected_summary": "订单被拒绝，返回 ORDER_AMOUNT_TOO_LOW 或 订单被拒绝，返回 ORDER_AMOUNT_TOO_HIGH"
+    },
+    {
+      "id": "TP-REQ",
+      "title": "订单金额范围需求端到端验证",
+      "module": "order",
+      "category": "positive",
+      "requirement_ids": [
+        "REQ-1"
+      ],
+      "design_methods": [
+        "equivalence-partitioning"
+      ],
+      "risk_level": "CRITICAL",
+      "source_refs": [
+        {
+          "document": "requirements/ORD-001.md",
+          "version": "v2",
+          "section": "规则"
+        }
+      ],
+      "status": "active",
+      "priority": "P0",
+      "dimension": "REQ",
+      "coverage_obligation_ids": [
+        "COB-REQUIREMENT-ba9a61d55d97"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "COB-REQUIREMENT-ba9a61d55d97",
+          "test_point_id": "TP-REQ",
+          "case_id": "TC-REQ",
+          "requirement_id": "REQ-1"
+        }
+      ],
+      "expected_summary": "订单创建成功，状态为 created",
+      "rule_ids": [
+        "BR-AMOUNT-001"
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-registry_version: "1.1"
+registry_version: "2.0"
 skills:
   - id: requirement-analysis
     version: 1.0.0
@@ -19,12 +19,12 @@ skills:
     depends_on_methods: []
     golden_examples: []
   - id: test-strategy
-    version: 1.0.0
+    version: 2.0.0
     category: strategy
     status: active
     applicable_phases: [A3]
-    description: 风险驱动策略，包含方法理由和待定项。
-    depends_on_rules: []
+    description: 风险驱动策略，声明 coverage targets、风险分层、方法-义务映射与 N/A/pending 政策。
+    depends_on_rules: [QA-COV-001]
     depends_on_methods: []
     golden_examples: []
   - id: test-modeling
@@ -36,49 +36,85 @@ skills:
     depends_on_rules: []
     depends_on_methods: [state-transition, decision-table]
     golden_examples: []
+  - id: coverage-obligation-derivation
+    version: 2.0.0
+    category: coverage
+    status: active
+    applicable_phases: [A4.5, A5, A6, A7, A8]
+    description: 解释覆盖项目录、谓词、确定性生成规则、稳定义务 ID 与 pending_info 语义。
+    depends_on_rules: [QA-COV-001]
+    depends_on_methods: []
+    golden_examples: []
+  - id: test-design-checklist
+    version: 2.0.0
+    category: test_design
+    status: active
+    applicable_phases: [A1, A4, A5, A6, A8]
+    description: 用 SFDIPOT、CRUD、角色矩阵、状态×事件、时间、i18n、接口、事件、文件、NFR 与 OWASP 子集勾验设计完整性。
+    depends_on_rules: [QA-COV-001, QA-CASE-001]
+    depends_on_methods: [boundary-value, equivalence-partitioning, decision-table, state-transition, scenario, exception]
+    golden_examples: []
   - id: test-point-design
-    version: 1.0.0
+    version: 2.0.0
     category: test_design
     status: active
     applicable_phases: [A5]
-    description: 跨覆盖维度推导可溯源测试点。
+    description: 以覆盖义务台账为输入，逐条义务推导测试点与证据，退出前无 uncovered。
     depends_on_rules: [QA-COV-001]
     depends_on_methods: [boundary-value, equivalence-partitioning, decision-table, state-transition, scenario, exception]
     golden_examples: []
   - id: test-case-standard
-    version: 1.0.0
+    version: 2.0.0
     category: test_design
     status: active
     applicable_phases: [A6]
-    description: 编写可执行、可判定、可追溯的验收测试用例。
-    depends_on_rules: [QA-CASE-001, QA-TRACE-001]
+    description: 按 ISO 29119-3 字段与 ISTQB 九项标准编写可执行、可判定、带义务证据的用例。
+    depends_on_rules: [QA-CASE-001, QA-COV-001, QA-TRACE-001]
+    depends_on_methods: [boundary-value, equivalence-partitioning, decision-table, state-transition, scenario, exception]
+    golden_examples: []
+  - id: test-case-quality-review
+    version: 2.0.0
+    category: quality
+    status: active
+    applicable_phases: [A6, A8]
+    description: 按九项标准、反例库和证据要求评审测试用例质量。
+    depends_on_rules: [QA-CASE-001]
     depends_on_methods: [boundary-value, equivalence-partitioning, decision-table, state-transition, scenario, exception]
     golden_examples: []
   - id: coverage-analysis
-    version: 1.0.0
+    version: 2.0.0
     category: quality
     status: active
     applicable_phases: [A5, A7, A8, A9]
-    description: 分析需求到用例的覆盖率、缺口和孤儿项。
+    description: 按 L1–L4 公式与台账 summary 分析覆盖、分族/风险缺口、stale 与豁免。
     depends_on_rules: [QA-COV-001]
     depends_on_methods: []
     golden_examples: []
-  - id: review-rubric
-    version: 1.0.0
+  - id: omission-hunt
+    version: 2.0.0
     category: quality
     status: active
     applicable_phases: [A8]
-    description: 使用评分表、阻塞项和证据进行独立 G4 评审。
+    description: 独立评审第一遍，从来源独立推导义务，禁止读取设计侧产物，输出 review-obligations.json。
+    depends_on_rules: [QA-COV-001, QA-TRACE-001]
+    depends_on_methods: [scenario, exception]
+    golden_examples: []
+  - id: review-rubric
+    version: 2.0.0
+    category: quality
+    status: active
+    applicable_phases: [A8]
+    description: 双推导 G4 评审：遗漏狩猎、证据、九项标准与评分表。
     depends_on_rules: [QA-CASE-001, QA-COV-001, QA-TRACE-001]
     depends_on_methods: []
     golden_examples: []
   - id: risk-analysis
-    version: 1.0.0
+    version: 2.0.0
     category: strategy
     status: active
     applicable_phases: [A7]
-    description: 识别跨模块、异常和历史缺陷风险。
-    depends_on_rules: []
+    description: 识别跨模块、异常、安全和历史缺陷风险，并关联义务、确保风险覆盖。
+    depends_on_rules: [QA-COV-001]
     depends_on_methods: [exception, scenario]
     golden_examples: []
   - id: document-diff

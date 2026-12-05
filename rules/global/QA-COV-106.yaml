@@ -1,0 +1,19 @@
+id: QA-COV-106
+name: 状态迁移完整（含非法）
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - coverage_family_state_present
+instruction:
+  - 状态、合法迁移、非法迁移、迁移对、守卫、副作用、终态、回环必须完整
+  - 存在合法迁移覆盖时必须同时覆盖非法迁移
+  - 状态证据必须携带 from_state/event/to_state 与期望效果
+validation:
+  - state_transition_coverage_complete
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

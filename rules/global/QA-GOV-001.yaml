@@ -1,0 +1,14 @@
+id: QA-GOV-001
+name: 强制规则不可禁用
+scope: global
+category: governance
+priority: 100
+type: mandatory
+instruction:
+  - 任何 type 为 mandatory 的规则都不得通过 enabled: false 禁用
+  - 发现被禁用的强制规则立即阻塞
+validation:
+  - mandatory_rule_not_disabled
+severity: blocker
+version: 1.0.0
+enabled: true

@@ -26,3 +26,50 @@ fixtures:
     expected_gates:
       G1: pass
       G4: pass
+# 注意：evaluation/thresholds.json 中的 high_risk_coverage_min 与
+# review_score_min 目前不由 evaluate.py 的 _CHECKS 消费，保留为 spec §10
+# 默认值供后续高风险矩阵/评审门禁使用。
+coverage_traps:
+  - id: TRAP-STATE-001
+    description: 合法状态迁移已覆盖，非法迁移 PAID→CREATED 遗漏。
+    sample_path: coverage-traps/TRAP-STATE-001/sample.yaml
+    artifact_path: coverage-traps/TRAP-STATE-001/artifacts/coverage-obligation-ir.json
+    expected_failures:
+      - obligation_disposition_completeness
+      - obligation_evidence_coverage
+      - critical_obligation_evidence_coverage
+      - risk_closure_weighted
+  - id: TRAP-PERM-001
+    description: 权限矩阵遗漏“普通用户操作他人资源”。
+    sample_path: coverage-traps/TRAP-PERM-001/sample.yaml
+    artifact_path: coverage-traps/TRAP-PERM-001/artifacts/coverage-obligation-ir.json
+    expected_failures:
+      - obligation_disposition_completeness
+      - obligation_evidence_coverage
+      - risk_closure_weighted
+  - id: TRAP-TIME-001
+    description: 跨时区/月末已覆盖，DST 春季拨快时刻遗漏。
+    sample_path: coverage-traps/TRAP-TIME-001/sample.yaml
+    artifact_path: coverage-traps/TRAP-TIME-001/artifacts/coverage-obligation-ir.json
+    expected_failures:
+      - obligation_disposition_completeness
+      - obligation_evidence_coverage
+      - critical_obligation_evidence_coverage
+      - risk_closure_weighted
+  - id: TRAP-INTERFACE-001
+    description: 接口只测 200，遗漏 400 校验错误与 500 服务错误。
+    sample_path: coverage-traps/TRAP-INTERFACE-001/sample.yaml
+    artifact_path: coverage-traps/TRAP-INTERFACE-001/artifacts/coverage-obligation-ir.json
+    expected_failures:
+      - obligation_disposition_completeness
+      - obligation_evidence_coverage
+      - critical_obligation_evidence_coverage
+      - risk_closure_weighted
+  - id: TRAP-REVIEW-001
+    description: 设计侧台账完整，评审员跨模块义务未处置。
+    sample_path: coverage-traps/TRAP-REVIEW-001/sample.yaml
+    artifact_path: coverage-traps/TRAP-REVIEW-001/artifacts/coverage-obligation-ir.json
+    expected_failures:
+      - obligation_disposition_completeness
+      - obligation_evidence_coverage
+      - risk_closure_weighted

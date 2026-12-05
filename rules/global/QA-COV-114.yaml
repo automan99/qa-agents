@@ -1,0 +1,20 @@
+id: QA-COV-114
+name: N/A 豁免已批准
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - coverage_ledger_contains_not_applicable
+instruction:
+  - HIGH/CRITICAL N/A 必须有已批准的人工豁免
+  - 豁免必须包含批准人、残余风险责任人与到期日
+  - MEDIUM/LOW N/A 必须有评审员确认的处置理由
+  - not_applicable_proposed 不得视为已批准
+validation:
+  - waiver_approved_for_na
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

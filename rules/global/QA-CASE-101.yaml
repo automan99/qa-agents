@@ -1,0 +1,18 @@
+id: QA-CASE-101
+name: ISO 29119-3 字段齐全
+scope: global
+category: case_quality
+priority: 100
+type: mandatory
+condition:
+  - artifact_contains_test_case
+instruction:
+  - 用例必须包含标识、目标、前置条件、输入数据、步骤、预期结果、后置条件、环境、可追溯性、优先级与通过/失败标准
+  - 缺少任一 ISO 29119-3 必填字段不得进入 G4
+validation:
+  - iso29119_fields_present
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

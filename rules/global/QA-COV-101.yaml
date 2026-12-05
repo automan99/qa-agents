@@ -1,0 +1,19 @@
+id: QA-COV-101
+name: 覆盖义务必须全部处置
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - artifact_contains_coverage_ledger
+instruction:
+  - 每条义务必须为 covered / not_applicable / waived / pending 之一
+  - 未处置义务不得进入 G3/G4
+  - 不得通过删除来源对象降低义务分母
+validation:
+  - obligation_all_dispositioned
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

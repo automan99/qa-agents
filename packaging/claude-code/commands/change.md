@@ -107,6 +107,22 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3 --status passed --agent tool-plane
 ```
 
+## C3.5 —— 覆盖义务重验证
+
+变更运行默认 `coverage_profile: obligation-v1`。用基线中的覆盖义务台账重建本次运行的
+台账，并重新调和受影响义务的证据状态（来源变化会标记 `stale`）。
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3.5 --status running --agent tool-plane
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" revalidate-coverage \
+  --run-dir "<run_dir>" --baseline-dir "<baseline_dir>" --allow-uncovered
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C3.5 --status passed --agent tool-plane
+```
+
+如果基线没有覆盖义务台账，C3.5 失败关闭，停止并报告，不得静默跳过覆盖检查。
+`--allow-uncovered` 只用于 C5 之前：此时尚未设计测试点/用例，未覆盖义务是预期状态；
+`stale` 仍会阻塞。
+
 ## C4 —— 受影响资产规划
 
 先标记阶段开始：
@@ -153,6 +169,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_d
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" merge-incremental \
   --baseline-dir "<baseline_dir>" \
   --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" revalidate-coverage \
+  --run-dir "<run_dir>" --baseline-dir "<baseline_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase C5 --status passed --agent incremental-designer
@@ -198,6 +216,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" verify-regression \
 
 用变更 IR、影响 IR、变更集、未受影响校验产物、更新后的用例 IR 以及
 `skills/regression-review/SKILL.md` 启动 `regression-reviewer`。它写出 `regression-report.json`。
+
+C6 是回归评审，需要读取变更相关产物；独立遗漏评审的 `review-input/` 净化流程只适用于设计流程 A8。
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
@@ -257,3 +277,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 ```
 
 报告基线路径、变更集、受影响资产、回归结论以及任何未解决的冲突。
+
+## 豁免审批隔离
+
+人工豁免审批（`approve-waiver`）必须在独立操作员进程中运行，并由该进程环境提供 `ATD_LEDGER_KEY`。代理运行环境不得注入该密钥；代理只能发起审批请求，不能自行生成或签署 waiver。

@@ -76,6 +76,22 @@ class DesignMetricsTest(unittest.TestCase):
         self.assertEqual(metrics["requirement_coverage"], 0.0)
         self.assertEqual(metrics["duplicate_rate"], 0.0)
 
+    def test_obligation_metrics_default_without_ledger(self):
+        artifacts = design_artifacts()
+        metrics = compute_design_metrics(
+            artifacts, build_traceability(artifacts)
+        )
+        self.assertEqual(metrics["obligation_total"], 0)
+        self.assertEqual(
+            metrics["obligation_disposition_completeness"], 1.0
+        )
+        self.assertEqual(metrics["obligation_evidence_coverage"], 1.0)
+        self.assertEqual(metrics["risk_coverage_weighted"], 1.0)
+        self.assertEqual(metrics["risk_closure_weighted"], 1.0)
+        self.assertEqual(
+            metrics["case_quality_machine_checks_pass_rate"], 1.0
+        )
+
 
 class ChangeMetricsTest(unittest.TestCase):
     def test_action_and_impact_counts(self):
@@ -98,6 +114,30 @@ class ChangeMetricsTest(unittest.TestCase):
         self.assertEqual(metrics["action_counts"]["UNCHANGED"], 1)
         self.assertEqual(metrics["impact_level_counts"]["HIGH"], 1)
         self.assertEqual(metrics["affected_assets"], 2)
+
+
+class NearDuplicateMetricTest(unittest.TestCase):
+    def test_near_duplicate_pairs_are_reported_as_warnings(self):
+        from tools.atd.metrics import near_duplicate_warnings
+
+        cases = [
+            {
+                "case_id": "TC-1",
+                "steps": ["提交金额为 0 的订单"],
+                "expected_results": ["返回 HTTP 400"],
+            },
+            {
+                "case_id": "TC-2",
+                "steps": ["提交金额为 0 的订单"],
+                "expected_results": ["返回 HTTP 400"],
+            },
+            {
+                "case_id": "TC-3",
+                "steps": ["提交有效金额 200 的订单"],
+                "expected_results": ["创建成功"],
+            },
+        ]
+        self.assertEqual(near_duplicate_warnings(cases), 1)
 
 
 if __name__ == "__main__":

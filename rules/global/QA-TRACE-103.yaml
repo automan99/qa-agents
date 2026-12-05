@@ -1,0 +1,18 @@
+id: QA-TRACE-103
+name: 覆盖证据带来源
+scope: global
+category: traceability
+priority: 98
+type: mandatory
+condition:
+  - artifact_contains_test_case
+instruction:
+  - 每条 coverage_evidence 必须带 source_refs
+  - 来源引用必须指向具体文档、章节或证据
+validation:
+  - coverage_evidence_source_refs
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

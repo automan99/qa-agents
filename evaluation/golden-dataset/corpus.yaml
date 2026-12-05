@@ -18,6 +18,23 @@ samples:
     - '99.99'
     min_acceptance_criteria: 3
     min_sections: 3
+- id: ORD-001-V2
+  kind: design
+  domain: ord
+  path: requirements/ORD-001.md
+  description: ORD-001 的 v2 参考运行，端到端覆盖义务台账、覆盖证据、门禁与指标。
+  expectations:
+    required_terms:
+    - 最低金额
+    - ORDER_AMOUNT_TOO_LOW
+    - VIP
+    required_numbers:
+    - '200'
+    - '100'
+    - '199.99'
+    - '99.99'
+    min_acceptance_criteria: 3
+    min_sections: 3
 - id: PAY-001
   kind: design
   domain: pay

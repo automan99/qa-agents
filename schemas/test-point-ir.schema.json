@@ -57,6 +57,22 @@
               },
               "status": { "enum": ["draft", "active", "deprecated"] },
               "priority": { "enum": ["P0", "P1", "P2", "P3"] },
+              "dimension": { "type": "string" },
+              "coverage_obligation_ids": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "coverage_evidence": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["obligation_id"],
+                  "properties": {
+                    "obligation_id": { "type": "string", "minLength": 1 }
+                  },
+                  "additionalProperties": true
+                }
+              },
               "coverage_dimensions": {
                 "type": "array",
                 "items": { "type": "string" }
@@ -77,6 +93,21 @@
               "expected_summary": { "type": "string" }
             },
             "additionalProperties": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": ["schema_version"],
+        "properties": { "schema_version": { "const": "2.0" } }
+      },
+      "then": {
+        "properties": {
+          "test_points": {
+            "items": {
+              "required": ["coverage_obligation_ids", "coverage_evidence"]
+            }
           }
         }
       }

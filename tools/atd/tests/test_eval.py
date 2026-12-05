@@ -37,6 +37,32 @@ def write_run(run_dir: Path) -> None:
 
 
 class EvalTest(unittest.TestCase):
+    def test_v2_run_without_ledger_fails_eval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            write_run(run_dir)
+            (run_dir / "run.json").write_text(
+                json.dumps({"coverage_profile": "obligation-v1"}),
+                encoding="utf-8",
+            )
+            result = evaluate_run(
+                run_dir,
+                {
+                    "obligation_disposition_completeness_min": 1.0,
+                    "obligation_evidence_coverage_min": 0.9,
+                    "critical_obligation_evidence_coverage_min": 1.0,
+                    "risk_closure_min": 1.0,
+                },
+            )
+            self.assertEqual(result["status"], "fail")
+            self.assertTrue(any(
+                "coverage_obligation_ir" in failure
+                for failure in result["failures"]
+            ))
+            self.assertEqual(
+                result["metrics"]["obligation_evidence_coverage"], 0.0
+            )
+
     def test_eval_passes_complete_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "run"

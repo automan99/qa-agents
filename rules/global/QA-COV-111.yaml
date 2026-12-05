@@ -1,0 +1,19 @@
+id: QA-COV-111
+name: 组合强度达标
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - artifact_contains_parameter_model
+instruction:
+  - CRITICAL/HIGH 组合强度必须达到 pairwise，策略可升高但不降低
+  - tuple_coverage 必须达到声明目标
+  - 缺 parameter_model 的 pending 义务不得被忽略
+validation:
+  - combinatorial_strength_met
+risk_tiers: [CRITICAL, HIGH]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

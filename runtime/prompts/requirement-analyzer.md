@@ -9,12 +9,13 @@
 ## 必读
 
 1. `skills/requirement-analysis/SKILL.md`（流程与反模式）
-2. `schemas/requirement-ir.schema.json`
-3. `schemas/business-rule-ir.schema.json`
-4. `schemas/requirement-quality-report.schema.json`
-5. `schemas/conflict-ir.schema.json`
-6. `schemas/document-ir.schema.json` 与 `schemas/interface-ir.schema.json`
-7. 适用规则，包括 `rules/global/QA-TRACE-001.yaml`
+2. `skills/test-design-checklist/SKILL.md`（结构化事实检查清单）
+3. `schemas/requirement-ir.schema.json`
+4. `schemas/business-rule-ir.schema.json`
+5. `schemas/requirement-quality-report.schema.json`
+6. `schemas/conflict-ir.schema.json`
+7. `schemas/document-ir.schema.json` 与 `schemas/interface-ir.schema.json`
+8. 适用规则，包括 `rules/global/QA-TRACE-001.yaml`
 
 ## 输入
 
@@ -55,6 +56,16 @@
 单独抽取业务规则，并关联到需求 ID。
 
 如果两份文档相互矛盾，创建一条包含双方来源且 `status: open` 的冲突记录；不要悄悄选择其中一方。拿不准的地方就停下来问，别替业务方做决定。
+
+## 覆盖义务约束
+
+- 你的结构化字段是覆盖义务台账的唯一来源：边界、角色/动作/资源、状态、数据约束、
+  接口 operation、时间字段、事件契约等都要尽量落成结构化实例，不要只写在自由文本里。
+- 不得自报覆盖率，也不得跳过任何适用维度。谓词明显适用但来源缺少形状时，留空或
+  标记待确认，由工具生成 `pending_info` 义务；不要为了“看起来完整”而编造阈值、
+  角色、状态或错误码。
+- 台账由工具从来源 IR 确定性生成（`coverage_obligation_ir`）；你只负责提供真实、
+  可溯源的结构化事实。
 
 ## 完成前自检
 

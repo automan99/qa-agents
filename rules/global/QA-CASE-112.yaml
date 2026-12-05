@@ -1,0 +1,18 @@
+id: QA-CASE-112
+name: 九项自检齐全
+scope: global
+category: case_quality
+priority: 89
+type: mandatory
+condition:
+  - artifact_contains_test_case
+instruction:
+  - 每条用例必须完成 Correctness、Feasibility、Necessity、Understandability、Traceability、Consistency、Precision、Completeness、Conciseness 九项自检
+  - 每项状态必须为 pass 并写明依据
+validation:
+  - nine_criteria_self_check
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

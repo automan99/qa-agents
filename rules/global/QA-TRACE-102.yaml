@@ -1,0 +1,20 @@
+id: QA-TRACE-102
+name: 风险可追溯
+scope: global
+category: traceability
+priority: 99
+type: mandatory
+condition:
+  - artifact_contains_test_case
+  - artifact_contains_risk
+instruction:
+  - 每条风险必须关联覆盖义务
+  - 风险引用的义务必须存在于台账
+  - CRITICAL/HIGH 风险的义务必须闭环
+validation:
+  - risk_traceability
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

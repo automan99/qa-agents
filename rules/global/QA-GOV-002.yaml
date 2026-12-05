@@ -1,0 +1,19 @@
+id: QA-GOV-002
+name: 豁免签名有效
+scope: global
+category: governance
+priority: 99
+type: mandatory
+condition:
+  - artifact_contains_coverage_waiver
+instruction:
+  - 豁免必须包含 schema 要求的全部字段
+  - 签名必须非空且格式有效
+  - 批准人列表不得含空值
+validation:
+  - waiver_signature_valid
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

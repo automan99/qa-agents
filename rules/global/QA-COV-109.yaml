@@ -1,0 +1,19 @@
+id: QA-COV-109
+name: 接口 operation 覆盖完整
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - coverage_family_interface_present
+instruction:
+  - 每个 Interface operation 必须覆盖 operation 本身
+  - 参数、枚举、格式、边界、请求体、状态码、错误体等按谓词补齐
+  - 缺少 operation 覆盖项视为不完整
+validation:
+  - interface_operation_coverage_complete
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

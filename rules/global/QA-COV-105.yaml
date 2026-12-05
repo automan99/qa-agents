@@ -1,0 +1,18 @@
+id: QA-COV-105
+name: 决策表规则完整
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - coverage_family_decision_present
+instruction:
+  - 决策表每条规则、动作、不可达组合与冲突必须全覆盖
+  - 决策证据必须携带条件向量与期望动作
+validation:
+  - decision_rule_coverage_complete
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

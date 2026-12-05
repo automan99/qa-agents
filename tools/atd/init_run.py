@@ -7,8 +7,13 @@ from pathlib import Path
 from .common import sha256_file, utc_now, validate_identifier, write_json_atomic
 from .versions import load_versions
 
-DEFAULT_PHASES = ("A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9")
-CHANGE_PHASES = ("C1", "C2", "C3", "C4", "C5", "C5B", "C6", "C6B", "C7")
+DEFAULT_PHASES = (
+    "A1", "A2", "A3", "A4", "A4.5", "A5", "A5.5", "A6", "A7", "A7.5",
+    "A8", "A9",
+)
+CHANGE_PHASES = (
+    "C1", "C2", "C3", "C3.5", "C4", "C5", "C5B", "C6", "C6B", "C7"
+)
 
 
 def default_run_id() -> str:
@@ -67,6 +72,7 @@ def init_run(
         "created_at": utc_now(),
         "schema_version": versions.get("core_schema_version", "1.0"),
         "tool_contract_version": versions.get("tool_contract_version", "1.0"),
+        "coverage_profile": "obligation-v1",
         "inputs": inputs,
         "phases": {
             phase: {"status": "pending"}

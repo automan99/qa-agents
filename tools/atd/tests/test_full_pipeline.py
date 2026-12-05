@@ -59,6 +59,9 @@ def full_artifacts() -> dict:
                 "trust_level": "explicit_requirement",
                 "confidence": 1.0,
                 "status": "active",
+                "pending_info": [
+                    "取消前置条件（支付前窗口）未在来源中结构化"
+                ],
             },
         ],
     }

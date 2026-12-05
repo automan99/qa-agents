@@ -1,0 +1,18 @@
+id: QA-CASE-107
+name: 环境字段齐全
+scope: global
+category: case_quality
+priority: 94
+type: mandatory
+condition:
+  - artifact_contains_test_case
+instruction:
+  - 每条用例必须声明执行环境
+  - 环境描述必须足以复现执行条件
+validation:
+  - environment_present
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

@@ -1,0 +1,19 @@
+id: QA-COV-104
+name: 边界覆盖项完整
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - coverage_family_boundary_present
+instruction:
+  - 边界族的 min/max/内外侧/长度/精度覆盖项必须完整
+  - equals/enum 证据必须有可推导的边界期望值
+  - 不得只用 point_covered 代替用例级证据
+validation:
+  - boundary_coverage_complete
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

@@ -1,0 +1,15 @@
+id: TRAP-TIME-001
+kind: design
+trap_family: time
+description: 跨时区/月末覆盖，但 DST 春季拨快时刻被遗漏。
+artifact_path: artifacts/coverage-obligation-ir.json
+coverage_expectations:
+  obligation_count_min: 2
+  required_families: [time]
+  critical_obligations_all_covered: false
+  disposition_completeness: 1.0
+  expected_threshold_failures:
+    - obligation_disposition_completeness
+    - obligation_evidence_coverage
+    - critical_obligation_evidence_coverage
+    - risk_closure_weighted

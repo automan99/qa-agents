@@ -63,7 +63,18 @@ class GoldenDatasetTest(unittest.TestCase):
                 )
         self.assertGreaterEqual(documents, 20)
         self.assertLessEqual(documents, 30)
-        self.assertEqual(len(samples), 20)
+        # Bound the corpus size explicitly as well, so it cannot silently
+        # shrink or grow outside the supported 20-30 document range.
+        self.assertGreaterEqual(len(samples), 20)
+        self.assertLessEqual(len(samples), 30)
+        # Every entry must be a known kind; keep the count self-consistent.
+        design_count = sum(
+            1 for entry in samples if entry.get("kind") == "design"
+        )
+        change_count = sum(
+            1 for entry in samples if entry.get("kind") == "change"
+        )
+        self.assertEqual(len(samples), design_count + change_count)
 
     def test_golden_runner_passes(self):
         result = subprocess.run(
@@ -75,10 +86,26 @@ class GoldenDatasetTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         report = json.loads(result.stdout)
         self.assertEqual(report["status"], "pass", report["errors"])
-        self.assertEqual(report["samples"], 20)
-        self.assertEqual(report["documents"], 28)
-        self.assertEqual(report["design_samples"], 12)
-        self.assertEqual(report["change_samples"], 8)
+        # Derive the expected counts from the corpus instead of hard-coding
+        # them, so adding a corpus entry does not make this test stale.
+        corpus = yaml.safe_load(CORPUS.read_text(encoding="utf-8"))
+        entries = [
+            entry
+            for entry in corpus["samples"]
+            if entry.get("kind") in ("design", "change")
+        ]
+        design_samples = sum(
+            1 for entry in entries if entry["kind"] == "design"
+        )
+        change_samples = sum(
+            1 for entry in entries if entry["kind"] == "change"
+        )
+        self.assertEqual(report["samples"], len(entries))
+        self.assertEqual(
+            report["documents"], design_samples + 2 * change_samples
+        )
+        self.assertEqual(report["design_samples"], design_samples)
+        self.assertEqual(report["change_samples"], change_samples)
 
     def test_corpus_expectations_are_present_for_every_sample(self):
         corpus = yaml.safe_load(CORPUS.read_text(encoding="utf-8"))
@@ -203,6 +230,15 @@ class GoldenDatasetTest(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             run_dir = Path(result.stdout.strip())
+
+            # 该端到端用例使用 schema 1.0 的历史夹具；显式标记为 legacy，
+            # 验证旧运行在新默认 obligation-v1 之外仍能通过原有门禁。
+            run_path = run_dir / "run.json"
+            run = json.loads(run_path.read_text(encoding="utf-8"))
+            run["coverage_profile"] = "legacy"
+            run_path.write_text(
+                json.dumps(run, ensure_ascii=False), encoding="utf-8"
+            )
 
             result = run_cli(
                 "parse-docs",

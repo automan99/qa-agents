@@ -1,0 +1,19 @@
+id: QA-COV-108
+name: 数据生命周期完整
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - coverage_family_data_present
+instruction:
+  - 每实体 create/read/update/delete 必须完整
+  - 约束、幂等、事务、回滚、迁移、保留、软删、审计按谓词补齐
+  - CRUD 生命周期不得缺项
+validation:
+  - data_lifecycle_coverage_complete
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

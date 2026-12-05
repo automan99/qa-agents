@@ -140,6 +140,18 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4 --status passed --agent test-modeler
 ```
 
+## A4.5 —— 覆盖义务生成（工具节点）
+
+新运行默认 `coverage_profile: obligation-v1`。台账由工具平面从来源 IR 与
+`coverage/catalog.yaml` 确定性生成，代理只读，不得反推或编辑。缺少台账时 G3/G4/G5
+会失败关闭。
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4.5 --status running --agent tool-plane
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" derive-obligations --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4.5 --status passed --agent tool-plane
+```
+
 ## A5 —— 测试点设计（G3）
 
 先标记阶段开始：
@@ -148,17 +160,20 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A5 --status running --agent test-point-designer
 ```
 
-用需求 IR、业务规则 IR、策略 IR、测试模型 IR、经验上下文以及以下内容启动
+用需求 IR、业务规则 IR、策略 IR、测试模型 IR、经验上下文、工具生成的
+`<run_dir>/artifacts/coverage-obligation-ir.json`（只读）以及以下内容启动
 `test-point-designer`：
 
 - `skills/test-point-design/SKILL.md`
 - `skills/coverage-analysis/SKILL.md`
 - 规则 `QA-COV-001`、`QA-TRACE-001`
 
-它写出 `test-point-ir.json`。
+它写出 `test-point-ir.json` 和 N/A/pending 处置提议
+`coverage-disposition-ir.json`。
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-coverage --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G3 --run-dir "<run_dir>"
 ```
 
@@ -209,10 +224,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_d
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A6 --status passed --agent module-case-designer
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7 --status passed --agent risk-explorer
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7.5 --status running --agent tool-plane
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" merge-risk-obligations --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7.5 --status passed --agent tool-plane
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" merge-cases --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<run_dir>"
 ```
+
+`merge-risk-obligations` 会把 Risk IR 抬升的风险层合并回台账，并补充新的高风险义务；
+如产生新义务，回到 A5.5 调和点/用例（最多一轮重生成）。
 
 如果合并报告重复或缺失的用例 ID，只重新运行受影响的模块设计器，并传入精确错误列表。
 
@@ -224,11 +245,20 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A8 --status running --agent independent-reviewer
 ```
 
-用需求 IR、业务规则 IR、策略 IR、测试模型 IR、测试点 IR、合并后的测试用例 IR、风险 IR、覆盖率、规则以及
-`skills/review-rubric/SKILL.md` 启动 `independent-reviewer`。它写出 `review-report.json`。
+先用工具净化评审输入；评审员第一遍只能读取 `<run_dir>/review-input/` 中的来源 IR、覆盖目录与风险，禁止读取测试点、测试用例、覆盖台账、处置提议和评审报告。它写出 `<run_dir>/artifacts/review-obligations.json`：
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" sanitize-review-input --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" review-obligations \
+  --run-dir "<run_dir>" --input "<run_dir>/artifacts/review-obligations.json"
+```
+
+第一遍义务并入台账后，再按需求 IR、业务规则 IR、策略 IR、测试模型 IR、风险 IR、规则、修复后的测试点/用例以及
+`skills/review-rubric/SKILL.md` 启动 `independent-reviewer` 第二遍。它写出 `<run_dir>/artifacts/review-report.json`。
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-coverage --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G4 --run-dir "<run_dir>"
 ```
 
@@ -277,6 +307,10 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" verify-lifecycle --run-dir "<ru
 ```
 
 草稿产物保持 `draft`；任何非草稿产物都必须与 `run.json` 生命周期台账一致，且已发布载荷不可变。
+
+## 豁免审批隔离
+
+人工豁免审批（`approve-waiver`）必须在独立操作员进程中运行，并由该进程环境提供 `ATD_LEDGER_KEY`。代理运行环境不得注入该密钥；代理只能发起审批请求，不能自行生成或签署 waiver。
 
 ## 最终报告
 

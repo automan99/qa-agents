@@ -3,13 +3,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
+
+import yaml
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.atd.artifacts import load_run_artifacts
+from tools.atd.audit import append_event
 from tools.atd.baseline import compare_baselines, publish_baseline
 from tools.atd.change_plan import build_change_plan
 from tools.atd.change_set import build_change_set, build_change_set_from_cases
@@ -20,6 +24,17 @@ from tools.atd.common import (
     write_json_atomic,
     write_text_atomic,
 )
+from tools.atd.coverage import (
+    _source_artifact_hashes,
+    build_ledger,
+    collect_exclusions,
+    derive_obligations,
+    load_catalog as load_coverage_catalog,
+    load_coverage_context,
+    merge_reviewer_obligations,
+    merge_risk_obligations,
+    sanitize_review_input,
+)
 from tools.atd.doc_diff import build_document_diff_ir
 from tools.atd.documents import build_document_ir, build_interface_ir, extract_text
 from tools.atd.evaluate import evaluate_run
@@ -29,6 +44,7 @@ from tools.atd.impact import build_impact_ir
 from tools.atd.incremental_merge import merge_incremental_cases
 from tools.atd.init_run import init_run
 from tools.atd.lifecycle import (
+    LEDGER_KEY_ENV,
     STATUSES,
     recover_lifecycle,
     seal_artifact,
@@ -62,6 +78,7 @@ from tools.atd.security import allowed_roots, check_path, enforce_args
 from tools.atd.status import build_run_status
 from tools.atd.traceability import build_traceability
 from tools.atd.validate import schema_for_artifact, validate_artifact
+from tools.atd.waiver import collect_waivers, create_waiver, verify_waiver
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS_DIR = ROOT / "schemas"
@@ -69,6 +86,628 @@ SCHEMAS_DIR = ROOT / "schemas"
 
 def _load_artifacts(run_dir: Path) -> dict[str, dict]:
     return load_run_artifacts(run_dir)
+
+
+def _coverage_source_artifacts(artifacts: dict[str, dict]) -> dict[str, dict]:
+    """覆盖义务只从来源 IR 生成，不复用旧的覆盖台账/处置/豁免产物。
+
+    测试点/用例是可重新计算的证据，不是义务来源；把它们的 hash 记入
+    ``source_artifact_hashes`` 会让每次证据更新都误报 ``stale``。
+    """
+    evidence_types = {"test_point_ir", "test_case_ir"}
+    return {
+        key: value
+        for key, value in artifacts.items()
+        if not key.startswith("coverage_")
+        and not key.startswith("review")
+        and key not in evidence_types
+    }
+
+
+def _build_coverage_artifact(
+    run: dict,
+    ledger: dict,
+    existing: object,
+    generated_at: str,
+) -> dict:
+    envelope = existing if isinstance(existing, dict) else {}
+    run_id = str(run.get("run_id") or "RUN")
+    artifact = dict(ledger)
+    artifact.update(
+        {
+            "artifact_id": envelope.get("artifact_id") or f"COB-IR-{run_id}",
+            "artifact_type": "coverage_obligation_ir",
+            "schema_version": "1.0",
+            "project_id": str(run.get("project_id") or "UNKNOWN"),
+            "task_id": str(run.get("task_id") or run_id),
+            "source_refs": envelope.get("source_refs")
+            or [
+                {
+                    "document": "coverage-catalog",
+                    "version": str(ledger.get("catalog_version") or "unknown"),
+                }
+            ],
+            "created_by": envelope.get("created_by") or "atd-tool-plane",
+            "created_at": envelope.get("created_at") or generated_at,
+            "version": envelope.get("version") or 1,
+            "status": envelope.get("status") or "draft",
+            "quality_status": envelope.get("quality_status") or "pending",
+            "lineage": envelope.get("lineage") or [],
+            "supersedes": envelope.get("supersedes"),
+        }
+    )
+    seal_artifact(artifact)
+    return artifact
+
+
+def _cmd_derive_obligations(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    source_artifacts = _coverage_source_artifacts(artifacts)
+    catalog_path = (
+        Path(args.catalog)
+        if args.catalog
+        else ROOT / "coverage" / "catalog.yaml"
+    )
+    try:
+        catalog = load_coverage_catalog(catalog_path)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        print(f"derive-obligations：{exc}", file=sys.stderr)
+        return 1
+
+    obligations = derive_obligations(source_artifacts, catalog)
+    generated_at = _run_created_at(run_dir)
+    ledger = build_ledger(
+        obligations,
+        source_artifacts,
+        catalog_version=str(catalog.get("catalog_version") or "unknown"),
+        generated_at=generated_at,
+        exclusions=collect_exclusions(source_artifacts),
+    )
+    existing = artifacts.get("coverage_obligation_ir")
+    artifact = _build_coverage_artifact(
+        _load_run_json(run_dir), ledger, existing, generated_at
+    )
+    output = (
+        Path(args.out)
+        if args.out
+        else run_dir / "artifacts" / "coverage-obligation-ir.json"
+    )
+    write_json_atomic(output, artifact)
+    print(json.dumps(artifact["summary"], ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_revalidate_coverage(args: argparse.Namespace) -> int:
+    """变更流水线的覆盖义务重验证：必要时从基线引入台账，然后重新调和。"""
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    if not isinstance(artifacts.get("coverage_obligation_ir"), dict):
+        baseline_dir = Path(args.baseline_dir) if args.baseline_dir else None
+        source = (
+            baseline_dir / "artifacts" / "coverage-obligation-ir.json"
+            if baseline_dir is not None
+            else None
+        )
+        if source is not None and source.is_file():
+            data = load_json(source)
+            write_json_atomic(
+                run_dir / "artifacts" / "coverage-obligation-ir.json", data
+            )
+            print(f"已从基线引入覆盖义务台账：{source}", file=sys.stderr)
+        else:
+            print(
+                "revalidate-coverage：变更运行没有覆盖义务台账，"
+                "且基线未提供 coverage-obligation-ir.json",
+                file=sys.stderr,
+            )
+            return 1
+    return _cmd_check_coverage(
+        argparse.Namespace(
+            run_dir=str(run_dir),
+            json=getattr(args, "json", False),
+            catalog=getattr(args, "catalog", None),
+            allow_uncovered=getattr(args, "allow_uncovered", False),
+        )
+    )
+
+
+def _cmd_merge_risk_obligations(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    existing = artifacts.get("coverage_obligation_ir")
+    if not isinstance(existing, dict):
+        print(
+            "merge-risk-obligations：未找到覆盖义务台账；"
+            "请先运行 derive-obligations",
+            file=sys.stderr,
+        )
+        return 1
+    catalog_path = (
+        Path(args.catalog)
+        if args.catalog
+        else ROOT / "coverage" / "catalog.yaml"
+    )
+    try:
+        catalog = load_coverage_catalog(catalog_path)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        print(f"merge-risk-obligations：{exc}", file=sys.stderr)
+        return 1
+
+    merged, stats = merge_risk_obligations(existing, artifacts, catalog)
+    artifact = _build_coverage_artifact(
+        _load_run_json(run_dir), merged, existing, _run_created_at(run_dir)
+    )
+    write_json_atomic(
+        run_dir / "artifacts" / "coverage-obligation-ir.json", artifact
+    )
+    append_event(
+        run_dir,
+        {
+            "event": "risk_obligations_merged",
+            "phase": "A7.5",
+            "added": stats["added"],
+            "raised": len(stats["raised"]),
+            "total": stats["total"],
+        },
+    )
+    print(
+        json.dumps(
+            {
+                "added": stats["added"],
+                "raised": stats["raised"],
+                "total": stats["total"],
+                "summary": artifact.get("summary", {}),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _cmd_check_coverage(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    existing = artifacts.get("coverage_obligation_ir")
+    if not isinstance(existing, dict):
+        print(
+            "check-coverage：未找到覆盖义务台账；请先运行 derive-obligations",
+            file=sys.stderr,
+        )
+        return 1
+
+    # 豁免必须在工具平面验签后应用；缺少密钥时 fail closed，不能把
+    # 原始 waiver 产物当成生效状态。
+    key = os.environ.get(LEDGER_KEY_ENV)
+    raw_waivers = collect_waivers(artifacts)
+    if raw_waivers and not key:
+        print(
+            f"check-coverage：存在豁免但未设置 {LEDGER_KEY_ENV}，"
+            "无法验证签名",
+            file=sys.stderr,
+        )
+        return 1
+    verified_waivers: list[dict] = []
+    for index, row in enumerate(raw_waivers):
+        label = str(
+            row.get("waiver_id")
+            or row.get("obligation_id")
+            or f"<waiver-{index}>"
+        )
+        errors = verify_waiver(row, existing, key=key)
+        if errors:
+            print(
+                f"check-coverage：{label} 豁免校验失败："
+                + "；".join(errors),
+                file=sys.stderr,
+            )
+            return 1
+        verified_waivers.append(row)
+
+    # 来源 hash 只比较派生时记录过的来源产物：既排除 coverage_* 台账/处置/
+    # 豁免，也排除后来才出现的测试点/用例产物；否则台账自身或证据产物
+    # 每次都会造成假 stale。
+    source_artifacts = _coverage_source_artifacts(artifacts)
+    recorded = existing.get("source_artifact_hashes")
+    if isinstance(recorded, dict) and recorded:
+        source_artifacts = {
+            key: value
+            for key, value in source_artifacts.items()
+            if key in recorded
+        }
+    source_hashes = _source_artifact_hashes(source_artifacts)
+    context = load_coverage_context(
+        artifacts,
+        verified_waivers=verified_waivers,
+        source_hashes=source_hashes,
+    )
+    artifact = _build_coverage_artifact(
+        _load_run_json(run_dir),
+        context["ledger"],
+        existing,
+        _run_created_at(run_dir),
+    )
+    write_json_atomic(
+        run_dir / "artifacts" / "coverage-obligation-ir.json", artifact
+    )
+
+    summary = artifact["summary"]
+    metrics = context["metrics"]
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "summary": summary,
+                    "metrics": metrics,
+                    "gaps": context["gaps"],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(
+            "覆盖义务："
+            f"总数 {summary['total']}，"
+            f"已覆盖 {summary['covered']}，"
+            f"点级覆盖 {summary['point_covered']}，"
+            f"待确认 {summary['pending']}，"
+            f"N/A {summary['not_applicable']}，"
+            f"豁免 {summary['waived']}，"
+            f"未覆盖 {summary['uncovered']}，"
+            f"失效 {summary['stale']}"
+        )
+        print(
+            "覆盖指标："
+            f"L2 点级 {metrics['point_obligation_coverage']:.1%}，"
+            f"用例证据 {metrics['obligation_evidence_coverage']:.1%}，"
+            "处置完整度 "
+            f"{metrics['obligation_disposition_completeness']:.1%}，"
+            f"L3 风险加权 {metrics['risk_coverage_weighted']:.1%}，"
+            f"L4 组合 {metrics['tuple_coverage']:.1%}"
+        )
+        print(f"覆盖缺口：{len(context['gaps'])} 条")
+
+    blocking = summary.get("stale", 0)
+    if not getattr(args, "allow_uncovered", False):
+        blocking += summary.get("uncovered", 0)
+    elif blocking:
+        print(
+            "check-coverage：预设计模式（--allow-uncovered）下 "
+            f"{summary.get('uncovered', 0)} 条未覆盖义务按预期保留",
+            file=sys.stderr,
+        )
+    return 1 if blocking else 0
+
+
+def _waiver_requests(data: object) -> list[dict]:
+    """归一化 approve-waiver 输入：单条请求或 requests/waivers 列表。"""
+    if isinstance(data, list):
+        return [item for item in data if isinstance(item, dict)]
+    if not isinstance(data, dict):
+        raise ValueError("豁免输入必须是对象或对象列表")
+    for key in ("requests", "waivers"):
+        if isinstance(data.get(key), list):
+            return [item for item in data[key] if isinstance(item, dict)]
+    if isinstance(data.get("waiver"), dict):
+        return [data["waiver"]]
+    if data.get("obligation_id"):
+        return [data]
+    raise ValueError("豁免输入缺少 obligation_id 或 requests/waivers 列表")
+
+
+def _cmd_approve_waiver(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    # 密钥只能来自操作员进程环境；代理环境不得注入，也不接受任何代理参数。
+    key = os.environ.get(LEDGER_KEY_ENV)
+    if not key:
+        print(
+            f"approve-waiver：未设置 {LEDGER_KEY_ENV}，拒绝在代理环境生成豁免",
+            file=sys.stderr,
+        )
+        return 1
+
+    artifacts = _load_artifacts(run_dir)
+    ledger = artifacts.get("coverage_obligation_ir")
+    if not isinstance(ledger, dict):
+        print(
+            "approve-waiver：未找到覆盖义务台账；请先运行 derive-obligations",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        requests = _waiver_requests(load_json(Path(args.input)))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"approve-waiver：{exc}", file=sys.stderr)
+        return 1
+
+    now = utc_now()
+    try:
+        waivers = [
+            create_waiver(request, ledger, key=key, now=now)
+            for request in requests
+        ]
+    except ValueError as exc:
+        print(f"approve-waiver：{exc}", file=sys.stderr)
+        return 1
+    if not waivers:
+        print("approve-waiver：输入不含任何豁免请求", file=sys.stderr)
+        return 1
+
+    run = _load_run_json(run_dir)
+    run_id = str(run.get("run_id") or "RUN")
+    operator = (
+        os.environ.get("USER")
+        or os.environ.get("USERNAME")
+        or "operator"
+    )
+
+    existing_artifact = artifacts.get("coverage_waiver")
+    existing_waivers = (
+        [
+            row for row in existing_artifact.get("waivers", [])
+            if isinstance(row, dict) and row.get("waiver_id")
+        ]
+        if isinstance(existing_artifact, dict)
+        else []
+    )
+    new_ids = [waiver["waiver_id"] for waiver in waivers]
+    if len(set(new_ids)) != len(new_ids):
+        print("approve-waiver：请求中存在重复 waiver_id", file=sys.stderr)
+        return 1
+    existing_ids = {row["waiver_id"] for row in existing_waivers}
+    duplicates = sorted(existing_ids & set(new_ids))
+    if duplicates:
+        print(
+            f"approve-waiver：waiver_id 已存在，拒绝覆盖：{duplicates}",
+            file=sys.stderr,
+        )
+        return 1
+    combined = existing_waivers + waivers
+    previous_version = 0
+    if isinstance(existing_artifact, dict):
+        candidate = existing_artifact.get("version")
+        if isinstance(candidate, int) and not isinstance(candidate, bool):
+            previous_version = candidate
+
+    artifact = dict(existing_artifact) if isinstance(existing_artifact, dict) else {}
+    artifact.update({
+        "artifact_id": artifact.get("artifact_id") or f"COV-WVR-{run_id}",
+        "artifact_type": "coverage_waiver",
+        "schema_version": "1.0",
+        "project_id": str(run.get("project_id") or "UNKNOWN"),
+        "task_id": str(run.get("task_id") or run_id),
+        "source_refs": [
+            {
+                "document": "coverage-waiver",
+                "waiver_ids": [waiver["waiver_id"] for waiver in combined],
+            }
+        ],
+        "created_by": artifact.get("created_by") or operator,
+        "created_at": artifact.get("created_at") or now,
+        "version": max(previous_version, 0) + 1,
+        "status": artifact.get("status") or "draft",
+        "quality_status": artifact.get("quality_status") or "pending",
+        "lineage": artifact.get("lineage") or [],
+        "supersedes": artifact.get("supersedes"),
+        "waivers": combined,
+    })
+    seal_artifact(artifact)
+    output = (
+        Path(args.out)
+        if args.out
+        else run_dir / "artifacts" / "coverage-waiver.json"
+    )
+    write_json_atomic(output, artifact)
+    append_event(
+        run_dir,
+        {
+            "event": "waiver_approved",
+            "phase": "operator",
+            "waiver_ids": new_ids,
+            "operator": operator,
+            # v1 只以 OS 用户 + HMAC key ID 标识批准人；不接角色注册表。
+            "identity_enforcement": "os_user_and_key_only",
+            "role_registry_enforced": False,
+        },
+    )
+    print(
+        json.dumps(
+            {
+                "waivers": new_ids,
+                "total": len(combined),
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def _cmd_review_obligations(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    artifacts = _load_artifacts(run_dir)
+    ledger = artifacts.get("coverage_obligation_ir")
+    if not isinstance(ledger, dict):
+        print(
+            "review-obligations：未找到覆盖义务台账；请先运行 derive-obligations",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        review_obligations = load_json(Path(args.input))
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(f"review-obligations：{exc}", file=sys.stderr)
+        return 1
+    if not isinstance(review_obligations.get("obligations"), list):
+        print(
+            "review-obligations：输入缺少 obligations 列表",
+            file=sys.stderr,
+        )
+        return 1
+
+    before = {
+        str(row.get("obligation_id"))
+        for row in ledger.get("obligations", []) or []
+        if isinstance(row, dict) and row.get("obligation_id")
+    }
+    merged = merge_reviewer_obligations(ledger, review_obligations)
+    after = {
+        str(row.get("obligation_id"))
+        for row in merged.get("obligations", []) or []
+        if isinstance(row, dict) and row.get("obligation_id")
+    }
+    seal_artifact(merged)
+    write_json_atomic(
+        run_dir / "artifacts" / "coverage-obligation-ir.json", merged
+    )
+    run = _load_run_json(run_dir)
+    merged_at = utc_now()
+    review_artifact = dict(review_obligations)
+    review_artifact.update({
+        "artifact_id": review_artifact.get("artifact_id")
+        or f"REV-OBL-{run.get('run_id') or 'RUN'}",
+        "artifact_type": "review_obligations",
+        "schema_version": review_artifact.get("schema_version") or "1.0",
+        "project_id": review_artifact.get("project_id")
+        or str(run.get("project_id") or "UNKNOWN"),
+        "task_id": review_artifact.get("task_id")
+        or str(run.get("task_id") or run.get("run_id") or "UNKNOWN"),
+        "source_refs": review_artifact.get("source_refs")
+        or [{"document": "review-obligations"}],
+        "created_by": review_artifact.get("created_by") or "independent-reviewer",
+        "created_at": review_artifact.get("created_at")
+        or str(run.get("created_at") or merged_at),
+        "version": review_artifact.get("version") or 1,
+        "status": review_artifact.get("status") or "draft",
+        "quality_status": review_artifact.get("quality_status") or "pending",
+        "lineage": review_artifact.get("lineage") or [],
+        "supersedes": review_artifact.get("supersedes"),
+        "merged_at": merged_at,
+        "merge_audit": "review_obligations_merged",
+        "merged_obligation_count": len(after),
+    })
+    seal_artifact(review_artifact)
+    write_json_atomic(
+        run_dir / "artifacts" / "review-obligations.json", review_artifact
+    )
+    appended_event = append_event(
+        run_dir,
+        {
+            "event": "review_obligations_merged",
+            "phase": "A5.5",
+            "reviewer_obligations": len(review_obligations["obligations"]),
+            "added": len(after - before),
+            "total": len(after),
+        },
+    )
+    print(
+        json.dumps(
+            {
+                "added": len(after - before),
+                "total": len(after),
+                "event": appended_event["event"],
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def _cmd_sanitize_review_input(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    output_dir = (
+        Path(args.out) if args.out else run_dir / "review-input"
+    )
+    catalog_path = (
+        Path(args.catalog)
+        if args.catalog
+        else ROOT / "coverage" / "catalog.yaml"
+    )
+    try:
+        manifest = sanitize_review_input(
+            run_dir, output_dir, catalog_path
+        )
+    except (OSError, ValueError) as exc:
+        print(f"sanitize-review-input：{exc}", file=sys.stderr)
+        return 1
+
+    run = _load_run_json(run_dir)
+    run_id = str(run.get("run_id") or "RUN")
+    artifact = {
+        "artifact_id": f"REVIEW-INPUT-{run_id}",
+        "artifact_type": "review_input_manifest",
+        "schema_version": "1.0",
+        "project_id": str(run.get("project_id") or "UNKNOWN"),
+        "task_id": str(run.get("task_id") or run_id),
+        "source_refs": [
+            {"document": "review-input", "path": str(output_dir)}
+        ],
+        "created_by": "atd-tool-plane",
+        "created_at": str(run.get("created_at") or "1970-01-01T00:00:00Z"),
+        "version": 1,
+        "status": "draft",
+        "quality_status": "pending",
+        "lineage": [],
+        "supersedes": None,
+        **manifest,
+    }
+    seal_artifact(artifact)
+    write_json_atomic(
+        run_dir / "artifacts" / "review-input-manifest.json", artifact
+    )
+    print(
+        json.dumps(
+            {
+                "files": len(manifest["files"]),
+                "excluded": len(manifest["excluded_files"]),
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def _load_run_json(run_dir: Path) -> dict:
+    run_path = run_dir / "run.json"
+    return load_json(run_path) if run_path.exists() else {}
+
+
+def _load_run_metadata(run_dir: Path) -> tuple[dict | None, str | None]:
+    """为门禁/规则读取 run.json；缺失返回 None，损坏返回显式错误。"""
+    run_path = Path(run_dir) / "run.json"
+    if not run_path.exists():
+        return None, None
+    try:
+        data = load_json(run_path)
+    except (OSError, ValueError) as exc:
+        return None, f"run.json：JSON 无效（{exc}）"
+    if not isinstance(data, dict):
+        # 合法 JSON 但不是对象：拒绝继续评估（fail closed）。
+        return None, "run.json：顶层必须是对象"
+    return data, None
+
+
+def _artifacts_with_run_metadata(
+    run_dir: Path,
+) -> tuple[dict | None, str | None]:
+    """加载产物并注入 run.json；run.json 损坏时拒绝继续评估。"""
+    artifacts = _load_artifacts(run_dir)
+    run, error = _load_run_metadata(run_dir)
+    if error is not None:
+        return None, error
+    if run is not None:
+        # 空对象也是“已声明无 profile”，仍需注入以表明 run.json 在场。
+        artifacts["run"] = run
+    return artifacts, None
+
+
+def _run_created_at(run_dir: Path) -> str:
+    created_at = _load_run_json(run_dir).get("created_at")
+    if isinstance(created_at, str) and created_at:
+        return created_at
+    # 固定回退值保证重复生成得到字节稳定的台账与 waiver digest。
+    return "1970-01-01T00:00:00Z"
 
 
 def _cmd_init_run(args: argparse.Namespace) -> int:
@@ -168,7 +807,10 @@ def _cmd_build_traceability(args: argparse.Namespace) -> int:
 
 def _cmd_check_gate(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir)
-    artifacts = _load_artifacts(run_dir)
+    artifacts, run_error = _artifacts_with_run_metadata(run_dir)
+    if run_error is not None:
+        print(run_error, file=sys.stderr)
+        return 1
     result = check_gate(args.gate, artifacts)
     write_json_atomic(run_dir / "gates" / f"{result['gate']}.json", result)
     record_gate(run_dir, result["gate"], result["status"])
@@ -780,7 +1422,10 @@ def _cmd_check_rules(args: argparse.Namespace) -> int:
     scopes = args.scope or list(SCOPES)
     facts = set(args.facts) if args.facts else None
     selected, _ = select_rules_layered(effective, scopes, facts)
-    artifacts = _load_artifacts(run_dir)
+    artifacts, run_error = _artifacts_with_run_metadata(run_dir)
+    if run_error is not None:
+        print(run_error, file=sys.stderr)
+        return 1
     errors: list[str] = []
     for rule in selected:
         errors.extend(check_rule_compliance(rule, artifacts))
@@ -1030,6 +1675,73 @@ def build_parser() -> argparse.ArgumentParser:
     render_parser = subparsers.add_parser("render-doc", help="渲染设计文档")
     render_parser.add_argument("--run-dir", required=True)
     render_parser.set_defaults(func=_cmd_render_doc)
+
+    derive_obligations_parser = subparsers.add_parser(
+        "derive-obligations", help="从来源 IR 生成覆盖义务台账"
+    )
+    derive_obligations_parser.add_argument("--run-dir", required=True)
+    derive_obligations_parser.add_argument("--catalog")
+    derive_obligations_parser.add_argument("--out")
+    derive_obligations_parser.set_defaults(func=_cmd_derive_obligations)
+
+    merge_risk_parser = subparsers.add_parser(
+        "merge-risk-obligations",
+        help="A7 后合并 Risk IR，抬升风险层并补充高风险义务",
+    )
+    merge_risk_parser.add_argument("--run-dir", required=True)
+    merge_risk_parser.add_argument("--catalog")
+    merge_risk_parser.set_defaults(func=_cmd_merge_risk_obligations)
+
+    check_coverage_parser = subparsers.add_parser(
+        "check-coverage", help="调和覆盖义务并计算覆盖指标"
+    )
+    check_coverage_parser.add_argument("--run-dir", required=True)
+    check_coverage_parser.add_argument("--json", action="store_true")
+    check_coverage_parser.add_argument(
+        "--allow-uncovered", "--pre-design", dest="allow_uncovered",
+        action="store_true",
+        help="预设计阶段：uncovered 不算失败，仅 stale 阻塞",
+    )
+    check_coverage_parser.set_defaults(func=_cmd_check_coverage)
+
+    revalidate_parser = subparsers.add_parser(
+        "revalidate-coverage",
+        help="变更流水线：从基线引入台账后重验证覆盖义务",
+    )
+    revalidate_parser.add_argument("--run-dir", required=True)
+    revalidate_parser.add_argument("--baseline-dir")
+    revalidate_parser.add_argument("--json", action="store_true")
+    revalidate_parser.add_argument(
+        "--allow-uncovered", "--pre-design", dest="allow_uncovered",
+        action="store_true",
+        help="预设计阶段：uncovered 不算失败，仅 stale 阻塞",
+    )
+    revalidate_parser.set_defaults(func=_cmd_revalidate_coverage)
+
+    approve_waiver_parser = subparsers.add_parser(
+        "approve-waiver",
+        help="在独立操作员进程签署覆盖豁免（需要 ATD_LEDGER_KEY）",
+    )
+    approve_waiver_parser.add_argument("--run-dir", required=True)
+    approve_waiver_parser.add_argument("--input", required=True)
+    approve_waiver_parser.add_argument("--out")
+    approve_waiver_parser.set_defaults(func=_cmd_approve_waiver)
+
+    review_obligations_parser = subparsers.add_parser(
+        "review-obligations", help="把评审员独立推导的义务并入台账"
+    )
+    review_obligations_parser.add_argument("--run-dir", required=True)
+    review_obligations_parser.add_argument("--input", required=True)
+    review_obligations_parser.set_defaults(func=_cmd_review_obligations)
+
+    sanitize_review_parser = subparsers.add_parser(
+        "sanitize-review-input",
+        help="生成独立评审的净化输入目录与清单",
+    )
+    sanitize_review_parser.add_argument("--run-dir", required=True)
+    sanitize_review_parser.add_argument("--out")
+    sanitize_review_parser.add_argument("--catalog")
+    sanitize_review_parser.set_defaults(func=_cmd_sanitize_review_input)
 
     plan_parser = subparsers.add_parser("plan", help="计算下一批 DAG 任务")
     plan_parser.add_argument("--run-dir", required=True)

@@ -9,6 +9,8 @@ agent:
   skills:
     required:
       - test-point-design
+      - coverage-obligation-derivation
+      - test-design-checklist
       - coverage-analysis
     optional: []
   rules:
@@ -24,6 +26,7 @@ agent:
       - business_rule_ir
       - strategy_ir
       - test_model_ir
+      - coverage_obligation_ir
       - experience_context
       - applicable_rules
     exclude:

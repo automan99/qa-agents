@@ -49,11 +49,43 @@ def _artifact_errors(artifacts: dict[str, dict]) -> list[str]:
     return errors
 
 
+def _load_run_metadata(run_dir: Path) -> dict:
+    path = Path(run_dir) / "run.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def requires_obligation_ledger(
+    run_metadata: dict, artifacts: dict[str, dict]
+) -> bool:
+    """v2 运行（显式 profile 或 test_case_ir 2.0）必须带覆盖义务台账。"""
+    profile = (
+        run_metadata.get("coverage_profile")
+        if isinstance(run_metadata, dict)
+        else None
+    )
+    if profile == "legacy":
+        return False
+    if profile == "obligation-v1":
+        return True
+    test_case_ir = artifacts.get("test_case_ir")
+    return (
+        isinstance(test_case_ir, dict)
+        and str(test_case_ir.get("schema_version")) == "2.0"
+    )
+
+
 def evaluate_sample(
     sample_id: str, run_dir: Path, thresholds: dict, kind: str = "design"
 ) -> dict:
     artifacts = load_run_artifacts(run_dir)
     errors = _artifact_errors(artifacts)
+    run_metadata = _load_run_metadata(run_dir)
     if kind == "change":
         required = list(CHANGE_REQUIRED_ARTIFACTS)
         gates_to_check = CHANGE_GATES
@@ -63,10 +95,24 @@ def evaluate_sample(
     for artifact_type in required:
         if artifact_type not in artifacts:
             errors.append(f"missing artifact: {artifact_type}")
+    if (
+        requires_obligation_ledger(run_metadata, artifacts)
+        and "coverage_obligation_ir" not in artifacts
+        and "coverage_obligation_ir" not in required
+    ):
+        errors.append(
+            "missing artifact: coverage_obligation_ir"
+            "（v2 运行必须提供覆盖义务台账）"
+        )
+
+    gate_artifacts = dict(artifacts)
+    if run_metadata:
+        # 让门禁读取 run.json 的 coverage_profile（legacy 跳过 v2 规则）。
+        gate_artifacts["run"] = run_metadata
 
     gates: dict[str, str] = {}
     for gate in gates_to_check:
-        result = check_gate(gate, artifacts)
+        result = check_gate(gate, gate_artifacts)
         gates[gate] = result["status"]
         if result["status"] != "pass":
             errors.append(

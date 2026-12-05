@@ -1,0 +1,15 @@
+id: TRAP-REVIEW-001
+kind: design
+trap_family: decision
+description: 设计侧台账完整，但评审员独立发现跨模块（退款/库存）义务未处置。
+artifact_path: artifacts/coverage-obligation-ir.json
+coverage_expectations:
+  obligation_count_min: 3
+  required_families: [state, decision]
+  critical_obligations_all_covered: true
+  disposition_completeness: 1.0
+  expected_threshold_failures:
+    - obligation_disposition_completeness
+    - obligation_evidence_coverage
+    - risk_closure_weighted
+  reviewer_obligations_unaddressed_min: 2

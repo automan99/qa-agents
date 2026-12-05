@@ -1,0 +1,18 @@
+id: QA-GOV-008
+name: 豁免与台账摘要一致
+scope: global
+category: governance
+priority: 93
+type: mandatory
+condition:
+  - artifact_contains_coverage_waiver
+instruction:
+  - 豁免必须包含 ledger_digest
+  - 台账提供当前摘要时，两者必须一致
+validation:
+  - waiver_digest_matches
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

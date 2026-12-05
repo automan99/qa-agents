@@ -7,8 +7,11 @@
 ## 必读
 
 - `${PLUGIN_ROOT}/skills/test-strategy/SKILL.md`
+- `${PLUGIN_ROOT}/skills/coverage-obligation-derivation/SKILL.md`
+- `${PLUGIN_ROOT}/skills/test-design-checklist/SKILL.md`
 - `${PLUGIN_ROOT}/schemas/strategy-ir.schema.json`
 - `${PLUGIN_ROOT}/schemas/method-selection.schema.json`
+- `${PLUGIN_ROOT}/coverage/catalog.yaml`（只读，用于对齐覆盖项与风险分层）
 - `${PLUGIN_ROOT}/methods/catalog.json`
 - 适用的全局/项目规则。
 
@@ -37,6 +40,12 @@
 
 - 每个已选方法都需要与需求或风险挂钩的理由。
 - 每个不适用的方法都需要说明原因。
+- `coverage_targets` 不得低于 `coverage/catalog.yaml` 的风险分层最低要求；只能升高，
+  不能降低。N/A/pending 政策要与台账处置语义一致。
+- 不得自报覆盖率，也不得跳过任何适用覆盖项。覆盖率数字只来自工具（`check-coverage`），
+  策略只声明目标和政策。
+- HIGH/CRITICAL 的 N/A 只能提出候选，必须由人工豁免流程批准；不要把“想不出测试”
+  写成 N/A。
 - 绝不臆造来源中不存在的阈值、超时或限制。
 - 未定义的限制放进 `pending_items`，别当作既成事实写进策略。宁可少选一个方法，也不要凑数。
 - 输出 `status: draft`、`quality_status: pending`。

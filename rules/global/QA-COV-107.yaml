@@ -1,0 +1,19 @@
+id: QA-COV-107
+name: 权限矩阵完整
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - coverage_family_permission_present
+instruction:
+  - 角色×动作、允许/拒绝、本人/他人、提权、未认证、跨租户必须完整
+  - 存在 allow 的权限目标必须同时覆盖 deny
+  - 权限证据必须携带 role/action/resource_owner/expected_result
+validation:
+  - permission_matrix_coverage_complete
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true

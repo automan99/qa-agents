@@ -68,6 +68,26 @@ class BuildTest(unittest.TestCase):
             self.assertIn("Grep", retriever)
             self.assertIn("Glob", retriever)
 
+    def test_build_includes_coverage_catalog(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "dist"
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "build.py"),
+                    "--target",
+                    "claude-code",
+                    "--out",
+                    str(out),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertTrue(
+                (out / "claude-code" / "coverage" / "catalog.yaml").exists()
+            )
+
     def test_build_all_creates_dsh_skeleton(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "dist"

@@ -1,0 +1,19 @@
+id: QA-COV-102
+name: covered 义务必须有匹配证据
+scope: global
+category: coverage
+priority: 100
+type: mandatory
+condition:
+  - artifact_contains_coverage_ledger
+instruction:
+  - covered 义务必须有用例级 coverage_evidence
+  - 证据必须逐字段匹配 required_evidence（equals/enum/present/non_empty/regex）
+  - 禁止用一个宽泛证据对象代表多条义务
+validation:
+  - covered_obligation_has_evidence
+risk_tiers: [CRITICAL, HIGH, MEDIUM, LOW]
+schema_versions: ["2.0"]
+severity: blocker
+version: 1.0.0
+enabled: true
