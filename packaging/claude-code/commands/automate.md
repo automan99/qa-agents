@@ -13,8 +13,9 @@ argument-hint: --run-dir <run> [--project NAME] [--task ID] [--code-root DIR] [-
 - 生成代码只写入 run-local staging workspace（默认 `<run_dir>/workspace/code`），
   **不写入目标仓库**。
 - 发布（E-G5）不属于本命令；是否、何时把代码迁入目标仓库由后续阶段决定。
-- `pytest` / `lingce` 执行尚未接线；本命令在静态校验和门禁后停止。
-  报告时不得声称测试已运行或通过。
+- 本命令在静态校验和门禁后停止。**本地 pytest 执行已可通过 `/automation-run` 进行**
+  （需 Python + pytest 运行时）；`lingce` 与 browser/desktop/mcp 场景仍未接线。
+  报告时不得在静态链里声称测试已运行或通过。
 
 ## 前置条件
 
@@ -146,6 +147,19 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
   高风险 stub 是阻断；低风险 stub 只是警告。
 - 失败时报告 `blockers` 并停止。不要因为“只是骨架”就绕过门禁。
 
+## 8. 执行（E8–E9，`/automation-run`）
+
+E-G2 通过后，若用户要求执行测试，改用 `/automation-run --run-dir "<run_dir>"`：
+
+- 先 `preflight-execution --provider pytest-local` 做环境预检；
+- 预检失败时报告 `blocking` 并停止，**不执行、不声称测试已运行**；
+- 预检通过后 `execute-automation --provider pytest-local` 执行并写
+  `execution-report-ir.json`，再用 `check-automation-gate --gate E-G3` 判定；
+- 退出码 0 不代表测试通过，通过/失败由 E-G3 决定。
+
+在没有 pytest 的环境里，`--provider mock-pytest` 与 `--allow-mock` **只用于
+conformance/测试**，真实保障不得使用。本版本只执行本地 pytest 的 `common` 场景。
+
 ## 最终报告
 
 报告：
@@ -157,5 +171,5 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
 - `sync-automation-code` 的更新/未变数量，以及 `code-manifest.json` 中已实现与仍为
   stub 的产物数量；
 - `validate-code` 的状态，E-G1 与 E-G2 的状态及阻断/警告；
-- 明确写出：代码只在 staging workspace，**没有发布到目标仓库**，**没有执行任何测试**；
-  执行（pytest/lingce）和发布（E-G5）仍未接线。
+- 明确写出：代码只在 staging workspace，**没有发布到目标仓库**，本命令**没有执行任何测试**；
+  执行本地 pytest 请用 `/automation-run`（需 Python + pytest），发布（E-G5）仍未接线。

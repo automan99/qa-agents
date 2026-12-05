@@ -1070,16 +1070,86 @@ export const TOOL_SPECS = [
     },
   },
   {
+    name: 'atd_preflight_execution',
+    description:
+      '运行执行环境预检（Python/pytest/代码根），写 preflight-report-ir；默认 provider 为 pytest-local。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      provider: {
+        type: 'string',
+        description: 'mock-pytest 或 pytest-local（默认 pytest-local）',
+      },
+      code_root: { type: 'string', description: '可选代码根目录' },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = ['preflight-execution', '--run-dir', args.run_dir]
+      pushOptional(argv, '--provider', args.provider)
+      pushOptional(argv, '--code-root', args.code_root)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_execute_automation',
+    description:
+      '按 automation-plan-ir 执行测试并写 execution-report-ir；默认 mock-pytest（仅契约/门禁演示），真实执行必须显式 provider=pytest-local。预检失败时不写执行报告。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      provider: {
+        type: 'string',
+        description: 'mock-pytest（默认）或 pytest-local',
+      },
+      code_root: { type: 'string', description: '可选代码根目录' },
+      mock_results: {
+        type: 'string',
+        description: 'mock-pytest 的逐用例结果文件（JSON 数组或 {results:[...]}）',
+      },
+      timeout_ms: { type: 'number', description: '执行超时毫秒数' },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = ['execute-automation', '--run-dir', args.run_dir]
+      pushOptional(argv, '--provider', args.provider)
+      pushOptional(argv, '--code-root', args.code_root)
+      pushOptional(argv, '--mock-results', args.mock_results)
+      if (typeof args.timeout_ms === 'number') {
+        argv.push('--timeout-ms', String(args.timeout_ms))
+      }
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_record_execution',
+    description:
+      '把一份原始执行结果 JSON 规范化并写 execution-report-ir；不做通过判定，E-G3 决定门禁。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      raw: { type: 'string', required: true, description: '原始执行结果 JSON 路径' },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = ['record-execution', '--run-dir', args.run_dir, '--raw', args.raw]
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
     name: 'atd_check_automation_gate',
     description:
-      '运行自动化门禁 E-G1（设计侧）或 E-G2（代码侧），写 gates/<gate>.json 并登记 run.json.gates。',
+      '运行自动化门禁 E-G1（设计侧）、E-G2（代码侧）或 E-G3（执行侧），写 gates/<gate>.json 并登记 run.json.gates。allow_mock 只用于 conformance/测试，真实保障不得开启。',
     parameters: {
       gate: {
         type: 'string',
         required: true,
-        description: 'E-G1 或 E-G2',
+        description: 'E-G1、E-G2 或 E-G3',
       },
       run_dir: { type: 'string', required: true },
+      allow_mock: {
+        type: 'boolean',
+        description: '仅 conformance/测试使用；真实保障不得用于放行 mock 证据',
+      },
       json: { type: 'boolean', description: '输出 JSON' },
     },
     buildArgs(args) {
@@ -1090,6 +1160,7 @@ export const TOOL_SPECS = [
         '--run-dir',
         args.run_dir,
       ]
+      if (args.allow_mock === true) argv.push('--allow-mock')
       if (args.json !== false) argv.push('--json')
       return argv
     },
