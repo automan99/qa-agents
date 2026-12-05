@@ -729,7 +729,7 @@ export function answerDecision(
         ok: false,
         error: error.code,
         message: error.message,
-        decision: error.decision,
+        ...(error.decision ? { decision: error.decision } : {}),
       };
     }
     throw error;
