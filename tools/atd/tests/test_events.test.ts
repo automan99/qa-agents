@@ -44,6 +44,7 @@ test('event kinds are exact', () => {
     [
       'artifact_written',
       'decision_required',
+      'decision_resolved',
       'gate_evaluated',
       'module_finished',
       'module_started',

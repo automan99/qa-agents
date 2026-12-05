@@ -1,6 +1,10 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { isDict } from './common.js';
+import { isDict, loadJson, utcNow, writeJsonAtomic } from './common.js';
+import { emitEvent } from './events.js';
+import { LockTimeout, runLock } from './locking.js';
 
 export type DecisionKind = 'clarify' | 'choose' | 'confirm';
 export type DecisionStatus = 'open' | 'answered' | 'expired' | 'cancelled';
@@ -214,4 +218,312 @@ export function validateDecisionRecord(value: unknown): DecisionRecord {
   }
 
   return record as unknown as DecisionRecord;
+}
+
+export interface AskDecisionInput {
+  id?: string;
+  phase: string;
+  agent?: string | null;
+  kind: DecisionKind;
+  question: string;
+  context?: string | null;
+  options?: DecisionOption[];
+  allowCustom?: boolean;
+  blocking?: boolean;
+  dedupeKey?: string | null;
+  sourceRefs?: Array<Record<string, unknown>>;
+  expiresAt?: string | null;
+}
+
+export interface ListDecisionsResult {
+  items: DecisionRecord[];
+  errors: string[];
+}
+
+export function decisionsDir(runDir: string): string {
+  return join(runDir, 'decisions');
+}
+
+function runMetadata(runDir: string): { run_id: string; project_id: string } {
+  const path = join(runDir, 'run.json');
+  if (!existsSync(path)) {
+    throw new DecisionError('invalid_request', `缺少 run.json：${path}`);
+  }
+  let run: Record<string, unknown>;
+  try {
+    run = loadJson(path);
+  } catch (error) {
+    throw new DecisionError(
+      'invalid_request',
+      `run.json 不可读：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const runId = typeof run['run_id'] === 'string' ? run['run_id'] : '';
+  const projectId =
+    typeof run['project_id'] === 'string' ? run['project_id'] : '';
+  if (!runId || !projectId) {
+    throw new DecisionError('invalid_request', 'run.json 缺少 run_id/project_id');
+  }
+  return { run_id: runId, project_id: projectId };
+}
+
+function readRecord(runDir: string, id: string): DecisionRecord {
+  const path = decisionPath(runDir, id);
+  if (!existsSync(path)) {
+    throw new DecisionError('unknown_decision', `未知决策：${id}`);
+  }
+  let data: unknown;
+  try {
+    data = loadJson(path);
+  } catch (error) {
+    throw new DecisionError(
+      'io_error',
+      `决策记录不可读：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return validateDecisionRecord(data);
+}
+
+export function effectiveStatus(
+  record: DecisionRecord,
+  now = Date.now(),
+): DecisionStatus {
+  if (record.status === 'open' && record.expires_at !== null) {
+    const expiry = Date.parse(record.expires_at);
+    if (!Number.isNaN(expiry) && expiry <= now) {
+      return 'expired';
+    }
+  }
+  return record.status;
+}
+
+function withEffectiveStatus(
+  record: DecisionRecord,
+  now = Date.now(),
+): DecisionRecord {
+  const status = effectiveStatus(record, now);
+  return status === record.status ? record : { ...record, status };
+}
+
+function sanitizePhase(phase: string): string {
+  const value = phase.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 24);
+  return value || 'RUN';
+}
+
+function compactUtc(): string {
+  return utcNow().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+}
+
+function generateId(phase: string): string {
+  return `DEC-${sanitizePhase(phase)}-${compactUtc()}-${randomBytes(2).toString('hex')}`;
+}
+
+function locked(runDir: string): never {
+  throw new DecisionError('locked', `等待运行锁超时：${runDir}`);
+}
+
+export function askDecision(
+  runDir: string,
+  input: AskDecisionInput,
+): DecisionRecord {
+  try {
+    return runLock(runDir, { timeout: 2 }, () => {
+      const meta = runMetadata(runDir);
+      if (input.dedupeKey) {
+        const existing = listDecisions(runDir, { status: 'open' }).items.find(
+          (item) => item.dedupe_key === input.dedupeKey,
+        );
+        if (existing) {
+          return existing;
+        }
+      }
+
+      const options = (input.options ?? []).map((option) => ({ ...option }));
+      const allowCustom = input.allowCustom === true;
+      if (input.kind === 'confirm' && options.length === 0 && !allowCustom) {
+        throw new DecisionError(
+          'invalid_request',
+          'confirm 决策需要选项或允许自由文本',
+        );
+      }
+
+      let id: string;
+      if (input.id) {
+        validateDecisionId(input.id);
+        if (existsSync(decisionPath(runDir, input.id))) {
+          throw new DecisionError('invalid_request', `决策已存在：${input.id}`);
+        }
+        id = input.id;
+      } else {
+        id = generateId(input.phase);
+        while (existsSync(decisionPath(runDir, id))) {
+          id = generateId(input.phase);
+        }
+      }
+
+      const record: DecisionRecord = {
+        schema_version: '1.0',
+        decision_id: id,
+        run_id: meta.run_id,
+        project_id: meta.project_id,
+        phase: input.phase,
+        agent: input.agent ?? null,
+        kind: input.kind,
+        question: input.question,
+        context: input.context ?? null,
+        options,
+        allow_custom: allowCustom,
+        blocking: input.blocking !== false,
+        dedupe_key: input.dedupeKey ?? null,
+        source_refs: (input.sourceRefs ?? []).map((ref) => ({ ...ref })),
+        status: 'open',
+        answer: null,
+        answered_via: null,
+        answered_by: null,
+        created_at: utcNow(),
+        answered_at: null,
+        expires_at: input.expiresAt ?? null,
+        consumed_at: null,
+      };
+      validateDecisionRecord(record);
+      writeJsonAtomic(decisionPath(runDir, id), record);
+      emitEvent(runDir, 'decision_required', {
+        phase: record.phase,
+        agent: record.agent,
+        message: record.question,
+        decision_id: record.decision_id,
+        kind: record.kind,
+      });
+      return record;
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) {
+      locked(runDir);
+    }
+    throw error;
+  }
+}
+
+export function listDecisions(
+  runDir: string,
+  options: { status?: DecisionStatus | 'all' } = {},
+): ListDecisionsResult {
+  const directory = decisionsDir(runDir);
+  const items: DecisionRecord[] = [];
+  const errors: string[] = [];
+  if (!existsSync(directory)) {
+    return { items, errors };
+  }
+  let names: string[];
+  try {
+    names = readdirSync(directory)
+      .filter((name) => name.endsWith('.json'))
+      .sort();
+  } catch (error) {
+    errors.push(
+      `decisions/: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return { items, errors };
+  }
+  for (const name of names) {
+    try {
+      const record = validateDecisionRecord(loadJson(join(directory, name)));
+      const item = withEffectiveStatus(record);
+      if (
+        !options.status ||
+        options.status === 'all' ||
+        item.status === options.status
+      ) {
+        items.push(item);
+      }
+    } catch (error) {
+      errors.push(
+        `${name}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  items.sort(
+    (a, b) =>
+      a.created_at.localeCompare(b.created_at) ||
+      a.decision_id.localeCompare(b.decision_id),
+  );
+  return { items, errors };
+}
+
+export function getDecision(runDir: string, id: string): DecisionRecord {
+  return withEffectiveStatus(readRecord(runDir, id));
+}
+
+export function consumeDecision(
+  runDir: string,
+  id: string,
+  _by: string | null = null,
+): DecisionRecord {
+  try {
+    return runLock(runDir, { timeout: 2 }, () => {
+      const record = readRecord(runDir, id);
+      if (effectiveStatus(record) !== 'answered') {
+        throw new DecisionError(
+          'invalid_request',
+          '只能消费已回答的决策',
+          record,
+        );
+      }
+      if (record.consumed_at) {
+        return record;
+      }
+      const updated: DecisionRecord = { ...record, consumed_at: utcNow() };
+      writeJsonAtomic(decisionPath(runDir, id), updated);
+      return updated;
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) {
+      locked(runDir);
+    }
+    throw error;
+  }
+}
+
+export function cancelDecision(
+  runDir: string,
+  id: string,
+  reason: string | null = null,
+): DecisionRecord {
+  try {
+    return runLock(runDir, { timeout: 2 }, () => {
+      const record = readRecord(runDir, id);
+      const status = effectiveStatus(record);
+      if (status !== 'open' && status !== 'expired') {
+        throw new DecisionError(
+          'invalid_request',
+          '只能取消 open/expired 的决策',
+          record,
+        );
+      }
+      const updated: DecisionRecord = {
+        ...record,
+        status: 'cancelled',
+        answer: null,
+        answered_via: null,
+        answered_by: null,
+        answered_at: null,
+      };
+      writeJsonAtomic(decisionPath(runDir, id), updated);
+      emitEvent(runDir, 'decision_resolved', {
+        phase: updated.phase,
+        agent: updated.agent,
+        status: 'cancelled',
+        message: reason ?? '已取消',
+        decision_id: updated.decision_id,
+        kind: updated.kind,
+        via: 'tool',
+      });
+      return updated;
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) {
+      locked(runDir);
+    }
+    throw error;
+  }
 }

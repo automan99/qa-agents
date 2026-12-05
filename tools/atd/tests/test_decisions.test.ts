@@ -1,14 +1,22 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { readEvents } from '../audit.js';
 import {
   DecisionError,
+  askDecision,
+  cancelDecision,
+  consumeDecision,
   decisionPath,
+  getDecision,
+  listDecisions,
   validateDecisionId,
   validateDecisionRecord,
 } from '../decisions.js';
-import { repoPath } from './helpers.js';
+import { initRun } from '../init_run.js';
+import { repoPath, tempDir } from './helpers.js';
 
 function sample(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -80,4 +88,87 @@ test('decision schema is valid JSON and pins the id fields', () => {
   assert.equal(schema.$id, 'decision-record.schema.json');
   assert.ok(schema.required.includes('decision_id'));
   assert.ok(schema.required.includes('status'));
+});
+
+async function makeRun(
+  t: { after: (fn: () => void) => void },
+): Promise<string> {
+  const dir = await tempDir(t as never);
+  const doc = join(dir.path, 'prd.md');
+  writeFileSync(doc, '# PRD', 'utf8');
+  return initRun(join(dir.path, '.atd'), 'P1', 'RUN-1', [doc]);
+}
+
+test('ask creates a record and a decision_required event', async (t) => {
+  const runDir = await makeRun(t);
+  const decision = askDecision(runDir, {
+    phase: 'A1',
+    agent: 'requirement-analyzer',
+    kind: 'clarify',
+    question: 'R-07 的退款时限？',
+    options: [{ id: '7d', label: '7 天' }],
+    allowCustom: true,
+  });
+  assert.equal(decision.status, 'open');
+  assert.equal(decision.run_id, 'RUN-1');
+  const events = readEvents(runDir);
+  assert.equal(events.at(-1)?.['event'], 'decision_required');
+  assert.equal(events.at(-1)?.['decision_id'], decision.decision_id);
+});
+
+test('dedupe key returns the existing open decision', async (t) => {
+  const runDir = await makeRun(t);
+  const first = askDecision(runDir, {
+    phase: 'A1', kind: 'clarify', question: 'Q', dedupeKey: 'A1:cf:1',
+  });
+  const second = askDecision(runDir, {
+    phase: 'A1', kind: 'clarify', question: 'Q2', dedupeKey: 'A1:cf:1',
+  });
+  assert.equal(second.decision_id, first.decision_id);
+  assert.equal(listDecisions(runDir).items.length, 1);
+});
+
+test('confirm without options or custom is rejected', async (t) => {
+  const runDir = await makeRun(t);
+  assert.throws(
+    () => askDecision(runDir, {
+      phase: 'A5', kind: 'confirm', question: '继续？',
+    }),
+    (error: unknown) =>
+      error instanceof DecisionError && error.code === 'invalid_request',
+  );
+});
+
+test('list filters, cancel, corrupt files', async (t) => {
+  const runDir = await makeRun(t);
+  const decision = askDecision(runDir, {
+    phase: 'A1', kind: 'clarify', question: 'Q',
+    options: [{ id: 'yes', label: '是' }],
+  });
+  assert.equal(listDecisions(runDir, { status: 'open' }).items.length, 1);
+  const cancelled = cancelDecision(runDir, decision.decision_id, 'run aborted');
+  assert.equal(cancelled.status, 'cancelled');
+  mkdirSync(join(runDir, 'decisions'), { recursive: true });
+  writeFileSync(join(runDir, 'decisions', 'DEC-BAD.json'), '{bad', 'utf8');
+  const listed = listDecisions(runDir, { status: 'all' });
+  assert.equal(listed.errors.length, 1);
+});
+
+test('expired decisions are reported as expired', async (t) => {
+  const runDir = await makeRun(t);
+  const decision = askDecision(runDir, {
+    phase: 'A1', kind: 'clarify', question: 'Q',
+    options: [{ id: 'yes', label: '是' }],
+    expiresAt: '2000-01-01T00:00:00Z',
+  });
+  assert.equal(getDecision(runDir, decision.decision_id).status, 'expired');
+});
+
+test('unknown decision id throws unknown_decision', async (t) => {
+  const runDir = await makeRun(t);
+  assert.throws(
+    () => getDecision(runDir, 'DEC-MISSING'),
+    (error: unknown) =>
+      error instanceof DecisionError && error.code === 'unknown_decision',
+  );
 });

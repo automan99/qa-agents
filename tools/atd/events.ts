@@ -9,6 +9,7 @@ export const EVENT_KINDS: ReadonlySet<string> = new Set([
   'gate_evaluated',
   'artifact_written',
   'decision_required',
+  'decision_resolved',
 ]);
 
 export interface EmitEventOptions {
@@ -18,6 +19,9 @@ export interface EmitEventOptions {
   status?: string | null;
   message?: string | null;
   artifact?: string | null;
+  decision_id?: string | null;
+  kind?: string | null;
+  via?: string | null;
 }
 
 export function emitEvent(
@@ -38,6 +42,9 @@ export function emitEvent(
     ['status', options.status],
     ['message', options.message],
     ['artifact', options.artifact],
+    ['decision_id', options.decision_id],
+    ['kind', options.kind],
+    ['via', options.via],
   ];
   for (const [key, value] of optional) {
     if (value !== undefined && value !== null) {
