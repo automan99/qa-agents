@@ -52,6 +52,8 @@ function runStatus(overrides: Partial<RunStatus> = {}): RunStatus {
       running_modules: ['M-3'],
     },
     pending_decisions: [],
+    decisions: [],
+    decision_errors: [],
     last_event_at: '2026-12-04T10:00:00Z',
     ...overrides,
   };

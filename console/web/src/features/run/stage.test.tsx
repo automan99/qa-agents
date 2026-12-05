@@ -28,6 +28,8 @@ function runStatus(overrides: Partial<RunStatus> = {}): RunStatus {
     pending_decisions: [
       { source: '需求歧义', message: '请确认退款时限', id: 'D-1' },
     ],
+    decisions: [],
+    decision_errors: [],
     last_event_at: '2026-12-04T10:00:00Z',
   };
   return { ...base, ...overrides };
@@ -78,14 +80,32 @@ describe('RunStageView timeline', () => {
     expect(phaseCard.getByText(/最近事件/)).toBeInTheDocument();
   });
 
-  it('renders pending decisions with their source and message', () => {
-    renderWithProviders(<RunStageView status={runStatus()} />);
+  it('renders structured decisions and legacy blockers', () => {
+    const status = runStatus({
+      decisions: [
+        {
+          schema_version: '1.0', decision_id: 'DEC-1', run_id: 'RUN-1',
+          project_id: 'P1', phase: 'A5', agent: null, kind: 'clarify',
+          question: '请确认退款时限', context: null,
+          options: [{ id: '7d', label: '7 天' }],
+          allow_custom: true, blocking: true, dedupe_key: null,
+          source_refs: [], status: 'open', answer: null,
+          answered_via: null, answered_by: null,
+          created_at: '2026-12-04T10:00:00Z', answered_at: null,
+          expires_at: null, consumed_at: null,
+        },
+      ],
+      pending_decisions: [
+        { source: '需求歧义', message: '其他阻塞', id: 'D-1' },
+      ],
+    });
 
-    const decisions = screen.getByRole('list', { name: '待决策事项' });
-    expect(within(decisions).getByText('需求歧义')).toBeInTheDocument();
+    renderWithProviders(<RunStageView status={status} />);
+
+    expect(screen.getByText('请确认退款时限')).toBeInTheDocument();
     expect(
-      within(decisions).getByText('请确认退款时限'),
-    ).toBeInTheDocument();
+      screen.getByRole('list', { name: '其他阻塞项' }),
+    ).toHaveTextContent('其他阻塞');
   });
 
   it('renders a legacy status without an active phase safely', () => {

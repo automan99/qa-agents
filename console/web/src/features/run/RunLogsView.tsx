@@ -17,6 +17,7 @@ const EVENT_LABELS: Record<string, string> = {
   gate_evaluated: '门禁评估',
   artifact_written: '产物写入',
   decision_required: '待决策',
+  decision_resolved: '已决策',
 };
 
 function eventKindLabel(kind: string | undefined): string {
