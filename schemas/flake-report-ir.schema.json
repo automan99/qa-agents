@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "flake-report-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["artifact_type", "cases", "summary"],
+      "properties": {
+        "artifact_type": { "const": "flake_report_ir" },
+        "cases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "case_id",
+              "code_manifest_hash",
+              "env_fingerprint",
+              "attempts",
+              "statuses",
+              "passed_count",
+              "failed_count",
+              "error_count",
+              "skipped_count",
+              "blocked_count",
+              "flaky",
+              "pass_rate",
+              "last_status",
+              "risk"
+            ],
+            "properties": {
+              "case_id": { "type": "string", "minLength": 1 },
+              "code_manifest_hash": { "type": ["string", "null"] },
+              "env_fingerprint": { "type": ["string", "null"] },
+              "attempts": { "type": "integer", "minimum": 0 },
+              "statuses": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "enum": ["passed", "failed", "skipped", "error", "blocked"]
+                }
+              },
+              "passed_count": { "type": "integer", "minimum": 0 },
+              "failed_count": { "type": "integer", "minimum": 0 },
+              "error_count": { "type": "integer", "minimum": 0 },
+              "skipped_count": { "type": "integer", "minimum": 0 },
+              "blocked_count": { "type": "integer", "minimum": 0 },
+              "flaky": { "type": "boolean" },
+              "pass_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+              "last_status": {
+                "enum": ["passed", "failed", "skipped", "error", "blocked"]
+              },
+              "risk": { "enum": ["high", "low"] }
+            },
+            "additionalProperties": true
+          }
+        },
+        "summary": {
+          "type": "object",
+          "required": ["total", "flaky", "high_risk_flaky", "quarantined"],
+          "properties": {
+            "total": { "type": "integer", "minimum": 0 },
+            "flaky": { "type": "integer", "minimum": 0 },
+            "high_risk_flaky": { "type": "integer", "minimum": 0 },
+            "quarantined": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  ]
+}

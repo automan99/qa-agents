@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "automation-review-report.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": [
+        "artifact_type",
+        "reviewer_role",
+        "verdict",
+        "input_manifest_hash",
+        "findings",
+        "target_artifacts"
+      ],
+      "properties": {
+        "artifact_type": { "const": "automation_review_report" },
+        "reviewer_role": { "type": "string", "minLength": 1 },
+        "verdict": { "enum": ["pass", "fail"] },
+        "input_manifest_hash": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "severity", "message"],
+            "properties": {
+              "code": { "type": "string", "minLength": 1 },
+              "severity": { "enum": ["blocker", "warning", "info"] },
+              "message": { "type": "string", "minLength": 1 },
+              "case_id": { "type": ["string", "null"] },
+              "evidence": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "target_artifacts": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "checked_at": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": true
+    }
+  ]
+}

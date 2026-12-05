@@ -81,6 +81,31 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
   `mock-*` 证据在非 conformance 运行中一律阻断。
 - 失败时报告 `blockers` 并停止；回到代码或环境修复，不要绕过门禁。
 
+## 5. 多次执行与 flake（存在多个 run 时）
+
+同一份执行报告可以保留多次 `runs[]`（`execute-automation --append`）。存在多次执行时，
+先计算 flake：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" analyze-flakes \
+  --run-dir "<run_dir>" \
+  --json
+```
+
+- 写 `artifacts/flake-report-ir.json`，判定同一代码哈希 + 环境指纹下结果不一致的用例。
+- 高风险 flaky 用例会让 E-G3 阻断；`--allow-flaky` **只用于 conformance/测试**，
+  把高风险 flaky 降级为警告，真实保障不得使用。
+- 重新运行 E-G3，确保 flake 结论被门禁纳入。
+
+## 6. 独立评审（E11，`/automation-review`）
+
+E-G3 通过后，不要直接宣布完成；改用 `/automation-review --run-dir "<run_dir>"`：
+
+- 先 `automation-review-input` 计算 `input_manifest_hash`；
+- 由独立评审员写 `automation-review-report.json`；
+- 再运行 `check-automation-gate --gate E-G4` 判定评审是否成立。
+- E-G4 失败时报告阻断并停止，不得把评审标记为通过。
+
 ## 关于 mock（仅 conformance）
 
 在没有 pytest 的环境里，`--provider mock-pytest` 只用于**契约/门禁测试**，

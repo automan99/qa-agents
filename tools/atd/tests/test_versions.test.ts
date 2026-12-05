@@ -68,8 +68,34 @@ test('progress tools in contract', () => {
   ]) {
     assert.ok(names.has(required), required);
   }
-  assert.equal(contract.contract_version, '1.14');
+  assert.equal(contract.contract_version, '1.15');
   const updatePhase = contract.tools.find((tool) => tool.name === 'atd.update_phase');
   assert.ok(updatePhase);
   assert.ok(updatePhase.inputs.includes('agent?'));
+});
+
+test('P5 review, flake, and change-set tools in contract', () => {
+  const contract = JSON.parse(
+    readFileSync(repoPath('tools', 'atd', 'tool_contract.json'), 'utf8'),
+  ) as {
+    tools: Array<{ name: string; inputs: string[] }>;
+  };
+  const names = new Set(contract.tools.map((tool) => tool.name));
+  for (const required of [
+    'atd.analyze_flakes',
+    'atd.automation_change_set',
+    'atd.automation_review_input',
+  ]) {
+    assert.ok(names.has(required), required);
+  }
+  const gate = contract.tools.find(
+    (tool) => tool.name === 'atd.check_automation_gate',
+  );
+  assert.ok(gate);
+  assert.ok(gate.inputs.includes('allow_flaky?'));
+  const execute = contract.tools.find(
+    (tool) => tool.name === 'atd.execute_automation',
+  );
+  assert.ok(execute);
+  assert.ok(execute.inputs.includes('append?'));
 });

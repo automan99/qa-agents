@@ -1,0 +1,46 @@
+{
+  "artifact_id": "TCIR-flake-fixture",
+  "artifact_type": "test_case_ir",
+  "schema_version": "1.0",
+  "project_id": "P-FLAKE",
+  "task_id": "T-FLAKE",
+  "source_refs": [
+    {
+      "artifact_type": "test_point_ir",
+      "path": "artifacts/test-point-ir.json"
+    }
+  ],
+  "created_by": "test-case-design",
+  "created_at": "2026-12-05T09:50:00Z",
+  "version": 1,
+  "content_hash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "test_cases": [
+    {
+      "case_id": "TC-FLAKE-001",
+      "title": "High-risk flaky case",
+      "module": "flake",
+      "priority": "P0",
+      "risk_level": "HIGH",
+      "test_type": "functional",
+      "source_refs": [{ "artifact_type": "requirement_ir", "path": "artifacts/requirement-ir.json" }],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "active"
+    },
+    {
+      "case_id": "TC-FLAKE-002",
+      "title": "Low-risk case",
+      "module": "flake",
+      "priority": "P2",
+      "test_type": "functional",
+      "source_refs": [{ "artifact_type": "requirement_ir", "path": "artifacts/requirement-ir.json" }],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "active"
+    }
+  ]
+}

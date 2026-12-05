@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "automation-change-set.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["cases", "code", "warnings", "summary"],
+      "properties": {
+        "artifact_type": { "const": "automation_change_set" },
+        "baseline_dir": { "type": "string", "minLength": 1 },
+        "run_dir": { "type": "string", "minLength": 1 },
+        "cases": {
+          "type": "object",
+          "required": ["added", "removed", "changed", "unchanged"],
+          "properties": {
+            "added": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "removed": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "changed": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "unchanged": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            }
+          },
+          "additionalProperties": false
+        },
+        "code": {
+          "type": "object",
+          "required": ["affected", "removed", "unaffected"],
+          "properties": {
+            "affected": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "removed": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "unaffected": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["path", "content_hash"],
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "content_hash": {
+                    "type": ["string", "null"],
+                    "pattern": "^sha256:[a-f0-9]{64}$"
+                  },
+                  "baseline_content_hash": {
+                    "type": ["string", "null"],
+                    "pattern": "^sha256:[a-f0-9]{64}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "summary": {
+          "type": "object",
+          "required": [
+            "added",
+            "removed",
+            "changed",
+            "unchanged",
+            "affected_code",
+            "removed_code",
+            "unaffected_code"
+          ],
+          "properties": {
+            "added": { "type": "integer", "minimum": 0 },
+            "removed": { "type": "integer", "minimum": 0 },
+            "changed": { "type": "integer", "minimum": 0 },
+            "unchanged": { "type": "integer", "minimum": 0 },
+            "affected_code": { "type": "integer", "minimum": 0 },
+            "removed_code": { "type": "integer", "minimum": 0 },
+            "unaffected_code": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

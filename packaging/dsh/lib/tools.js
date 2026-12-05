@@ -1106,6 +1106,10 @@ export const TOOL_SPECS = [
         description: 'mock-pytest 的逐用例结果文件（JSON 数组或 {results:[...]}）',
       },
       timeout_ms: { type: 'number', description: '执行超时毫秒数' },
+      append: {
+        type: 'boolean',
+        description: '追加到既有 execution-report-ir，保留之前的 runs[]',
+      },
       json: { type: 'boolean', description: '输出 JSON' },
     },
     buildArgs(args) {
@@ -1116,6 +1120,7 @@ export const TOOL_SPECS = [
       if (typeof args.timeout_ms === 'number') {
         argv.push('--timeout-ms', String(args.timeout_ms))
       }
+      if (args.append === true) argv.push('--append')
       if (args.json !== false) argv.push('--json')
       return argv
     },
@@ -1138,17 +1143,21 @@ export const TOOL_SPECS = [
   {
     name: 'atd_check_automation_gate',
     description:
-      '运行自动化门禁 E-G1（设计侧）、E-G2（代码侧）或 E-G3（执行侧），写 gates/<gate>.json 并登记 run.json.gates。allow_mock 只用于 conformance/测试，真实保障不得开启。',
+      '运行自动化门禁 E-G1（设计侧）、E-G2（代码侧）、E-G3（执行侧）或 E-G4（评审侧），写 gates/<gate>.json 并登记 run.json.gates。allow_mock 只用于 conformance/测试，真实保障不得开启；allow_flaky 只用于 conformance，把高风险 flaky 降级为警告。',
     parameters: {
       gate: {
         type: 'string',
         required: true,
-        description: 'E-G1、E-G2 或 E-G3',
+        description: 'E-G1、E-G2、E-G3 或 E-G4',
       },
       run_dir: { type: 'string', required: true },
       allow_mock: {
         type: 'boolean',
         description: '仅 conformance/测试使用；真实保障不得用于放行 mock 证据',
+      },
+      allow_flaky: {
+        type: 'boolean',
+        description: '仅 conformance/测试使用；把高风险 flaky 用例降级为警告',
       },
       json: { type: 'boolean', description: '输出 JSON' },
     },
@@ -1161,6 +1170,56 @@ export const TOOL_SPECS = [
         args.run_dir,
       ]
       if (args.allow_mock === true) argv.push('--allow-mock')
+      if (args.allow_flaky === true) argv.push('--allow-flaky')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_analyze_flakes',
+    description:
+      '读取 execution-report-ir 的多次 runs，按代码哈希与环境指纹判定 flaky 并写 flake-report-ir；高风险 flaky 会被 E-G3/E-G4 阻断。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = ['analyze-flakes', '--run-dir', args.run_dir]
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_automation_review_input',
+    description:
+      '计算 E-G4 评审报告必须绑定的 input_manifest_hash（plan、code-manifest、execution-report 三者 content_hash 的规范化哈希）；缺少任一产物时退出码为 1。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = ['automation-review-input', '--run-dir', args.run_dir]
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_automation_change_set',
+    description:
+      '比较已发布基线与新运行的 test-case-ir / automation-plan-ir / code-manifest，写 automation-change-set；输出新增、移除、变更、未变用例数与受影响代码。',
+    parameters: {
+      baseline_dir: { type: 'string', required: true, description: '基线目录' },
+      run_dir: { type: 'string', required: true, description: '新运行目录' },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'automation-change-set',
+        '--baseline-dir',
+        args.baseline_dir,
+        '--run-dir',
+        args.run_dir,
+      ]
       if (args.json !== false) argv.push('--json')
       return argv
     },

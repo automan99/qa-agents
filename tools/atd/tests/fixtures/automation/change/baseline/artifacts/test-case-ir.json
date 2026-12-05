@@ -1,0 +1,81 @@
+{
+  "artifact_id": "TCIR-CHANGE-BASELINE",
+  "artifact_type": "test_case_ir",
+  "schema_version": "1.0",
+  "project_id": "P-CHANGE",
+  "task_id": "T-CHANGE",
+  "source_refs": [{ "document": "PRD-CHANGE" }],
+  "created_by": "fixture",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "status": "published",
+  "quality_status": "passed",
+  "test_cases": [
+    {
+      "case_id": "TC-1",
+      "title": "创建订单（旧）",
+      "module": "order",
+      "priority": "P0",
+      "steps": ["打开订单页面", "提交订单"],
+      "expected_results": ["订单创建成功"],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft",
+      "quality_status": "pending",
+      "transition_history": []
+    },
+    {
+      "case_id": "TC-3",
+      "title": "已移除用例",
+      "module": "order",
+      "priority": "P1",
+      "steps": ["执行旧流程"],
+      "expected_results": ["旧流程成功"],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft",
+      "quality_status": "pending",
+      "transition_history": []
+    },
+    {
+      "case_id": "TC-4",
+      "title": "未变用例",
+      "module": "order",
+      "priority": "P1",
+      "steps": ["执行稳定流程"],
+      "expected_results": ["稳定成功"],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft",
+      "quality_status": "pending",
+      "transition_history": []
+    },
+    {
+      "case_id": "TC-5",
+      "title": "代码漂移用例",
+      "module": "order",
+      "priority": "P2",
+      "steps": ["执行漂移流程"],
+      "expected_results": ["漂移成功"],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft",
+      "quality_status": "pending",
+      "transition_history": []
+    },
+    {
+      "case_id": "TC-7",
+      "title": "校验用例（旧）",
+      "module": "order",
+      "priority": "P2",
+      "steps": ["执行校验"],
+      "expected_results": ["校验通过"],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft",
+      "quality_status": "pending",
+      "transition_history": []
+    }
+  ]
+}

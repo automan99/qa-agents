@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.14",
+  "contract_version": "1.15",
   "tools": [
     {
       "name": "atd.init_run",
@@ -254,7 +254,7 @@
     {
       "name": "atd.execute_automation",
       "argv": ["node", "tools/atd/cli.js", "execute-automation"],
-      "inputs": ["run_dir", "provider?", "code_root?", "mock_results?", "timeout_ms?"],
+      "inputs": ["run_dir", "provider?", "code_root?", "mock_results?", "timeout_ms?", "append?"],
       "outputs": ["execution-report-ir.json", "preflight-report-ir.json"]
     },
     {
@@ -266,8 +266,29 @@
     {
       "name": "atd.check_automation_gate",
       "argv": ["node", "tools/atd/cli.js", "check-automation-gate"],
-      "inputs": ["gate", "run_dir", "allow_mock?"],
-      "outputs": ["gates/E-G1.json or gates/E-G2.json or gates/E-G3.json", "gate result"]
+      "inputs": ["gate", "run_dir", "allow_mock?", "allow_flaky?"],
+      "outputs": [
+        "gates/E-G1.json or gates/E-G2.json or gates/E-G3.json or gates/E-G4.json",
+        "gate result"
+      ]
+    },
+    {
+      "name": "atd.analyze_flakes",
+      "argv": ["node", "tools/atd/cli.js", "analyze-flakes"],
+      "inputs": ["run_dir"],
+      "outputs": ["flake-report-ir.json"]
+    },
+    {
+      "name": "atd.automation_review_input",
+      "argv": ["node", "tools/atd/cli.js", "automation-review-input"],
+      "inputs": ["run_dir"],
+      "outputs": ["input_manifest_hash", "component hashes"]
+    },
+    {
+      "name": "atd.automation_change_set",
+      "argv": ["node", "tools/atd/cli.js", "automation-change-set"],
+      "inputs": ["baseline_dir", "run_dir"],
+      "outputs": ["automation-change-set.json"]
     }
   ]
 }

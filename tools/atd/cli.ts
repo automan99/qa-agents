@@ -6,8 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 import { loadRunArtifacts } from './artifacts.js';
 import { appendEvent } from './audit.js';
+import { buildAutomationChangeSet } from './automation_change.js';
 import { deriveAutomationDesign, checkAutomationDesignGate } from './automation_design.js';
 import { planAutomation } from './automation_plan.js';
+import { checkAutomationReviewGate } from './automation_review.js';
 import { scaffoldAutomation } from './automation_scaffold.js';
 import { compareBaselines, publishBaseline } from './baseline.js';
 import { buildRunCard, loadConsoleInfo, renderRunCard } from './card.js';
@@ -18,9 +20,11 @@ import { buildChangeSet, buildChangeSetFromCases } from './change_set.js';
 import { syncAutomationCode } from './code_sync.js';
 import { checkAutomationCodeGate, validateCode } from './code_validate.js';
 import {
+  canonicalJson,
   loadJson,
   pyJsonDumps,
   repoRoot,
+  sha256File,
   sha256Text,
   utcNow,
   ValueError,
@@ -71,6 +75,7 @@ import type {
   RawExecutionResult,
 } from './execution_types.js';
 import { EVENT_KINDS, emitEvent } from './events.js';
+import { analyzeExecutionFlakes } from './flake.js';
 import { checkGate } from './gate.js';
 import { buildImpactIr } from './impact.js';
 import { mergeIncrementalCases } from './incremental_merge.js';
@@ -2589,7 +2594,11 @@ function _cmd_execute_automation(args: Args): number {
       ...(mockResults !== undefined ? { mockResults } : {}),
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     });
-    const { reportPath, report } = recordExecution({ runDir, raw });
+    const { reportPath, report } = recordExecution({
+      runDir,
+      raw,
+      append: args.append === true,
+    });
 
     const runs = Array.isArray(report['runs'])
       ? (report['runs'] as unknown[])
@@ -2670,7 +2679,10 @@ function _cmd_check_automation_gate(args: Args): number {
   } else if (gate === 'E-G3') {
     result = checkExecutionGate(runDir, {
       allowMock: args.allow_mock === true,
+      allowFlaky: args.allow_flaky === true,
     });
+  } else if (gate === 'E-G4') {
+    result = checkAutomationReviewGate(runDir);
   } else {
     console.error(`check-automation-gate：未知门禁 ${gate}`);
     return 2;
@@ -2690,6 +2702,149 @@ function _cmd_check_automation_gate(args: Args): number {
     for (const warning of result.warnings) console.log(`  警告：${warning}`);
   }
   return result.status === 'pass' ? 0 : 1;
+}
+
+/**
+ * 与 `checkAutomationReviewGate` 相同的输入哈希口径：优先读取产物声明的
+ * `content_hash`，缺失或为空时回退到文件 sha256。任一必需产物缺失时返回
+ * `null`，由调用方以退出码 1 表示无法生成评审输入。
+ */
+function _artifactHashForReview(
+  runDir: string,
+  name: string,
+): { hash: string | null; path: string } {
+  const path = join(runDir, 'artifacts', name);
+  if (!isFile(path)) return { hash: null, path };
+  let declared: unknown;
+  try {
+    declared = loadJson(path)['content_hash'];
+  } catch {
+    declared = undefined;
+  }
+  if (typeof declared === 'string' && declared.trim() !== '') {
+    return { hash: declared, path };
+  }
+  return { hash: sha256File(path), path };
+}
+
+function _cmd_automation_review_input(args: Args): number {
+  const runDir = resolve(String(args.run_dir));
+  const plan = _artifactHashForReview(runDir, 'automation-plan-ir.json');
+  const manifest = _artifactHashForReview(runDir, 'code-manifest.json');
+  const execution = _artifactHashForReview(runDir, 'execution-report-ir.json');
+
+  const missing: string[] = [];
+  if (plan.hash === null) missing.push('automation-plan-ir.json');
+  if (manifest.hash === null) missing.push('code-manifest.json');
+  if (execution.hash === null) missing.push('execution-report-ir.json');
+
+  const inputManifestHash =
+    missing.length === 0
+      ? sha256Text(
+          canonicalJson({
+            code_manifest_hash: manifest.hash,
+            execution_report_hash: execution.hash,
+            plan_hash: plan.hash,
+          }),
+        )
+      : null;
+
+  const output = {
+    run_dir: runDir,
+    input_manifest_hash: inputManifestHash,
+    components: {
+      code_manifest_hash: manifest.hash,
+      execution_report_hash: execution.hash,
+      plan_hash: plan.hash,
+    },
+    missing,
+  };
+
+  if (args.json) {
+    console.log(pyJsonDumps(output, { indent: 2 }));
+  } else if (inputManifestHash === null) {
+    console.log(`评审输入缺失：${missing.join(', ')}`);
+  } else {
+    console.log(inputManifestHash);
+    for (const [label, hash] of Object.entries(output.components)) {
+      console.log(`${label}: ${hash}`);
+    }
+  }
+  return missing.length === 0 ? 0 : 1;
+}
+
+function _cmd_analyze_flakes(args: Args): number {
+  try {
+    const { reportPath, report } = analyzeExecutionFlakes({
+      runDir: String(args.run_dir),
+    });
+    const summary = isDict(report['summary']) ? report['summary'] : {};
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          { report_path: reportPath, summary, report },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(
+        `flake 分析：共 ${summary['total'] ?? 0} 个用例，` +
+          `flaky ${summary['flaky'] ?? 0} 个，` +
+          `高风险 flaky ${summary['high_risk_flaky'] ?? 0} 个`,
+      );
+      console.log(reportPath);
+    }
+    return 0;
+  } catch (error) {
+    console.error(`analyze-flakes：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_automation_change_set(args: Args): number {
+  try {
+    const { changeSetPath, changeSet } = buildAutomationChangeSet({
+      baselineDir: String(args.baseline_dir),
+      runDir: String(args.run_dir),
+    });
+    const cases = isDict(changeSet['cases']) ? changeSet['cases'] : {};
+    const code = isDict(changeSet['code']) ? changeSet['code'] : {};
+    const summary = isDict(changeSet['summary']) ? changeSet['summary'] : {};
+    const warnings = Array.isArray(changeSet['warnings'])
+      ? changeSet['warnings']
+      : [];
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          {
+            change_set_path: changeSetPath,
+            summary,
+            cases,
+            code,
+            warnings,
+            change_set: changeSet,
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(
+        `自动化变更集：新增 ${summary['added'] ?? 0}，` +
+          `移除 ${summary['removed'] ?? 0}，` +
+          `变更 ${summary['changed'] ?? 0}，` +
+          `未变 ${summary['unchanged'] ?? 0}`,
+      );
+      const affected = Array.isArray(code['affected']) ? code['affected'] : [];
+      console.log(`受影响代码：${affected.length} 个`);
+      for (const path of affected) console.log(`  ${String(path)}`);
+      for (const warning of warnings) console.log(`  警告：${String(warning)}`);
+      console.log(changeSetPath);
+    }
+    return 0;
+  } catch (error) {
+    console.error(`automation-change-set：${errText(error)}`);
+    return 1;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -3639,6 +3794,7 @@ const COMMANDS: CliCommand[] = [
       opt('code-root'),
       opt('mock-results'),
       opt('timeout-ms', { kind: 'int' }),
+      opt('append', { kind: 'flag' }),
       opt('json', { kind: 'flag' }),
     ],
   },
@@ -3654,12 +3810,44 @@ const COMMANDS: CliCommand[] = [
   },
   {
     name: 'check-automation-gate',
-    help: '运行自动化门禁 E-G1（设计）、E-G2（代码）或 E-G3（执行）',
+    help: '运行自动化门禁 E-G1（设计）、E-G2（代码）、E-G3（执行）或 E-G4（评审）',
     run: _cmd_check_automation_gate,
     options: [
-      opt('gate', { required: true, choices: ['E-G1', 'E-G2', 'E-G3'] }),
+      opt('gate', {
+        required: true,
+        choices: ['E-G1', 'E-G2', 'E-G3', 'E-G4'],
+      }),
       opt('run-dir', { required: true }),
       opt('allow-mock', { kind: 'flag' }),
+      opt('allow-flaky', { kind: 'flag' }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'analyze-flakes',
+    help: '跨多次执行计算 flake 并写 flake-report-ir',
+    run: _cmd_analyze_flakes,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'automation-review-input',
+    help: '计算 E-G4 评审报告必须绑定的 input_manifest_hash',
+    run: _cmd_automation_review_input,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'automation-change-set',
+    help: '比较自动化基线与新运行并写 automation-change-set',
+    run: _cmd_automation_change_set,
+    options: [
+      opt('baseline-dir', { required: true }),
+      opt('run-dir', { required: true }),
       opt('json', { kind: 'flag' }),
     ],
   },
