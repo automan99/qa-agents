@@ -71,6 +71,7 @@ OpenAPI 文档使用 `--format openapi`，并改为写出
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-rules --run-dir "<run_dir>" --rules-root "${CLAUDE_PLUGIN_ROOT}/rules"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G1 --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
 ```
 
 如果 G1 失败，先记录待决策事件，再报告未解决的歧义/冲突并停止：
@@ -120,6 +121,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" select-methods --run-dir "<run_
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G2 --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
 ```
 
 如果 G2 失败，用精确阻塞项重新运行策略师一次。如果仍然失败，停止并报告。
@@ -175,6 +177,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-coverage --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G3 --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
 ```
 
 如果 G3 失败，用精确阻塞项重新运行测试点设计器一次。如果仍然失败，停止并报告。
@@ -260,6 +263,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" review-obligations \
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-coverage --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G4 --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
 ```
 
 如果 G4 失败：
@@ -285,6 +289,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" render-doc --run-dir "<run_dir>"
 python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G5 --run-dir "<run_dir>"
+python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
 ```
 
 如果 G5 失败，报告阻塞项。不要声称文档可交付。

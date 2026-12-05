@@ -70,9 +70,15 @@ class VersionsTest(unittest.TestCase):
         )
         names = {tool["name"] for tool in contract["tools"]}
         self.assertTrue(
-            {"atd.emit_event", "atd.update_module", "atd.run_status"} <= names
+            {
+                "atd.emit_event",
+                "atd.update_module",
+                "atd.run_status",
+                "atd.run_card",
+            }
+            <= names
         )
-        self.assertEqual(contract["contract_version"], "1.8")
+        self.assertEqual(contract["contract_version"], "1.9")
         update_phase = next(
             tool for tool in contract["tools"] if tool["name"] == "atd.update_phase"
         )

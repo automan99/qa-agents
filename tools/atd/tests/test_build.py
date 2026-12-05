@@ -37,6 +37,22 @@ class BuildTest(unittest.TestCase):
             self.assertTrue(
                 (out / "claude-code" / "commands" / "design.md").exists()
             )
+            self.assertTrue(
+                (out / "claude-code" / "commands" / "console.md").exists()
+            )
+            self.assertTrue(
+                (out / "claude-code" / "console" / "main.js").exists()
+            )
+            self.assertTrue(
+                (
+                    out
+                    / "claude-code"
+                    / "console"
+                    / "web"
+                    / "dist"
+                    / "index.html"
+                ).exists()
+            )
             hooks = out / "claude-code" / "hooks" / "hooks.json"
             self.assertTrue(hooks.exists())
             payload = json.loads(hooks.read_text(encoding="utf-8"))
@@ -110,6 +126,14 @@ class BuildTest(unittest.TestCase):
             self.assertTrue((out / "dsh" / "index.js").exists())
             self.assertTrue((out / "dsh" / "cordis.patch.yml").exists())
             self.assertTrue((out / "dsh" / "lib" / "hooks.js").exists())
+            self.assertTrue((out / "dsh" / "console" / "main.js").exists())
+            self.assertTrue(
+                (out / "dsh" / "console" / "web" / "dist" / "index.html").exists()
+            )
+            package = json.loads(
+                (out / "dsh" / "package.json").read_text(encoding="utf-8")
+            )
+            self.assertIn("console", package["files"])
 
 
 if __name__ == "__main__":

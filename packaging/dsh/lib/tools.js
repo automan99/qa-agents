@@ -290,16 +290,90 @@ export const TOOL_SPECS = [
       run_dir: { type: 'string', required: true },
       phase: { type: 'string', required: true },
       status: { type: 'string', required: true },
+      agent: { type: 'string' },
     },
-    buildArgs: (args) => [
-      'update-phase',
-      '--run-dir',
-      args.run_dir,
-      '--phase',
-      args.phase,
-      '--status',
-      args.status,
-    ],
+    buildArgs(args) {
+      const argv = [
+        'update-phase',
+        '--run-dir',
+        args.run_dir,
+        '--phase',
+        args.phase,
+        '--status',
+        args.status,
+      ]
+      pushOptional(argv, '--agent', args.agent)
+      return argv
+    },
+  },
+  {
+    name: 'atd_emit_event',
+    description: '追加一条结构化进度事件到 logs/audit.jsonl。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      event: { type: 'string', required: true },
+      phase: { type: 'string', required: true },
+      agent: { type: 'string' },
+      module: { type: 'string' },
+      status: { type: 'string' },
+      message: { type: 'string' },
+      artifact: { type: 'string' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'emit-event',
+        '--run-dir',
+        args.run_dir,
+        '--event',
+        args.event,
+        '--phase',
+        args.phase,
+      ]
+      pushOptional(argv, '--agent', args.agent)
+      pushOptional(argv, '--module', args.module)
+      pushOptional(argv, '--status', args.status)
+      pushOptional(argv, '--message', args.message)
+      pushOptional(argv, '--artifact', args.artifact)
+      return argv
+    },
+  },
+  {
+    name: 'atd_update_module',
+    description: '记录 A6/C5 按模块 fan-out 的运行进度。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      phase: { type: 'string', required: true },
+      module: { type: 'string', required: true },
+      status: { type: 'string', required: true },
+      agent: { type: 'string' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'update-module',
+        '--run-dir',
+        args.run_dir,
+        '--phase',
+        args.phase,
+        '--module',
+        args.module,
+        '--status',
+        args.status,
+      ]
+      pushOptional(argv, '--agent', args.agent)
+      return argv
+    },
+  },
+  {
+    name: 'atd_run_status',
+    description: '返回确定性运行状态摘要（JSON）。',
+    parameters: { run_dir: { type: 'string', required: true } },
+    buildArgs: (args) => ['run-status', '--run-dir', args.run_dir, '--json'],
+  },
+  {
+    name: 'atd_run_card',
+    description: '返回对话进度卡（Markdown，含控制台深链）。',
+    parameters: { run_dir: { type: 'string', required: true } },
+    buildArgs: (args) => ['run-card', '--run-dir', args.run_dir],
   },
   {
     name: 'atd_doc_diff',

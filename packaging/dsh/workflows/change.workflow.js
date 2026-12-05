@@ -60,10 +60,10 @@ requirePass(
   parseJson(
     await ask(
       'C1',
-      `${common}\n运行 atd_doc_diff --old ${args.old_doc} --new ${args.new_doc} ` +
+      `${common}\n先调用 atd_update_phase --phase C1 --status running --agent tool-plane，运行 atd_doc_diff --old ${args.old_doc} --new ${args.new_doc} ` +
         `--out ${runDir}/artifacts/document-diff-ir.json --document-id ` +
         `${args.document_id} --old-version ${args.old_version} --new-version ` +
-        `${args.new_version} --run-dir ${runDir}，然后运行 atd_validate。` +
+        `${args.new_version} --run-dir ${runDir}，然后运行 atd_validate 和 atd_update_phase --phase C1 --status passed --agent tool-plane。` +
         `返回 {"status":"pass"}。`,
     ),
   ),
@@ -75,7 +75,7 @@ const c2 = requirePass(
   parseJson(
     await ask(
       'C2',
-      `${rolePrompt('change')}\n写出 change-ir.json，然后调用 atd_validate 和 ` +
+      `${rolePrompt('change')}\n先调用 atd_update_phase --phase C2 --status running --agent change-analyzer，写出 change-ir.json，然后调用 atd_validate 和 ` +
         `atd_check_gate C-G1。返回 ` +
         `{"gate":"C-G1","status":"pass|fail","blockers":[]}。`,
     ),
@@ -89,9 +89,9 @@ requirePass(
   parseJson(
     await ask(
       'C3',
-      `${common}\n运行 atd_impact --run-dir ${runDir} --change ` +
+      `${common}\n先调用 atd_update_phase --phase C3 --status running --agent tool-plane，运行 atd_impact --run-dir ${runDir} --change ` +
         `${runDir}/artifacts/change-ir.json --out ` +
-        `${runDir}/artifacts/impact-ir.json，然后运行 atd_validate。` +
+        `${runDir}/artifacts/impact-ir.json，然后运行 atd_validate 和 atd_update_phase --phase C3 --status passed --agent tool-plane。` +
         `返回 {"status":"pass"}。`,
     ),
   ),
@@ -103,8 +103,8 @@ requirePass(
   parseJson(
     await ask(
       'C3.5',
-      `${common}\n调用 atd_revalidate_coverage（allow_uncovered=true）--run-dir ` +
-        `${runDir} --baseline-dir ${baseline}。返回 {"status":"pass"}。`,
+      `${common}\n先调用 atd_update_phase --phase C3.5 --status running --agent tool-plane，调用 atd_revalidate_coverage（allow_uncovered=true）--run-dir ` +
+        `${runDir} --baseline-dir ${baseline}，然后调用 atd_update_phase --phase C3.5 --status passed --agent tool-plane。返回 {"status":"pass"}。`,
     ),
   ),
   'C3.5',
@@ -115,9 +115,9 @@ const plan = requirePass(
   parseJson(
     await ask(
       'C4',
-      `${common}\n运行 atd_change_plan --run-dir ${runDir} --impact ` +
+      `${common}\n先调用 atd_update_phase --phase C4 --status running --agent tool-plane，运行 atd_change_plan --run-dir ${runDir} --impact ` +
         `${runDir}/artifacts/impact-ir.json --out ` +
-        `${runDir}/artifacts/change-plan.json。读取 change-plan.json 并返回 ` +
+        `${runDir}/artifacts/change-plan.json，然后调用 atd_update_phase --phase C4 --status passed --agent tool-plane。读取 change-plan.json 并返回 ` +
         `{"status":"pass","max_parallel":4,"modules":[{"module":"...",` +
         `"asset_ids":["..."],"case_ids":["..."],"test_point_ids":["..."]}]}。`,
     ),
@@ -132,11 +132,11 @@ const cap = Math.max(
 )
 
 function modulePrompt(module) {
-  return `${rolePrompt('incremental')}\n模块：${module.module}\n受影响` +
+  return `${rolePrompt('incremental')}\n先调用 atd_update_phase --phase C5 --status running --agent incremental-designer，再调用 atd_update_module --phase C5 --module ${module.module} --status running --agent incremental-designer。模块：${module.module}\n受影响` +
     `资产：${(module.asset_ids || []).join(', ')}\n用例：` +
     `${(module.case_ids || []).join(', ')}\n测试点：` +
     `${(module.test_point_ids || []).join(', ')}\n只把本模块的` +
-    `增量用例写到 artifacts/incremental/${module.module}.json。` +
+    `增量用例写到 artifacts/incremental/${module.module}.json，然后调用 atd_update_module --phase C5 --module ${module.module} --status passed --agent incremental-designer。` +
     `返回 {"status":"pass","module":"${module.module}"}。`
 }
 
@@ -153,7 +153,7 @@ for (const batch of chunk(modules, cap)) {
   log(`已完成 ${batch.length} 个增量设计器`)
 }
 
-const mergePrompt = `${common}\n调用 atd_merge_incremental --baseline-dir ` +
+const mergePrompt = `${common}\n调用 atd_update_phase --phase C5 --status passed --agent incremental-designer、atd_merge_incremental --baseline-dir ` +
   `${baseline} --run-dir ${runDir}；然后 atd_revalidate_coverage --run-dir ` +
   `${runDir} --baseline-dir ${baseline}、atd_validate、atd_build_traceability、` +
   `atd_change_set_from_run --baseline-dir ${baseline} --run-dir ${runDir} ` +
@@ -162,7 +162,7 @@ const mergePrompt = `${common}\n调用 atd_merge_incremental --baseline-dir ` +
 requirePass(parseJson(await ask('C5-merge', mergePrompt)), 'C5-merge')
 
 phase('C6 回归评审')
-const verifyPrompt = `${common}\n调用 atd_verify_regression --baseline-dir ` +
+const verifyPrompt = `${common}\n先调用 atd_update_phase --phase C6 --status running --agent regression-reviewer，调用 atd_verify_regression --baseline-dir ` +
   `${baseline} --run-dir ${runDir} --change-set ` +
   `${runDir}/artifacts/change-set.json --out ` +
   `${runDir}/artifacts/unaffected-verification.json。返回 {"status":"pass"}。`
@@ -198,7 +198,7 @@ requirePass(
   parseJson(
     await ask(
       'C6B',
-      `${rolePrompt('assembler')}\n调用 atd_render_doc 和 ` +
+      `${rolePrompt('assembler')}\n先调用 atd_update_phase --phase C6B --status running --agent tool-plane，调用 atd_render_doc 和 ` +
         `atd_update_phase C6B passed。返回 {"status":"pass"}。`,
     ),
   ),
@@ -210,7 +210,7 @@ requirePass(
   parseJson(
     await ask(
       'C7',
-      `${common}\n调用 atd_publish_baseline --run-dir ${runDir} ` +
+      `${common}\n先调用 atd_update_phase --phase C7 --status running --agent tool-plane，调用 atd_publish_baseline --run-dir ${runDir} ` +
         `--baseline-dir ${nextBaseline}，然后调用 atd_update_phase C7 passed。` +
         `返回 {"status":"pass"}。`,
     ),

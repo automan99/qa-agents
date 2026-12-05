@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export interface ConsoleConfig {
@@ -9,10 +10,16 @@ export interface ConsoleConfig {
   port: number;
   token: string;
   pythonBin: string;
+  webRoot: string;
 }
 
 export function loadConfig(overrides: Partial<ConsoleConfig> = {}): ConsoleConfig {
-  const defaultRepoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+  const moduleDir = dirname(fileURLToPath(import.meta.url));
+  const defaultRepoRoot = existsSync(
+    join(moduleDir, '..', 'tools', 'atd', 'cli.py'),
+  )
+    ? resolve(moduleDir, '..')
+    : resolve(moduleDir, '..', '..');
   const repoRoot = overrides.repoRoot ?? defaultRepoRoot;
   return {
     repoRoot,
@@ -20,6 +27,7 @@ export function loadConfig(overrides: Partial<ConsoleConfig> = {}): ConsoleConfi
     host: overrides.host ?? '127.0.0.1',
     port: overrides.port ?? 5174,
     pythonBin: overrides.pythonBin ?? 'python3',
+    webRoot: overrides.webRoot ?? join(repoRoot, 'console', 'web', 'dist'),
     token:
       overrides.token ??
       process.env.ATD_CONSOLE_TOKEN ??

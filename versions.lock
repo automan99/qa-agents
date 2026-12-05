@@ -1,5 +1,5 @@
 core_schema_version = "1.8"
-tool_contract_version = "1.8"
+tool_contract_version = "1.9"
 skill_registry_version = "1.7"
 adapter_claude_code = "0.7.1"
 adapter_dsh = "0.8.1"

@@ -57,7 +57,7 @@ const a1 = requirePass(
   parseJson(
     await ask(
       'A1',
-      `${rolePrompt('a1')}\n写完产物后调用 atd_validate 和 ` +
+      `${rolePrompt('a1')}\n先调用 atd_update_phase --phase A1 --status running --agent requirement-analyzer，然后写完产物后调用 atd_validate 和 ` +
         `atd_check_gate G1。返回 {"gate":"G1","status":"pass|fail","blockers":[]}。`,
     ),
   ),
@@ -70,7 +70,7 @@ requirePass(
   parseJson(
     await ask(
       'A2',
-      `${rolePrompt('a2')}\n写出 experience-context.json，然后调用 ` +
+      `${rolePrompt('a2')}\n先调用 atd_update_phase --phase A2 --status running --agent experience-retriever，写出 experience-context.json，然后调用 ` +
         `atd_update_phase A2 passed。返回 {"status":"pass"}。`,
     ),
   ),
@@ -82,7 +82,7 @@ const a3 = requirePass(
   parseJson(
     await ask(
       'A3',
-      `${rolePrompt('a3')}\n先调用 atd_select_methods --run-dir ${runDir}。` +
+      `${rolePrompt('a3')}\n先调用 atd_update_phase --phase A3 --status running --agent test-strategist，再调用 atd_select_methods --run-dir ${runDir}。` +
         `写出 strategy-ir.json，然后调用 atd_validate 和 ` +
         `atd_check_gate G2。返回 {"gate":"G2","status":"pass|fail","blockers":[]}。`,
     ),
@@ -96,7 +96,7 @@ requirePass(
   parseJson(
     await ask(
       'A4',
-      `${rolePrompt('a4')}\n写出 test-model-ir.json，然后调用 ` +
+      `${rolePrompt('a4')}\n先调用 atd_update_phase --phase A4 --status running --agent test-modeler，然后写出 test-model-ir.json，再调用 ` +
         `atd_update_phase A4 passed。返回 {"status":"pass"}。`,
     ),
   ),
@@ -118,7 +118,7 @@ const a5 = requirePass(
   parseJson(
     await ask(
       'A5',
-      `${rolePrompt('a5')}\n写出 test-point-ir.json 与 ` +
+      `${rolePrompt('a5')}\n先调用 atd_update_phase --phase A5 --status running --agent test-point-designer，然后写出 test-point-ir.json 与 ` +
         `coverage-disposition-ir.json，然后依次调用 atd_validate、` +
         `atd_check_coverage、atd_check_gate G3。返回 ` +
         `{"gate":"G3","status":"pass|fail","blockers":[]}。`,
@@ -133,7 +133,7 @@ const plan = requirePass(
   parseJson(
     await ask(
       'A6-plan',
-      `${common}\n调用 atd_group_modules --run-dir ${runDir}。读取 ` +
+      `${common}\n先调用 atd_update_phase --phase A6 --status running --agent module-case-designer，然后调用 atd_group_modules --run-dir ${runDir}。读取 ` +
         `artifacts/module-plan.json 并返回 ` +
         `{"status":"pass","max_parallel":4,"modules":[{"name":"...",` +
         `"case_id_prefix":"...","test_point_ids":["..."]}]}。不要设计用例。`,
@@ -150,15 +150,15 @@ const cap = Math.max(
 
 function modulePrompt(module) {
   const points = (module.test_point_ids || []).join(', ')
-  return `${rolePrompt('a6')}\n模块：${module.name}\n用例 ID 前缀：` +
+  return `${rolePrompt('a6')}\n先调用 atd_update_module --phase A6 --module ${module.name} --status running --agent module-case-designer。模块：${module.name}\n用例 ID 前缀：` +
     `${module.case_id_prefix}\n测试点 ID：${points}\n只把本模块的用例写到 ` +
-    `artifacts/cases/${module.name}.json。返回 ` +
+    `artifacts/cases/${module.name}.json，然后调用 atd_update_module --phase A6 --module ${module.name} --status passed --agent module-case-designer。返回 ` +
     `{"status":"pass","module":"${module.name}"}。`
 }
 
 const riskPromise = ask(
   'A7',
-  `${rolePrompt('a7')}\n写出 risk-ir.json。返回 {"status":"pass"}。`,
+  `${rolePrompt('a7')}\n先调用 atd_update_phase --phase A7 --status running --agent risk-explorer，写出 risk-ir.json。返回 {"status":"pass"}。`,
 )
 
 for (const batch of chunk(modules, cap)) {
@@ -184,7 +184,7 @@ const mergePrompt = `${common}\n调用 atd_update_phase A6 passed、` +
 requirePass(parseJson(await ask('merge', mergePrompt)), 'merge')
 
 phase('A8 独立评审')
-const reviewPrompt = `${rolePrompt('a8')}\n调用 atd_check_coverage，再调用 ` +
+const reviewPrompt = `${rolePrompt('a8')}\n先调用 atd_update_phase --phase A8 --status running --agent independent-reviewer，再调用 atd_check_coverage，再调用 ` +
   `atd_check_gate --gate G4。返回 {"gate":"G4","status":"pass|fail",` +
   `"blockers":[],"findings":[{"module":"...","message":"..."}]}。`
 const sanitizePrompt = `${common}\n调用 atd_sanitize_review_input --run-dir ` +
@@ -221,7 +221,7 @@ const a9 = requirePass(
   parseJson(
     await ask(
       'A9',
-      `${rolePrompt('a9')}\n调用 atd_render_doc 和 atd_check_gate G5。返回 ` +
+      `${rolePrompt('a9')}\n先调用 atd_update_phase --phase A9 --status running --agent document-assembler，再调用 atd_render_doc 和 atd_check_gate G5。返回 ` +
         `{"gate":"G5","status":"pass|fail","blockers":[]}。`,
     ),
   ),

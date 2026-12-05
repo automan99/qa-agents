@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.8",
+  "contract_version": "1.9",
   "tools": [
     {
       "name": "atd.init_run",
@@ -72,6 +72,12 @@
       "argv": ["python3", "tools/atd/cli.py", "run-status"],
       "inputs": ["run_dir"],
       "outputs": ["run_status"]
+    },
+    {
+      "name": "atd.run_card",
+      "argv": ["python3", "tools/atd/cli.py", "run-card"],
+      "inputs": ["run_dir"],
+      "outputs": ["run_card"]
     },
     {
       "name": "atd.doc_diff",

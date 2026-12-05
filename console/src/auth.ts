@@ -7,6 +7,9 @@ export function authHook(
 ): (request: FastifyRequest) => Promise<void> {
   return async function auth(request: FastifyRequest): Promise<void> {
     const path = request.raw.url?.split('?')[0] ?? '';
+    if (!(path === '/api' || path.startsWith('/api/'))) {
+      return;
+    }
     if (request.method === 'GET' && path === '/api/health') {
       return;
     }
