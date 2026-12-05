@@ -56,6 +56,7 @@
 | R-008 | 文档同步 | 修正 README 中「未实现 pytest 执行」等过期描述，统一未实现清单与 DAG notes | P2 | 待评估 | 无 | README、DAG notes、代码/测试状态一致；链接本台账 |
 | R-009 | 控制台补全 | 为 `automation-design-ir`、`automation-plan-ir`、`keyword-ir`、`code-manifest`、`automation-coverage-ir` 增加人话视图，并提供三层覆盖总览 | P2 | 已取消 | 产物已存在 | 不做；保留现有执行/预检/flake/评审/变更视图，其余走原始 JSON |
 | R-010 | 编排收敛 | 把 E4/E8/E9 从 CLI 驱动收敛进工作流与工具平面，统一入口可端到端执行 automation / automation-change | P2 | 待评估 | R-005 | 同一入口可跑完 E1–E11；失败在门禁处停止；不再依赖手工 CLI 串接 |
+| R-011 | E-G3 assurance mock 守卫 | E-G3 目前直通 `--allow-mock`，在 `run.json.assurance_scope=assurance` 时仍可放行 mock；后续应像 E-C-G3/E-G5 一样按 `run.json.assurance_scope` 阻断 | P1 | 待评估 | 无 | assurance 运行即使传 `--allow-mock` 也阻断 mock，contract 运行允许；补回归测试 |
 
 ## 三、建议交付批次
 
@@ -148,3 +149,4 @@
 | 2026-12-05 | AUTO 规则全部可覆盖 | R-001 | 项目须显式同 ID 覆盖并记录 reason，不能静默 `enabled: false` |
 | 2026-12-05 | 契约黄金接受 `verified=false` | R-007 | contract scope 只验证流水线；正式保障需 assurance scope |
 | 2026-12-06 | 批次 A 交付完成 | R-003 / R-005 / R-007 已完成 | E-G5/E-C-G5、封存与显式发布、增量门禁 E-C-G1–E-C-G5、自动化黄金参考与 conformance 不变量均已落地；`pytest-local` 执行与 E-G3 已实现 |
+| 2026-12-06 | E-G3 assurance mock 守卫缺口转为后续项 | R-011（批次 A 之外） | E-G3 直通 `--allow-mock`，`assurance_scope=assurance` 时仍可放行 mock；后续按 `run.json.assurance_scope` 收口并补回归测试 |
