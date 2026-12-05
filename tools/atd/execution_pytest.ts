@@ -10,13 +10,8 @@ import { join, resolve } from 'node:path';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
 import { toAutomationSlug } from './automation_plan.js';
-import {
-  canonicalJson,
-  sha256File,
-  sha256Text,
-  utcNow,
-  writeTextAtomic,
-} from './common.js';
+import { sha256File, utcNow, writeTextAtomic } from './common.js';
+import { validateEnvironmentProfile } from './environment_profile.js';
 import type {
   ExecuteInput,
   ExecutionAdapter,
@@ -264,6 +259,77 @@ export function parseJunitXml(xml: string): JunitTestCase[] {
 }
 
 /* ------------------------------------------------------------------ */
+/* Environment profile                                                 */
+/* ------------------------------------------------------------------ */
+
+const DEFAULT_PROFILE_RELATIVE_PATH = join(
+  'artifacts',
+  'environment-profile-ir.json',
+);
+const PROFILE_ERROR_LIMIT = 3;
+
+function asDict(value: unknown): Dict | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Dict)
+    : null;
+}
+
+function isAbsoluteHttpUrl(value: unknown): boolean {
+  if (typeof value !== 'string' || value.trim() === '') return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  return (
+    (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+    parsed.hostname !== ''
+  );
+}
+
+/** 只展示前几条校验错误，避免报告被长列表淹没。 */
+function firstValidationErrors(errors: string[]): string {
+  const shown = errors.slice(0, PROFILE_ERROR_LIMIT).join('；');
+  return errors.length > PROFILE_ERROR_LIMIT
+    ? `${shown}；…（共 ${errors.length} 条）`
+    : shown;
+}
+
+/** 收集 `testbeds[].secret_refs` 与 `executors[].token_ref`，去重保序。 */
+function collectSecretRefs(profile: Dict | null): string[] {
+  if (profile === null) return [];
+  const refs = new Set<string>();
+
+  const testbeds = Array.isArray(profile['testbeds'])
+    ? profile['testbeds']
+    : [];
+  for (const testbed of testbeds) {
+    const dict = asDict(testbed);
+    if (dict === null) continue;
+    const secretRefs = dict['secret_refs'];
+    if (!Array.isArray(secretRefs)) continue;
+    for (const ref of secretRefs) {
+      if (typeof ref === 'string' && ref.trim() !== '') refs.add(ref);
+    }
+  }
+
+  const executors = Array.isArray(profile['executors'])
+    ? profile['executors']
+    : [];
+  for (const executor of executors) {
+    const dict = asDict(executor);
+    if (dict === null) continue;
+    const tokenRef = dict['token_ref'];
+    if (typeof tokenRef === 'string' && tokenRef.trim() !== '') {
+      refs.add(tokenRef);
+    }
+  }
+
+  return [...refs];
+}
+
+/* ------------------------------------------------------------------ */
 /* Adapter                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -313,6 +379,9 @@ export class PytestLocalAdapter implements ExecutionAdapter {
     const evaluation = this.evaluatePreflight({
       runDir: input.runDir,
       codeRoot: input.codeRoot,
+      ...(input.environmentProfilePath !== undefined
+        ? { environmentProfilePath: input.environmentProfilePath }
+        : {}),
     });
 
     if (evaluation.result.status === 'fail') {
@@ -340,6 +409,7 @@ export class PytestLocalAdapter implements ExecutionAdapter {
           mock: false,
           preflight_failed: true,
           blocking: [...evaluation.result.blocking],
+          env_fingerprint: evaluation.result.env_fingerprint,
         },
       };
     }
@@ -479,6 +549,7 @@ export class PytestLocalAdapter implements ExecutionAdapter {
         stdout_path: stdoutPath,
         stderr_path: stderrPath,
         unmapped_tests: unmappedTests,
+        env_fingerprint: evaluation.result.env_fingerprint,
       },
     };
   }
@@ -563,15 +634,11 @@ export class PytestLocalAdapter implements ExecutionAdapter {
         : 'pytest unavailable',
     });
 
-    const envFingerprint =
-      pythonVersion !== null && pytestVersion !== null
-        ? sha256Text(
-            canonicalJson({
-              python_version: pythonVersion,
-              pytest_version: pytestVersion,
-            }),
-          )
-        : null;
+    const envFingerprint = this.evaluateEnvironmentProfile(
+      input,
+      checks,
+      blocking,
+    );
 
     return {
       result: {
@@ -585,6 +652,162 @@ export class PytestLocalAdapter implements ExecutionAdapter {
       pythonVersion,
       pytestVersion,
     };
+  }
+
+  /**
+   * 解析并校验环境配置，追加 profile 相关 checks，并把阻断项写入 blocking。
+   * 返回配置中的 `env_fingerprint`；无配置或缺失时返回 null。
+   */
+  private evaluateEnvironmentProfile(
+    input: PreflightInput,
+    checks: PreflightCheck[],
+    blocking: string[],
+  ): string | null {
+    const explicit = input.environmentProfilePath;
+    const defaultPath = join(input.runDir, DEFAULT_PROFILE_RELATIVE_PATH);
+    let profilePath: string | null = null;
+    if (typeof explicit === 'string' && explicit.trim() !== '') {
+      profilePath = resolve(explicit);
+    } else if (existsSync(defaultPath)) {
+      profilePath = defaultPath;
+    }
+
+    if (profilePath === null) {
+      checks.push({
+        check: 'environment_profile',
+        status: 'skipped',
+        detail: 'no environment profile',
+      });
+      return null;
+    }
+
+    let text: string;
+    try {
+      text = readFileSync(profilePath, 'utf8');
+    } catch (error) {
+      checks.push({
+        check: 'environment_profile',
+        status: 'fail',
+        detail: `cannot read environment profile: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+      blocking.push('environment_profile_invalid');
+      return null;
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      checks.push({
+        check: 'environment_profile',
+        status: 'fail',
+        detail: `invalid environment profile JSON: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      });
+      blocking.push('environment_profile_invalid');
+      return null;
+    }
+
+    const errors = validateEnvironmentProfile(parsed);
+    if (errors.length > 0) {
+      checks.push({
+        check: 'environment_profile',
+        status: 'fail',
+        detail: `invalid environment profile: ${firstValidationErrors(errors)}`,
+      });
+      blocking.push('environment_profile_invalid');
+    } else {
+      checks.push({
+        check: 'environment_profile',
+        status: 'pass',
+        detail: `environment profile valid: ${profilePath}`,
+      });
+    }
+
+    const profile = asDict(parsed);
+
+    const envTypes =
+      profile !== null && Array.isArray(profile['env_types'])
+        ? profile['env_types'].filter(
+            (entry): entry is string => typeof entry === 'string',
+          )
+        : [];
+    const defaultEnvType =
+      profile === null ? undefined : profile['default_env_type'];
+    if (
+      typeof defaultEnvType === 'string' &&
+      defaultEnvType.trim() !== '' &&
+      envTypes.includes(defaultEnvType)
+    ) {
+      checks.push({
+        check: 'default_env_type',
+        status: 'pass',
+        detail: `default env type: ${defaultEnvType}`,
+      });
+    } else {
+      checks.push({
+        check: 'default_env_type',
+        status: 'fail',
+        detail: 'default_env_type is missing or not listed in env_types',
+      });
+      blocking.push('default_env_type_invalid');
+    }
+
+    const executors =
+      profile !== null && Array.isArray(profile['executors'])
+        ? profile['executors']
+        : [];
+    if (executors.length === 0) {
+      checks.push({
+        check: 'executor_url',
+        status: 'skipped',
+        detail: 'no executors declared',
+      });
+    } else {
+      const firstExecutor = asDict(executors[0]);
+      const baseUrl =
+        firstExecutor === null ? undefined : firstExecutor['http_base_url'];
+      if (isAbsoluteHttpUrl(baseUrl)) {
+        checks.push({
+          check: 'executor_url',
+          status: 'pass',
+          detail: `executor url: ${String(baseUrl)}`,
+        });
+      } else {
+        checks.push({
+          check: 'executor_url',
+          status: 'fail',
+          detail: 'executor http_base_url is not an absolute http(s) URL',
+        });
+        blocking.push('executor_url_invalid');
+      }
+    }
+
+    for (const ref of collectSecretRefs(profile)) {
+      const value = process.env[ref];
+      if (typeof value === 'string' && value.trim() !== '') {
+        checks.push({
+          check: 'secret_ref',
+          status: 'pass',
+          detail: `secret ref resolved: ${ref}`,
+        });
+      } else {
+        checks.push({
+          check: 'secret_ref',
+          status: 'skipped',
+          detail: `secret ref not set: ${ref}`,
+        });
+      }
+    }
+
+    const fingerprint =
+      profile === null ? undefined : profile['env_fingerprint'];
+    return typeof fingerprint === 'string' && fingerprint.trim() !== ''
+      ? fingerprint
+      : null;
   }
 
   private runVersionCommand(args: string[], cwd: string): ProcessResult {

@@ -6,6 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 import { loadRunArtifacts } from './artifacts.js';
 import { appendEvent } from './audit.js';
+import {
+  sealAutomationBaseline,
+  verifyAutomationBaseline,
+} from './automation_baseline.js';
 import { buildAutomationChangeSet } from './automation_change.js';
 import {
   checkAutomationChangeGate,
@@ -2646,10 +2650,17 @@ function _cmd_preflight_execution(args: Args): number {
   try {
     const adapter = _buildExecutionAdapter(provider);
     const codeRoot = _resolveExecutionCodeRoot(runDir, args.code_root);
+    const environmentProfilePath =
+      args.env_profile === undefined || args.env_profile === null
+        ? undefined
+        : String(args.env_profile);
     const { reportPath, result } = preflightExecution({
       runDir,
       codeRoot,
       adapter,
+      ...(environmentProfilePath !== undefined
+        ? { environmentProfilePath }
+        : {}),
     });
 
     if (args.json) {
@@ -2686,9 +2697,20 @@ function _cmd_execute_automation(args: Args): number {
     const plan = _loadExecutionPlan(runDir);
     const adapter = _buildExecutionAdapter(provider);
     const codeRoot = _resolveExecutionCodeRoot(runDir, args.code_root);
+    const environmentProfilePath =
+      args.env_profile === undefined || args.env_profile === null
+        ? undefined
+        : String(args.env_profile);
 
     // 预检失败时 fail closed：不写执行报告，也不声称已执行。
-    const preflight = preflightExecution({ runDir, codeRoot, adapter });
+    const preflight = preflightExecution({
+      runDir,
+      codeRoot,
+      adapter,
+      ...(environmentProfilePath !== undefined
+        ? { environmentProfilePath }
+        : {}),
+    });
     if (preflight.result.status !== 'pass') {
       console.error('执行预检未通过，已停止（未写入执行报告）：');
       for (const blocker of preflight.result.blocking) {
@@ -2717,6 +2739,9 @@ function _cmd_execute_automation(args: Args): number {
       runDir,
       codeRoot,
       plan: planInput,
+      ...(environmentProfilePath !== undefined
+        ? { environmentProfilePath }
+        : {}),
       ...(mockResults !== undefined ? { mockResults } : {}),
       ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     });
@@ -2828,6 +2853,70 @@ function _cmd_publish_automation_code(args: Args): number {
     return 0;
   } catch (error) {
     console.error(`publish-automation-code：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_seal_automation_baseline(args: Args): number {
+  const runDir = String(args.run_dir);
+  try {
+    const result = sealAutomationBaseline({
+      runDir,
+      baselineDir: String(args.baseline_dir),
+    });
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          {
+            artifact_path: result.artifactPath,
+            descriptor_path: result.descriptorPath,
+            descriptor: result.descriptor,
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`自动化基线产物：${result.artifactPath}`);
+      console.log(`基线描述符：${result.descriptorPath}`);
+    }
+    return 0;
+  } catch (error) {
+    console.error(`seal-automation-baseline：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_verify_automation_baseline(args: Args): number {
+  try {
+    const result = verifyAutomationBaseline({
+      baselineDir: String(args.baseline_dir),
+      ...(args.target_root === undefined || args.target_root === null
+        ? {}
+        : { targetRoot: String(args.target_root) }),
+    });
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          {
+            status: result.status,
+            blockers: result.blockers,
+            warnings: result.warnings,
+            descriptor_path: result.descriptorPath,
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`基线校验：${result.status}`);
+      for (const blocker of result.blockers) console.log(`  阻断：${blocker}`);
+      for (const warning of result.warnings) console.log(`  警告：${warning}`);
+      if (result.descriptorPath !== null) {
+        console.log(result.descriptorPath);
+      }
+    }
+    return result.status === 'pass' ? 0 : 1;
+  } catch (error) {
+    console.error(`verify-automation-baseline：${errText(error)}`);
     return 1;
   }
 }
@@ -4664,6 +4753,7 @@ const COMMANDS: CliCommand[] = [
         default: 'pytest-local',
       }),
       opt('code-root'),
+      opt('env-profile'),
       opt('json', { kind: 'flag' }),
     ],
   },
@@ -4678,6 +4768,7 @@ const COMMANDS: CliCommand[] = [
         default: 'mock-pytest',
       }),
       opt('code-root'),
+      opt('env-profile'),
       opt('mock-results'),
       opt('timeout-ms', { kind: 'int' }),
       opt('append', { kind: 'flag' }),
@@ -4787,6 +4878,26 @@ const COMMANDS: CliCommand[] = [
       opt('run-dir', { required: true }),
       opt('target-root'),
       opt('apply', { kind: 'flag' }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'seal-automation-baseline',
+    help: '把已发布的 run 封存为不可变自动化基线并写 automation-baseline-ir',
+    run: _cmd_seal_automation_baseline,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('baseline-dir', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'verify-automation-baseline',
+    help: '校验自动化基线描述符、绑定哈希与目标文件漂移',
+    run: _cmd_verify_automation_baseline,
+    options: [
+      opt('baseline-dir', { required: true }),
+      opt('target-root'),
       opt('json', { kind: 'flag' }),
     ],
   },

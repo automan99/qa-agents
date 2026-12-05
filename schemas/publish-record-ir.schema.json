@@ -22,9 +22,10 @@
   "$defs": {
     "file": {
       "type": "object",
-      "required": ["path", "source_hash", "target_hash", "status"],
+      "required": ["path", "kind", "source_hash", "target_hash", "status"],
       "properties": {
         "path": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["test_code", "keyword"] },
         "source_hash": {
           "type": "string",
           "pattern": "^sha256:[a-f0-9]{64}$"
@@ -41,13 +42,27 @@
     },
     "summary": {
       "type": "object",
-      "required": ["total", "copied", "skipped", "would_copy", "conflicts"],
+      "required": [
+        "total",
+        "copied",
+        "skipped",
+        "would_copy",
+        "conflicts",
+        "test_code_copied",
+        "keyword_copied",
+        "keyword_skipped",
+        "keyword_conflicts"
+      ],
       "properties": {
         "total": { "type": "integer", "minimum": 0 },
         "copied": { "type": "integer", "minimum": 0 },
         "skipped": { "type": "integer", "minimum": 0 },
         "would_copy": { "type": "integer", "minimum": 0 },
-        "conflicts": { "type": "integer", "minimum": 0 }
+        "conflicts": { "type": "integer", "minimum": 0 },
+        "test_code_copied": { "type": "integer", "minimum": 0 },
+        "keyword_copied": { "type": "integer", "minimum": 0 },
+        "keyword_skipped": { "type": "integer", "minimum": 0 },
+        "keyword_conflicts": { "type": "integer", "minimum": 0 }
       },
       "additionalProperties": true
     }

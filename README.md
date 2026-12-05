@@ -18,7 +18,7 @@
 - Claude Code 打包统一入口 `/atd-test-design:run` 和用例命令 `/atd-test-design:cases`，
   并保留 `/atd-test-design:design` 与 `/atd-test-design:change` 作为显式别名。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
-  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 83 个工具、67 个技能、2 个 hook、7 个工作流工具（`atd_console`
+  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 85 个工具、67 个技能、2 个 hook、7 个工作流工具（`atd_console`
   加入后宿主级 `apply()` 需重跑，见 `evaluation/dsh-live-verification.md`）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
 - 人在环评审（HITL）：项目级配置 `requirement` / `strategy` / `test_points` / `cases` 四个阶段，
@@ -110,7 +110,7 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 - `import-cases`：Case YAML v2 → run 内 `test-case-ir.json` + `import-report-ir.json`；存量 YAML 不改写，缺失字段进 `unresolved`，不编造。
 - `export-cases`：run 内 IR → Case YAML v2；符合 cospowers 机检口径（`case_type` 五枚举、`priority` BVT/Level1–3、ATD 字段进 `extension_fields`、不写顶层 `test_type`）。
 - `map-legacy-cases`：用显式映射补齐 legacy 用例的需求/测试点/设计方法/测试数据；全部完整后解除 `publish_eligible: false`。
-- `import-environment-profile`：把 YAML/JSON 环境配置规范化为 `environment-profile-ir.json`；本版本是可选环境输入，明文秘密被拒绝，只接受 `secret_refs` / `token_ref`。
+- `import-environment-profile`：把 YAML/JSON 环境配置规范化为 `environment-profile-ir.json`；本版本是可选环境输入，明文秘密被拒绝，只接受 `secret_refs` / `token_ref`。`preflight-execution` 与 `execute-automation` 可用 `--env-profile <file>` 显式指定配置文件，省略时自动读取 `<run_dir>/artifacts/environment-profile-ir.json`。
 - `create-case-set-manifest` / `validate-case-set-manifest`：声明并校验用例集唯一可写来源（`case-set-manifest`，源码管理文件）；同时存在 YAML 与 JSON 时报 `E_DUAL_SOURCE`。
 - `scaffold-keyword` / `verify-keyword`：按 `keyword-ir` 生成关键字 Python 骨架并静态校验实现状态（`implemented` / `failed` / `missing`）；关键字不得内联。
 - `derive-automation-design`：从 `test-case-ir.json`、Interface IR 和可选关键字注册表推导 `automation-design-ir.json` 与 `keyword-ir.json`；默认写入，`--dry-run` 只计算。
@@ -120,8 +120,10 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 - `scaffold-incremental-automation`：按增量计划只重写受影响文件、保留未受影响文件及其哈希，并删除已移除用例的生成代码；必须有基线。
 - `validate-code`：静态校验生成代码（哈希、结构、危险调用、硬编码密钥、恒真断言），写 `code-validation-report.json`。
 - `publish-automation-code`：按 `code-manifest.json` 把 staging workspace 的代码发布到目标仓库；默认 dry-run，只有 `--apply` 才复制文件，目标冲突时拒绝且不覆盖，写 `publish-record-ir.json`。
-- `check-automation-gate`：运行 `E-G1`..`E-G4`、变更流水线的 `E-C-G1`..`E-C-G4` 或发布门禁 `E-G5`，写 `gates/<gate>.json` 并更新 `run.json.gates`。
-- 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`、`/atd-test-design:automate`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`、`atd_import_environment_profile`、`atd_create_case_set_manifest`、`atd_validate_case_set_manifest`、`atd_scaffold_keyword`、`atd_verify_keyword`、`atd_derive_automation_design`、`atd_plan_automation`、`atd_scaffold_automation`、`atd_plan_incremental_automation`、`atd_scaffold_incremental_automation`、`atd_validate_code`、`atd_publish_automation_code`、`atd_check_automation_gate`。
+- `seal-automation-baseline`：把已发布的 run 封存为不可变自动化基线，复制基线目录并写 `automation-baseline-ir.json`；封存产物绑定发布记录、代码清单与目标文件哈希。
+- `verify-automation-baseline`：只读校验基线描述符、绑定哈希，并在给出 `--target-root` 时检查目标文件是否漂移。
+- `check-automation-gate`：运行 `E-G1`..`E-G4`、变更流水线的 `E-C-G1`..`E-C-G4` 或发布门禁 `E-G5`，写 `gates/<gate>.json` 并更新 `run.json.gates`。E-G5 要求发布后先封存基线。
+- 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`、`/atd-test-design:automate`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`、`atd_import_environment_profile`、`atd_create_case_set_manifest`、`atd_validate_case_set_manifest`、`atd_scaffold_keyword`、`atd_verify_keyword`、`atd_derive_automation_design`、`atd_plan_automation`、`atd_scaffold_automation`、`atd_plan_incremental_automation`、`atd_scaffold_incremental_automation`、`atd_validate_code`、`atd_publish_automation_code`、`atd_seal_automation_baseline`、`atd_verify_automation_baseline`、`atd_check_automation_gate`。
 - **未实现**：pytest/lingce 执行，以及 `automation` / `automation-change` 子工作流的执行部分。代码生成止于静态校验；`/atd-test-design:automate` 会明确说明测试未运行，发布是 E-G4 之后的独立显式步骤（默认 dry-run，`--apply` 才写入目标仓库）。
 
 ```bash
@@ -142,6 +144,10 @@ node --import tsx tools/atd/cli.ts scaffold-incremental-automation --run-dir <ru
 node --import tsx tools/atd/cli.ts validate-code --run-dir <run> --json
 node --import tsx tools/atd/cli.ts publish-automation-code --run-dir <run> --target-root <repo> --json
 node --import tsx tools/atd/cli.ts publish-automation-code --run-dir <run> --target-root <repo> --apply --json
+node --import tsx tools/atd/cli.ts seal-automation-baseline --run-dir <run> --baseline-dir <baseline> --json
+node --import tsx tools/atd/cli.ts verify-automation-baseline --baseline-dir <baseline> --target-root <repo> --json
+node --import tsx tools/atd/cli.ts preflight-execution --run-dir <run> --provider pytest-local --env-profile <profile.json> --json
+node --import tsx tools/atd/cli.ts execute-automation --run-dir <run> --provider pytest-local --env-profile <profile.json> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G1 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G2 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G5 --run-dir <run> --json

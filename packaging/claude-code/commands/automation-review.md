@@ -94,13 +94,17 @@ E-G4 通过后，发布是**独立、显式**的下一步：
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" publish-automation-code \
   --run-dir "<run_dir>" --target-root "<repo>" --apply --json
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" seal-automation-baseline \
+  --run-dir "<run_dir>" --baseline-dir "<baseline>" --json
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
   --gate E-G5 --run-dir "<run_dir>" --json
 ```
 
 - `publish-automation-code` 默认 dry-run，只有 `--apply` 才写目标仓库；目标冲突时拒绝发布且不覆盖。
-- E-G5 校验：阶段门禁全部通过、评审通过、发布记录已 `apply`、目标哈希未漂移。
-- E-G5 失败时报告阻断并停止；dry-run 记录不能当作已发布。
+- `seal-automation-baseline` 把发布结果封存为不可变基线，写 `automation-baseline-ir.json`，
+  绑定发布记录、代码清单与目标文件哈希；可用 `verify-automation-baseline` 只读复核。
+- E-G5 校验：阶段门禁全部通过、评审通过、发布记录已 `apply`、**已存在封存基线**、
+  目标哈希未漂移。缺少基线产物或未封存都会让 E-G5 失败；dry-run 记录不能当作已发布。
 
 ## 最终报告
 

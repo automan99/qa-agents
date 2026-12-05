@@ -17,6 +17,7 @@ import {
 import type {
   ExecuteInput,
   ExecutionPlanItem,
+  PreflightResult,
   RawExecutionResult,
 } from '../execution_types.js';
 import { repoPath, tempDir } from './helpers.js';
@@ -133,6 +134,38 @@ function resultByCase(result: RawExecutionResult, caseId: string) {
   return found;
 }
 
+const PROFILE_VALID = join(FIXTURES, 'environment-profile-valid.json');
+const PROFILE_INVALID = join(FIXTURES, 'environment-profile-invalid.json');
+const PROFILE_FINGERPRINT = 'sha256:' + 'c'.repeat(64);
+
+/** 清空指定环境变量，并在测试结束后恢复原值。 */
+function clearEnv(
+  t: { after: (fn: () => void | Promise<void>) => void },
+  refs: string[],
+): void {
+  const saved = new Map<string, string | undefined>();
+  for (const ref of refs) {
+    saved.set(ref, process.env[ref]);
+    delete process.env[ref];
+  }
+  t.after(() => {
+    for (const [ref, value] of saved) {
+      if (value === undefined) delete process.env[ref];
+      else process.env[ref] = value;
+    }
+  });
+}
+
+function checksNamed(result: PreflightResult, name: string) {
+  return result.checks.filter((entry) => entry.check === name);
+}
+
+function findCheck(result: PreflightResult, name: string) {
+  const found = result.checks.find((entry) => entry.check === name);
+  assert.ok(found, `missing check ${name}`);
+  return found;
+}
+
 /* ------------------------------------------------------------------ */
 /* Preflight                                                           */
 /* ------------------------------------------------------------------ */
@@ -160,7 +193,7 @@ test('preflight fails closed when pytest is missing', async (t) => {
   assert.equal(junitCheck.status, 'skipped');
 });
 
-test('preflight passes and produces a stable environment fingerprint', async (t) => {
+test('preflight without a profile skips environment checks and returns a null fingerprint', async (t) => {
   const { runDir, codeRoot } = await makeDirs(t);
   const { run } = makeRunner();
   const adapter = new PytestLocalAdapter({ runProcess: run });
@@ -172,7 +205,7 @@ test('preflight passes and produces a stable environment fingerprint', async (t)
   assert.deepEqual(first.blocking, []);
   assert.equal(first.provider, 'pytest-local');
   assert.equal(first.provider_version, '1.0.0');
-  assert.match(first.env_fingerprint ?? '', /^sha256:[a-f0-9]{64}$/);
+  assert.equal(first.env_fingerprint, null);
   assert.equal(first.env_fingerprint, second.env_fingerprint);
   assert.deepEqual(
     first.checks.map((entry) => [entry.check, entry.status]),
@@ -181,8 +214,118 @@ test('preflight passes and produces a stable environment fingerprint', async (t)
       ['pytest_available', 'pass'],
       ['code_root_exists', 'pass'],
       ['junit_support', 'pass'],
+      ['environment_profile', 'skipped'],
     ],
   );
+});
+
+test('preflight reads the default environment profile artifact', async (t) => {
+  const { runDir, codeRoot } = await makeDirs(t);
+  clearEnv(t, ['ORDER_API_TOKEN', 'CS_TOKEN']);
+  process.env['ORDER_API_TOKEN'] = 'present-in-env';
+  mkdirSync(join(runDir, 'artifacts'), { recursive: true });
+  copyFileSync(
+    PROFILE_VALID,
+    join(runDir, 'artifacts', 'environment-profile-ir.json'),
+  );
+  const adapter = new PytestLocalAdapter({ runProcess: makeRunner().run });
+
+  const result = adapter.preflight({ runDir, codeRoot });
+
+  assert.equal(result.status, 'pass');
+  assert.deepEqual(result.blocking, []);
+  assert.equal(result.env_fingerprint, PROFILE_FINGERPRINT);
+  assert.equal(findCheck(result, 'environment_profile').status, 'pass');
+  assert.equal(findCheck(result, 'default_env_type').status, 'pass');
+  assert.equal(findCheck(result, 'executor_url').status, 'pass');
+
+  const secretChecks = checksNamed(result, 'secret_ref');
+  assert.equal(secretChecks.length, 2);
+  const resolved = secretChecks.find((entry) =>
+    entry.detail.includes('ORDER_API_TOKEN'),
+  );
+  assert.ok(resolved);
+  assert.equal(resolved.status, 'pass');
+  const unresolved = secretChecks.find((entry) =>
+    entry.detail.includes('CS_TOKEN'),
+  );
+  assert.ok(unresolved);
+  assert.equal(unresolved.status, 'skipped');
+  assert.equal(unresolved.detail, 'secret ref not set: CS_TOKEN');
+});
+
+test('preflight honours an explicit environment profile path', async (t) => {
+  const { runDir, codeRoot } = await makeDirs(t);
+  clearEnv(t, ['ORDER_API_TOKEN', 'CS_TOKEN']);
+  const adapter = new PytestLocalAdapter({ runProcess: makeRunner().run });
+
+  const result = adapter.preflight({
+    runDir,
+    codeRoot,
+    environmentProfilePath: PROFILE_VALID,
+  });
+
+  assert.equal(result.status, 'pass');
+  assert.deepEqual(result.blocking, []);
+  assert.equal(result.env_fingerprint, PROFILE_FINGERPRINT);
+});
+
+test('preflight fails closed on an invalid environment profile', async (t) => {
+  const { runDir, codeRoot } = await makeDirs(t);
+  const adapter = new PytestLocalAdapter({ runProcess: makeRunner().run });
+
+  const result = adapter.preflight({
+    runDir,
+    codeRoot,
+    environmentProfilePath: PROFILE_INVALID,
+  });
+
+  assert.equal(result.status, 'fail');
+  assert.ok(result.blocking.includes('environment_profile_invalid'));
+  assert.ok(result.blocking.includes('default_env_type_invalid'));
+  assert.ok(result.blocking.includes('executor_url_invalid'));
+  const profileCheck = findCheck(result, 'environment_profile');
+  assert.equal(profileCheck.status, 'fail');
+  assert.match(profileCheck.detail, /env_types/);
+  assert.equal(findCheck(result, 'default_env_type').status, 'fail');
+  assert.equal(findCheck(result, 'executor_url').status, 'fail');
+  assert.equal(result.env_fingerprint, null);
+});
+
+test('preflight marks unset secret refs as skipped without blocking', async (t) => {
+  const { runDir, codeRoot } = await makeDirs(t);
+  clearEnv(t, ['ORDER_API_TOKEN', 'CS_TOKEN']);
+  const adapter = new PytestLocalAdapter({ runProcess: makeRunner().run });
+
+  const result = adapter.preflight({
+    runDir,
+    codeRoot,
+    environmentProfilePath: PROFILE_VALID,
+  });
+
+  assert.equal(result.status, 'pass');
+  assert.deepEqual(result.blocking, []);
+  const secretChecks = checksNamed(result, 'secret_ref');
+  assert.equal(secretChecks.length, 2);
+  for (const check of secretChecks) {
+    assert.equal(check.status, 'skipped');
+    assert.match(check.detail, /^secret ref not set: /);
+  }
+});
+
+test('preflight fails an unreadable explicit profile path', async (t) => {
+  const { runDir, codeRoot } = await makeDirs(t);
+  const adapter = new PytestLocalAdapter({ runProcess: makeRunner().run });
+
+  const result = adapter.preflight({
+    runDir,
+    codeRoot,
+    environmentProfilePath: join(runDir, 'missing-profile.json'),
+  });
+
+  assert.equal(result.status, 'fail');
+  assert.deepEqual(result.blocking, ['environment_profile_invalid']);
+  assert.equal(result.env_fingerprint, null);
 });
 
 test('preflight reports a missing code root', async (t) => {
@@ -227,6 +370,65 @@ test('execute blocks every plan item when preflight fails', async (t) => {
   assert.equal(result.metadata['preflight_failed'], true);
   assert.deepEqual(result.metadata['blocking'], ['pytest_not_available']);
   assert.equal(result.engine_version, null);
+  assert.ok(
+    !calls.some((call) =>
+      call.args.some((arg) => arg.startsWith('--junitxml=')),
+    ),
+    'pytest must not run when preflight fails',
+  );
+});
+
+test('execute propagates the environment fingerprint from a valid profile', async (t) => {
+  const { runDir, codeRoot } = await makeDirs(t);
+  clearEnv(t, ['ORDER_API_TOKEN', 'CS_TOKEN']);
+  const { run, calls } = makeRunner({ junitFixture: 'junit-mixed.xml' });
+  const adapter = new PytestLocalAdapter({ runProcess: run });
+  const items = planItems([
+    { caseId: 'TC-A1', artifact: 'tests/test_tc_a1.py' },
+  ]);
+
+  const result = adapter.execute({
+    ...executeInput(runDir, codeRoot, items),
+    environmentProfilePath: PROFILE_VALID,
+  });
+
+  assert.equal(result.results[0].status, 'passed');
+  assert.equal(result.metadata['env_fingerprint'], PROFILE_FINGERPRINT);
+  assert.equal(result.metadata['preflight_failed'], undefined);
+  assert.ok(
+    calls.some((call) =>
+      call.args.some((arg) => arg.startsWith('--junitxml=')),
+    ),
+    'pytest should run when preflight passes',
+  );
+});
+
+test('execute blocks and skips pytest when the profile is invalid', async (t) => {
+  const { runDir, codeRoot } = await makeDirs(t);
+  const { run, calls } = makeRunner({ junitFixture: 'junit-mixed.xml' });
+  const adapter = new PytestLocalAdapter({ runProcess: run });
+  const items = planItems([
+    { caseId: 'TC-A1', artifact: 'tests/test_tc_a1.py' },
+    { caseId: 'TC-B2', artifact: 'tests/test_tc_b2.py' },
+  ]);
+
+  const result = adapter.execute({
+    ...executeInput(runDir, codeRoot, items),
+    environmentProfilePath: PROFILE_INVALID,
+  });
+
+  assert.equal(result.results.length, 2);
+  for (const entry of result.results) {
+    assert.equal(entry.status, 'blocked');
+    assert.equal(entry.failure_category, 'environment');
+    assert.match(entry.message ?? '', /^preflight_failed: /);
+  }
+  assert.equal(result.metadata['preflight_failed'], true);
+  const blocking = result.metadata['blocking'] as string[];
+  assert.ok(blocking.includes('environment_profile_invalid'));
+  assert.ok(blocking.includes('default_env_type_invalid'));
+  assert.ok(blocking.includes('executor_url_invalid'));
+  assert.equal(result.metadata['env_fingerprint'], null);
   assert.ok(
     !calls.some((call) =>
       call.args.some((arg) => arg.startsWith('--junitxml=')),

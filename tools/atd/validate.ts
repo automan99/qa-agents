@@ -53,6 +53,7 @@ export const ARTIFACT_SCHEMAS: Record<string, string> = {
   automation_change_set: 'automation-change-set.schema.json',
   automation_coverage_ir: 'automation-coverage-ir.schema.json',
   publish_record_ir: 'publish-record-ir.schema.json',
+  automation_baseline_ir: 'automation-baseline-ir.schema.json',
   agent_envelope: 'agent-envelope.schema.json',
   environment_profile_ir: 'environment-profile-ir.schema.json',
   case_set_manifest: 'case-set-manifest.schema.json',

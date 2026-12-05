@@ -40,6 +40,7 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" import-environment-profile \
 ```
 
 - 写 `<run_dir>/artifacts/environment-profile-ir.json`；默认写入，`--dry-run` 只计算。
+- 预检与执行支持 `--env-profile "<file>"` 显式指定配置；省略时自动读取上述产物。
 - 明文秘密会被拒绝：只接受 `secret_refs` / `token_ref` 凭据引用。
 - 没有环境配置时不要臆造 profile，也不要把它说成必需前置；预检与执行不因缺少它而失败。
 
@@ -122,8 +123,10 @@ E-G3 通过后，不要直接宣布完成；改用 `/automation-review --run-dir
 - 由独立评审员写 `automation-review-report.json`；
 - 再运行 `check-automation-gate --gate E-G4` 判定评审是否成立。
 - E-G4 失败时报告阻断并停止，不得把评审标记为通过。
-- 发布（`publish-automation-code` + `E-G5`）是 E-G4 之后的**独立显式步骤**，不在本命令内
-  自动执行；本命令只负责预检、执行与 E-G3 证据。
+- 发布（`publish-automation-code` → `seal-automation-baseline` → `E-G5`）是 E-G4 之后的
+  **独立显式步骤**，不在本命令内自动执行；发布后必须封存基线，可用
+  `verify-automation-baseline` 复核目标文件未漂移，然后 E-G5 才会通过。
+  本命令只负责预检、执行与 E-G3 证据。
 
 ## 关于 mock（仅 conformance）
 

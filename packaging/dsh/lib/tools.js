@@ -1080,12 +1080,18 @@ export const TOOL_SPECS = [
         description: 'mock-pytest 或 pytest-local（默认 pytest-local）',
       },
       code_root: { type: 'string', description: '可选代码根目录' },
+      env_profile: {
+        type: 'string',
+        description:
+          '可选环境配置路径；省略时读取 <run_dir>/artifacts/environment-profile-ir.json',
+      },
       json: { type: 'boolean', description: '输出 JSON' },
     },
     buildArgs(args) {
       const argv = ['preflight-execution', '--run-dir', args.run_dir]
       pushOptional(argv, '--provider', args.provider)
       pushOptional(argv, '--code-root', args.code_root)
+      pushOptional(argv, '--env-profile', args.env_profile)
       if (args.json !== false) argv.push('--json')
       return argv
     },
@@ -1101,6 +1107,11 @@ export const TOOL_SPECS = [
         description: 'mock-pytest（默认）或 pytest-local',
       },
       code_root: { type: 'string', description: '可选代码根目录' },
+      env_profile: {
+        type: 'string',
+        description:
+          '可选环境配置路径；省略时读取 <run_dir>/artifacts/environment-profile-ir.json',
+      },
       mock_results: {
         type: 'string',
         description: 'mock-pytest 的逐用例结果文件（JSON 数组或 {results:[...]}）',
@@ -1116,6 +1127,7 @@ export const TOOL_SPECS = [
       const argv = ['execute-automation', '--run-dir', args.run_dir]
       pushOptional(argv, '--provider', args.provider)
       pushOptional(argv, '--code-root', args.code_root)
+      pushOptional(argv, '--env-profile', args.env_profile)
       pushOptional(argv, '--mock-results', args.mock_results)
       if (typeof args.timeout_ms === 'number') {
         argv.push('--timeout-ms', String(args.timeout_ms))
@@ -1196,6 +1208,58 @@ export const TOOL_SPECS = [
       const argv = ['publish-automation-code', '--run-dir', args.run_dir]
       pushOptional(argv, '--target-root', args.target_root)
       if (args.apply === true) argv.push('--apply')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_seal_automation_baseline',
+    description:
+      '把已发布的 run 封存为不可变自动化基线：复制基线目录、写 automation-baseline-ir.json，并绑定发布记录、代码清单与目标文件哈希。E-G5 通过前必须封存。',
+    parameters: {
+      run_dir: { type: 'string', required: true, description: '运行目录' },
+      baseline_dir: {
+        type: 'string',
+        required: true,
+        description: '新的基线目录；必须不存在',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'seal-automation-baseline',
+        '--run-dir',
+        args.run_dir,
+        '--baseline-dir',
+        args.baseline_dir,
+      ]
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_verify_automation_baseline',
+    description:
+      '只读校验自动化基线：重算描述符内容哈希、基线副本中的代码清单/发布记录哈希，并在给出 target_root 时检查目标文件是否漂移。',
+    parameters: {
+      baseline_dir: {
+        type: 'string',
+        required: true,
+        description: '已封存的基线目录',
+      },
+      target_root: {
+        type: 'string',
+        description: '可选目标仓库根目录；给出时校验目标文件哈希',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'verify-automation-baseline',
+        '--baseline-dir',
+        args.baseline_dir,
+      ]
+      pushOptional(argv, '--target-root', args.target_root)
       if (args.json !== false) argv.push('--json')
       return argv
     },

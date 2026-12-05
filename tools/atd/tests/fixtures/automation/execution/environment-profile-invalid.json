@@ -1,0 +1,17 @@
+{
+  "artifact_type": "environment_profile_ir",
+  "schema_version": "1.0",
+  "env_types": [],
+  "default_env_type": "staging",
+  "testbeds": [],
+  "executors": [
+    {
+      "name": "cs-01",
+      "http_base_url": "ftp://executor.example.test",
+      "token_ref": null,
+      "headless": true
+    }
+  ],
+  "mcp_endpoints": [],
+  "redaction": { "mode": "secrets" }
+}

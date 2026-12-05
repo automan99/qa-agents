@@ -89,6 +89,7 @@ export async function runAutomationWorkflow(ctx, exec, args) {
       review: args.review !== false,
       publish: args.publish === true,
       target_root: args.target_root,
+      baseline_dir: args.baseline_dir,
       code_root: args.code_root,
       max_parallel: args.max_parallel ?? 4,
       prompts,
