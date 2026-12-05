@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { ValueError } from '../common.js';
 import { initRun } from '../init_run.js';
-import { tempDir } from './helpers.js';
+import { runCli, tempDir } from './helpers.js';
 
 test('creates manifest with hashes', async (t) => {
   const dir = await tempDir(t);
@@ -55,4 +56,50 @@ test('change dag uses change phases', async (t) => {
   assert.ok('C1' in (run['phases'] as Record<string, unknown>));
   assert.ok('C5B' in (run['phases'] as Record<string, unknown>));
   assert.ok(!('A1' in (run['phases'] as Record<string, unknown>)));
+});
+
+function corruptProjectConfig(root: string): string {
+  const configPath = join(root, 'projects', 'P1', 'config.json');
+  mkdirSync(join(root, 'projects', 'P1'), { recursive: true });
+  writeFileSync(configPath, '{bad json', 'utf8');
+  return configPath;
+}
+
+test('invalid hitl config leaves no run directory and can be retried', async (t) => {
+  const dir = await tempDir(t);
+  const root = join(dir.path, '.atd');
+  const configPath = corruptProjectConfig(root);
+  const doc = join(dir.path, 'prd.md');
+  writeFileSync(doc, '# PRD', 'utf8');
+
+  assert.throws(() => initRun(root, 'P1', 'RUN-1', [doc]), ValueError);
+  assert.equal(existsSync(join(root, 'projects', 'P1', 'runs', 'RUN-1')), false);
+
+  writeFileSync(configPath, JSON.stringify({ version: 1 }), 'utf8');
+  const runDir = initRun(root, 'P1', 'RUN-1', [doc]);
+  assert.ok(existsSync(join(runDir, 'run.json')));
+});
+
+test('init-run CLI reports config errors without a stack trace', async (t) => {
+  const dir = await tempDir(t);
+  const root = join(dir.path, '.atd');
+  corruptProjectConfig(root);
+  const doc = join(dir.path, 'prd.md');
+  writeFileSync(doc, '# PRD', 'utf8');
+
+  const result = await runCli([
+    'init-run',
+    '--root',
+    root,
+    '--project',
+    'P1',
+    '--run-id',
+    'RUN-1',
+    '--doc',
+    doc,
+  ]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /config\.json/);
+  assert.ok(!/\n\s+at /.test(result.stderr), result.stderr);
+  assert.equal(existsSync(join(root, 'projects', 'P1', 'runs', 'RUN-1')), false);
 });

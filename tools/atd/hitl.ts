@@ -82,6 +82,7 @@ export type ReviewErrorCode =
   | 'gate_not_passed'
   | 'another_review_open'
   | 'review_not_open'
+  | 'review_not_active'
   | 'review_pending'
   | 'already_submitted'
   | 'review_stale'
@@ -524,6 +525,23 @@ function latestMap(records: ReviewRecord[]): Map<HitlStage, ReviewRecord> {
     if (!current || newer(record, current)) latest.set(record.stage, record);
   }
   return latest;
+}
+
+/**
+ * 只允许变更 active 轮（每个 stage 的最新一轮）。旧轮是不可变历史，
+ * 重复 reopen 或取消已被取代的轮次都必须在这里被拒绝。
+ */
+function assertActiveReview(runDir: string, record: ReviewRecord): void {
+  const { records } = readAllReviews(runDir);
+  const latest = latestMap(records).get(record.stage);
+  if (latest?.review_id !== record.review_id) {
+    throw new ReviewError(
+      'review_not_active',
+      `评审 ${record.review_id} 已被 ${latest?.review_id ?? '<none>'} 取代，` +
+        '只能操作当前 active 轮',
+      record,
+    );
+  }
 }
 
 function isStaleRecord(runDir: string, record: ReviewRecord): boolean {
@@ -1009,6 +1027,7 @@ export function cancelReview(
   try {
     return runLock(runDir, { timeout: 2 }, () => {
       const record = readReview(runDir, id);
+      assertActiveReview(runDir, record);
       if (record.status !== 'open' && record.status !== 'changes_requested') {
         throw new ReviewError(
           'invalid_request',
@@ -1059,6 +1078,7 @@ export function reopenReview(
   try {
     return runLock(runDir, { timeout: 2 }, () => {
       const record = readReview(runDir, id);
+      assertActiveReview(runDir, record);
       if (
         record.status !== 'changes_requested' &&
         record.status !== 'open' &&

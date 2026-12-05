@@ -837,15 +837,20 @@ function _run_created_at(runDir: string): string {
 }
 
 function _cmd_init_run(args: Args): number {
-  const runDir = initRun(
-    String(args.root),
-    String(args.project),
-    args.run_id === undefined ? null : String(args.run_id),
-    (args.doc as string[]).map((doc) => String(doc)),
-    String(args.dag),
-  );
-  console.log(runDir);
-  return 0;
+  try {
+    const runDir = initRun(
+      String(args.root),
+      String(args.project),
+      args.run_id === undefined ? null : String(args.run_id),
+      (args.doc as string[]).map((doc) => String(doc)),
+      String(args.dag),
+    );
+    console.log(runDir);
+    return 0;
+  } catch (error) {
+    console.error(`init-run：${errText(error)}`);
+    return 1;
+  }
 }
 
 function _cmd_plan_workflow(args: Args): number {

@@ -53,10 +53,8 @@ export function initRun(
     throw fileExistsError(`运行目录已存在：${runDir}`);
   }
 
-  for (const subdir of ['artifacts', 'gates', 'logs', 'final', 'inputs']) {
-    mkdirSync(join(runDir, subdir), { recursive: true });
-  }
-
+  // 先做只读校验（文档、项目 HITL 配置），再创建运行目录；
+  // 否则非法配置会留下没有 run.json 的半创建目录，重试必然撞 EEXIST。
   const inputs: Array<Record<string, unknown>> = [];
   for (const doc of docs) {
     if (!existsSync(doc) || !statSync(doc).isFile()) {
@@ -70,6 +68,12 @@ export function initRun(
     });
   }
 
+  const hitl = ensureProjectHitlConfig(root, validatedProjectId);
+
+  for (const subdir of ['artifacts', 'gates', 'logs', 'final', 'inputs']) {
+    mkdirSync(join(runDir, subdir), { recursive: true });
+  }
+
   writeJsonAtomic(join(runDir, 'inputs', 'manifest.json'), {
     run_id: validatedRunId,
     project_id: validatedProjectId,
@@ -81,8 +85,6 @@ export function initRun(
   for (const phase of dag === 'change' ? CHANGE_PHASES : DEFAULT_PHASES) {
     phases[phase] = { status: 'pending' };
   }
-
-  const hitl = ensureProjectHitlConfig(root, validatedProjectId);
 
   const run = {
     run_id: validatedRunId,

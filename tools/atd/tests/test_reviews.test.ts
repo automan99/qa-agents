@@ -496,3 +496,43 @@ test('legacy runs and disabled stages skip review enforcement', async (t) => {
   ]);
   assert.equal(disabled.status, 0, disabled.stderr);
 });
+
+/* ------------------------------------------------------------------ */
+/* F2: reopen/cancel 只能作用于 active 轮                                */
+/* ------------------------------------------------------------------ */
+
+test('reopen only targets the active round and has one winner', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  markReviewItem(runDir, id, { itemId: 'TC-001', note: 'fix A' });
+  submitReview(runDir, id);
+  writeTestCases(runDir, [{ case_id: 'TC-001', title: 'A fixed' }]);
+
+  const round2 = reopenReview(runDir, id, { items: ['TC-001'] });
+  assert.equal(round2.round, 2);
+  assert.throws(
+    () => reopenReview(runDir, id, { items: ['TC-001'] }),
+    (e: any) => e.code === 'review_not_active',
+  );
+
+  const sameStage = listReviews(runDir, { allRounds: true }).items.filter(
+    (item) => item.stage === 'cases',
+  );
+  assert.equal(sameStage.length, 2);
+  assert.equal(sameStage.filter((item) => item.status === 'open').length, 1);
+});
+
+test('cancel only targets the active round', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  markReviewItem(runDir, id, { itemId: 'TC-001', note: 'fix A' });
+  submitReview(runDir, id);
+  writeTestCases(runDir, [{ case_id: 'TC-001', title: 'A fixed' }]);
+  const round2 = reopenReview(runDir, id, { items: ['TC-001'] });
+
+  assert.throws(
+    () => cancelReview(runDir, id, 'old round'),
+    (e: any) => e.code === 'review_not_active',
+  );
+
+  const cancelled = cancelReview(runDir, round2.review_id, 'abort');
+  assert.equal(cancelled.status, 'cancelled');
+});
