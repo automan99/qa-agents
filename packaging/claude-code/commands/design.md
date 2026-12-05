@@ -24,7 +24,7 @@ argument-hint: <doc1.md> [doc2.md ...] [--project NAME]
 ## 0. 初始化运行
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" init-run \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" init-run \
   --root .atd \
   --project "<project>" \
   --doc "<absolute-doc-1>" \
@@ -38,13 +38,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" init-run \
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A1 --status running --agent requirement-analyzer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A1 --status running --agent requirement-analyzer
 ```
 
 分析前先把每个输入文档解析为 Document IR 或 Interface IR：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" parse-docs \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" parse-docs \
   --run-dir "<run_dir>" \
   --doc "<absolute-doc>" \
   --document-id "<DOC-ID>" \
@@ -68,16 +68,16 @@ OpenAPI 文档使用 `--format openapi`，并改为写出
 `requirement-quality-report.json` 和 `conflict-ir.json`。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-rules --run-dir "<run_dir>" --rules-root "${CLAUDE_PLUGIN_ROOT}/rules"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G1 --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-rules --run-dir "<run_dir>" --rules-root "${CLAUDE_PLUGIN_ROOT}/rules"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G1 --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 ```
 
 如果 G1 失败，先记录待决策事件，再报告未解决的歧义/冲突并停止：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" emit-event --run-dir "<run_dir>" --event decision_required --phase A1 --agent requirement-analyzer --message "<未解决歧义/冲突摘要>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" emit-event --run-dir "<run_dir>" --event decision_required --phase A1 --agent requirement-analyzer --message "<未解决歧义/冲突摘要>"
 ```
 
 请用户确认或修正来源后再继续。
@@ -87,7 +87,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" emit-event --run-dir "<run_dir>
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A2 --status running --agent experience-retriever
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A2 --status running --agent experience-retriever
 ```
 
 用运行目录、需求 IR、业务规则 IR 以及
@@ -95,8 +95,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 `experience-retriever`。它写出 `experience-context.json`。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A2 --status passed --agent experience-retriever
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A2 --status passed --agent experience-retriever
 ```
 
 ## A3 —— 测试策略（G2）
@@ -104,13 +104,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A3 --status running --agent test-strategist
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A3 --status running --agent test-strategist
 ```
 
 在策略师之前运行确定性方法选择：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" select-methods --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" select-methods --run-dir "<run_dir>"
 ```
 
 用运行目录、需求 IR、业务规则 IR、经验上下文、
@@ -119,9 +119,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" select-methods --run-dir "<run_
 它写出 `strategy-ir.json`。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G2 --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G2 --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 ```
 
 如果 G2 失败，用精确阻塞项重新运行策略师一次。如果仍然失败，停止并报告。
@@ -131,15 +131,15 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4 --status running --agent test-modeler
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A4 --status running --agent test-modeler
 ```
 
 用需求 IR、业务规则 IR、策略 IR 和
 `skills/test-modeling/SKILL.md` 启动 `test-modeler`。它写出 `test-model-ir.json`。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4 --status passed --agent test-modeler
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A4 --status passed --agent test-modeler
 ```
 
 ## A4.5 —— 覆盖义务生成（工具节点）
@@ -149,9 +149,9 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 会失败关闭。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4.5 --status running --agent tool-plane
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" derive-obligations --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A4.5 --status passed --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A4.5 --status running --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" derive-obligations --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A4.5 --status passed --agent tool-plane
 ```
 
 ## A5 —— 测试点设计（G3）
@@ -159,7 +159,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A5 --status running --agent test-point-designer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A5 --status running --agent test-point-designer
 ```
 
 用需求 IR、业务规则 IR、策略 IR、测试模型 IR、经验上下文、工具生成的
@@ -174,10 +174,10 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_di
 `coverage-disposition-ir.json`。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-coverage --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G3 --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-coverage --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G3 --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 ```
 
 如果 G3 失败，用精确阻塞项重新运行测试点设计器一次。如果仍然失败，停止并报告。
@@ -187,15 +187,15 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
 先标记阶段开始（A6 与 A7 并行）：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A6 --status running --agent module-case-designer
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7 --status running --agent risk-explorer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A6 --status running --agent module-case-designer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A7 --status running --agent risk-explorer
 ```
 
 先把模块分组、排好并行计划：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" group-modules --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" plan --run-dir "<run_dir>" --max-parallel 4
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" group-modules --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" plan --run-dir "<run_dir>" --max-parallel 4
 ```
 
 读取 `<run_dir>/artifacts/module-plan.json` 和 `<run_dir>/plan.json`。
@@ -205,8 +205,8 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" plan --run-dir "<run_dir>" --ma
 - 按不超过 `max_parallel` 的批次处理模块；每个模块启动前和完成后分别记录进度，不要重复启动已完成的模块：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_dir>" --phase A6 --module "<module>" --status running --agent module-case-designer
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_dir>" --phase A6 --module "<module>" --status passed --agent module-case-designer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-module --run-dir "<run_dir>" --phase A6 --module "<module>" --status running --agent module-case-designer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-module --run-dir "<run_dir>" --phase A6 --module "<module>" --status passed --agent module-case-designer
 ```
 
 - 在第一批中启动 `risk-explorer`。
@@ -225,14 +225,14 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-module --run-dir "<run_d
 所有批次完成后：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A6 --status passed --agent module-case-designer
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7 --status passed --agent risk-explorer
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7.5 --status running --agent tool-plane
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" merge-risk-obligations --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A7.5 --status passed --agent tool-plane
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" merge-cases --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A6 --status passed --agent module-case-designer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A7 --status passed --agent risk-explorer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A7.5 --status running --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" merge-risk-obligations --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A7.5 --status passed --agent tool-plane
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" merge-cases --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" build-traceability --run-dir "<run_dir>"
 ```
 
 `merge-risk-obligations` 会把 Risk IR 抬升的风险层合并回台账，并补充新的高风险义务；
@@ -245,14 +245,14 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" build-traceability --run-dir "<
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A8 --status running --agent independent-reviewer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A8 --status running --agent independent-reviewer
 ```
 
 先用工具净化评审输入；评审员第一遍只能读取 `<run_dir>/review-input/` 中的来源 IR、覆盖目录与风险，禁止读取测试点、测试用例、覆盖台账、处置提议和评审报告。它写出 `<run_dir>/artifacts/review-obligations.json`：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" sanitize-review-input --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" review-obligations \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" sanitize-review-input --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" review-obligations \
   --run-dir "<run_dir>" --input "<run_dir>/artifacts/review-obligations.json"
 ```
 
@@ -260,10 +260,10 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" review-obligations \
 `skills/review-rubric/SKILL.md` 启动 `independent-reviewer` 第二遍。它写出 `<run_dir>/artifacts/review-report.json`。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" validate --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-coverage --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G4 --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-coverage --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G4 --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 ```
 
 如果 G4 失败：
@@ -280,16 +280,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
 先标记阶段开始：
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" update-phase --run-dir "<run_dir>" --phase A9 --status running --agent document-assembler
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A9 --status running --agent document-assembler
 ```
 
 用所有 IR、风险 IR、评审报告和覆盖率启动 `document-assembler`。
 它写出 `assembly-narrative.json`。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" render-doc --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" check-gate --gate G5 --run-dir "<run_dir>"
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" render-doc --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G5 --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 ```
 
 如果 G5 失败，报告阻塞项。不要声称文档可交付。
@@ -299,16 +299,16 @@ python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" run-card --run-dir "<run_dir>"
 通过强制生命周期封存并晋升合并后的用例产物。只有工具平面可以迁移状态；发布前 G5 必须已经是 `pass`。
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" transition-artifact \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" transition-artifact \
   --run-dir "<run_dir>" --artifact "<run_dir>/artifacts/test-case-ir.json" --to validating
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" transition-artifact \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" transition-artifact \
   --run-dir "<run_dir>" --artifact "<run_dir>/artifacts/test-case-ir.json" --to review_pending
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" transition-artifact \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" transition-artifact \
   --run-dir "<run_dir>" --artifact "<run_dir>/artifacts/test-case-ir.json" \
   --to approved --quality-status passed
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" transition-artifact \
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" transition-artifact \
   --run-dir "<run_dir>" --artifact "<run_dir>/artifacts/test-case-ir.json" --to published
-python3 "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.py" verify-lifecycle --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" verify-lifecycle --run-dir "<run_dir>"
 ```
 
 草稿产物保持 `draft`；任何非草稿产物都必须与 `run.json` 生命周期台账一致，且已发布载荷不可变。

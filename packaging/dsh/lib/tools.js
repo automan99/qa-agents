@@ -673,4 +673,24 @@ export const TOOL_SPECS = [
       return argv
     },
   },
+  {
+    name: 'atd_console',
+    transport: 'node',
+    description:
+      '启动、停止或查询 ATD 本地控制台。start 返回带 token 的本地 URL；' +
+      'stop 结束实例；status 只查询。控制台只读运行数据，规则编辑写入项目覆盖层。',
+    parameters: {
+      action: {
+        type: 'string',
+        required: true,
+        description: 'start、stop 或 status',
+      },
+      root: { type: 'string', description: '运行根目录，默认 .atd' },
+      port: { type: 'number', description: '可选端口；0 表示由系统分配' },
+      rules_root: {
+        type: 'string',
+        description: '可选的项目可写规则目录，默认 <root 的父目录>/rules',
+      },
+    },
+  },
 ]

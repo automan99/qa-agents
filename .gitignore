@@ -1,6 +1,6 @@
-__pycache__/
-*.pyc
 dist/
+node_modules/
+tools/atd/dist/
 .atd/
 .superpowers/
 console/node_modules/

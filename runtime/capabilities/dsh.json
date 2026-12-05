@@ -28,7 +28,7 @@
     },
     "sandbox_approval": {
       "status": "native",
-      "note": "主机策略管理插件包在主机侧启动的 python3 子进程。"
+      "note": "主机策略管理插件包在主机侧启动的 Node 子进程。"
     },
     "storage": {
       "status": "adapted",
@@ -52,7 +52,7 @@
     },
     "plugin_composition": {
       "status": "native",
-      "note": "已使用 @deepseek-ai/dsh@0.2.2-rc.5 和 dsh-tools 0.0.1-rc.1 验证 profile 组合与真实 apply()（36 个工具、59 个技能、2 个 hook、2 个工作流工具）。"
+      "note": "已使用 @deepseek-ai/dsh@0.2.2-rc.5 和 dsh-tools 0.0.1-rc.1 验证 profile 组合与真实 apply()（当前 registry 为 41 个工具、59 个技能、2 个 hook、2 个工作流工具；atd_console 加入后需重跑宿主级 apply）。"
     },
     "compaction": {
       "status": "native",
@@ -60,11 +60,15 @@
     },
     "mcp_support": {
       "status": "native",
-      "note": "主机支持 MCP；本插件包改用主机侧 Python 工具。"
+      "note": "主机支持 MCP；本插件包改用主机侧 Node 工具。"
     },
-    "python_tool_plane": {
+    "node_tool_plane": {
       "status": "adapted",
-      "note": "插件包通过 child_process 运行随附的 Python CLI。"
+      "note": "插件包通过 child_process 运行随附的 Node CLI（cli.js；开发态 cli.ts）。"
+    },
+    "console": {
+      "status": "native",
+      "note": "atd_console 启动随附的 Node/Fastify 控制台并返回带 token 的本地 URL；规则读取内置只读层与项目覆盖层。"
     },
     "security_boundary": {
       "status": "adapted",

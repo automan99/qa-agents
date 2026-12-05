@@ -129,6 +129,17 @@ export function RuleEditorDrawer({
           </Button>
         </div>
 
+        {mode === 'edit' && rule?.source === 'shipped' ? (
+          <div
+            role="note"
+            className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs text-[var(--text-muted)]"
+          >
+            内置规则文件只读；保存会在项目覆盖层创建同 ID 的{' '}
+            {rule.scope === 'project' ? 'user' : 'project'} 规则，
+            不会修改内置文件。
+          </div>
+        ) : null}
+
         {view === 'form' ? (
           <RuleForm value={draft} onChange={setDraft} />
         ) : (

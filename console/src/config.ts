@@ -9,25 +9,36 @@ export interface ConsoleConfig {
   host: string;
   port: number;
   token: string;
-  pythonBin: string;
+  nodeBin: string;
   webRoot: string;
+  rulesRoot: string;
+  rulesOverlay: string;
+}
+
+function hasAtdCli(root: string): boolean {
+  return [
+    join(root, 'tools', 'atd', 'cli.js'),
+    join(root, 'tools', 'atd', 'dist', 'cli.js'),
+    join(root, 'tools', 'atd', 'cli.ts'),
+  ].some((candidate) => existsSync(candidate));
 }
 
 export function loadConfig(overrides: Partial<ConsoleConfig> = {}): ConsoleConfig {
   const moduleDir = dirname(fileURLToPath(import.meta.url));
-  const defaultRepoRoot = existsSync(
-    join(moduleDir, '..', 'tools', 'atd', 'cli.py'),
-  )
+  const defaultRepoRoot = hasAtdCli(join(moduleDir, '..'))
     ? resolve(moduleDir, '..')
     : resolve(moduleDir, '..', '..');
   const repoRoot = overrides.repoRoot ?? defaultRepoRoot;
+  const root = overrides.root ?? join(repoRoot, '.atd');
   return {
     repoRoot,
-    root: overrides.root ?? join(repoRoot, '.atd'),
+    root,
     host: overrides.host ?? '127.0.0.1',
     port: overrides.port ?? 5174,
-    pythonBin: overrides.pythonBin ?? 'python3',
+    nodeBin: overrides.nodeBin ?? process.execPath,
     webRoot: overrides.webRoot ?? join(repoRoot, 'console', 'web', 'dist'),
+    rulesRoot: overrides.rulesRoot ?? join(repoRoot, 'rules'),
+    rulesOverlay: overrides.rulesOverlay ?? join(dirname(root), 'rules'),
     token:
       overrides.token ??
       process.env.ATD_CONSOLE_TOKEN ??

@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import { repoPath } from './helpers.js';
+
+const COUNT_RE = /(\d+)\s*个工具/g;
+
+const DOCS = [
+  'README.md',
+  'packaging/dsh/README.md',
+  'packaging/dsh/OPEN-QUESTIONS.md',
+  'runtime/capabilities/dsh.json',
+  'runtime/contracts/model-output-contract.md',
+  'evaluation/README.md',
+  'evaluation/dsh-live-verification.md',
+];
+
+function toolCount(): number {
+  const script =
+    "import('./lib/tools.js').then(m => " +
+    'console.log(m.TOOL_SPECS.length))';
+  const result = spawnSync(process.execPath, ['-e', script], {
+    cwd: repoPath('packaging', 'dsh'),
+  });
+  assert.equal(result.status, 0, String(result.stderr));
+  return Number.parseInt(String(result.stdout).trim(), 10);
+}
+
+test('docs use the registry tool count', () => {
+  const count = toolCount();
+  for (const doc of DOCS) {
+    const text = readFileSync(repoPath(doc), 'utf8');
+    const numbers = [...text.matchAll(COUNT_RE)].map((match) =>
+      Number.parseInt(match[1], 10),
+    );
+    assert.ok(numbers.length > 0, `${doc} must state the tool count`);
+    for (const number of numbers) {
+      assert.equal(
+        number,
+        count,
+        `${doc} says ${number} tools, registry has ${count}`,
+      );
+    }
+  }
+});
+
+test('registry declares the console tool', () => {
+  const script =
+    "import('./lib/tools.js').then(m => " +
+    'console.log(JSON.stringify(m.TOOL_SPECS.map(t=>t.name))))';
+  const result = spawnSync(process.execPath, ['-e', script], {
+    cwd: repoPath('packaging', 'dsh'),
+  });
+  assert.equal(result.status, 0, String(result.stderr));
+  const names = JSON.parse(String(result.stdout)) as string[];
+  assert.ok(names.includes('atd_console'));
+  assert.equal(names.length, toolCount());
+});

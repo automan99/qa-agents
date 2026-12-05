@@ -14,6 +14,8 @@ test('parses console CLI flags', () => {
       't1',
       '--web-root',
       '/tmp/web',
+      '--rules-root',
+      '/tmp/rules',
       '--no-instance',
     ]),
     {
@@ -21,6 +23,7 @@ test('parses console CLI flags', () => {
       port: 0,
       token: 't1',
       webRoot: '/tmp/web',
+      rulesRoot: '/tmp/rules',
       writeInstance: false,
     },
   );

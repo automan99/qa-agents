@@ -13,16 +13,18 @@ version: 1.0.0
 - 运行生命周期：`atd_init_run`、`atd_parse_docs`、`atd_update_phase`
 - 产物：`atd_validate`、`atd_build_traceability`、`atd_check_rules`
 - 覆盖义务：`atd_derive_obligations`、`atd_check_coverage`、
-  `atd_review_obligations`、`atd_approve_waiver`
+  `atd_review_obligations`
 - 门禁：`atd_check_gate`（G1–G5、C-G1、C-G4）
 - 规划：`atd_select_rules`、`atd_plan`、`atd_group_modules`、`atd_merge_cases`
 - 变更：`atd_doc_diff`、`atd_impact`、`atd_merge_incremental`、
   `atd_change_set_from_run`、`atd_verify_regression`
 - 交付：`atd_render_doc`、`atd_eval`、`atd_publish_baseline`、
   `atd_compare_baseline`
+- 控制台：`atd_console`（`start` / `stop` / `status`）
 
-对应 CLI 命令：`derive-obligations`、`check-coverage`、`review-obligations`、
-`approve-waiver`（通过 `tools/atd/cli.py` 暴露，语义与 `atd_*` 工具一致）。
+对应 CLI 命令：`derive-obligations`、`check-coverage`、`review-obligations`。
+`approve-waiver` **只通过 `tools/atd/cli.ts` 暴露，不注册为 `atd_*` 工具**，必须由
+独立授权进程运行。
 
 ## 覆盖口径（v2）
 
@@ -33,8 +35,8 @@ version: 1.0.0
 - `atd_check_coverage` 是覆盖率与处置计数的唯一来源；代理不得自报数字。
 - N/A/pending 提议写入 `coverage-disposition-ir.json`；HIGH/CRITICAL 的 N/A 必须
   走人工豁免。
-- 豁免只能通过 `atd_approve_waiver` 在**独立进程**中由授权人批准；代理运行环境
-  不得持有 `ATD_LEDGER_KEY`，也不得自行调用批准命令。
+- 豁免只能通过独立授权进程中的 `node --import tsx tools/atd/cli.ts approve-waiver` 批准；
+  代理运行环境不得持有 `ATD_LEDGER_KEY`，也不得自行调用批准命令。
 
 ## 首次设计（A1–A9）
 
@@ -64,8 +66,8 @@ version: 1.0.0
      3. G4 失败最多修复两轮；HIGH/CRITICAL 的 N/A 只能转人工豁免。
    - 文档装配器 → `atd_render_doc` → G5。
 5. 若仍有需要人工豁免的 HIGH/CRITICAL N/A，在独立的人类/授权进程中使用
-   `atd_approve_waiver`，再重跑 `atd_check_coverage` 与 G4/G5。流水线代理不得
-   批准自己的豁免。
+   `node --import tsx tools/atd/cli.ts approve-waiver`，再重跑 `atd_check_coverage` 与 G4/G5。
+   流水线代理不得批准自己的豁免。
 
 ## 变更（C1–C7）
 
@@ -91,8 +93,8 @@ version: 1.0.0
 - 每条义务都必须有合法处置；不得跳过、静默 N/A 或删除来源对象来降低分母。
 - 独立评审员第一遍只能读净化后的 `review-input/`；不得读取测试点、用例、台账、
   处置提议或草稿评审报告。发现泄漏立即停止并报告 `independence_violation`。
-- 豁免只在独立进程由授权人通过 `atd_approve_waiver` 批准；代理不得批准豁免，
-  运行环境不得持有 `ATD_LEDGER_KEY`。
+- 豁免只在独立进程由授权人通过 `node --import tsx tools/atd/cli.ts approve-waiver` 批准；
+  代理不得批准豁免，运行环境不得持有 `ATD_LEDGER_KEY`。
 - 代理只写草稿产物；只有工具可以推进状态。
 - 硬性门禁失败即停止运行；不得发布。
 - 保持未受影响的用例逐字节一致。

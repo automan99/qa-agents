@@ -1,0 +1,29 @@
+{
+  "name": "atd-tool-plane",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.atd.json",
+    "test:atd": "node --import tsx --test --test-concurrency=1 tools/atd/tests/*.test.ts",
+    "build:atd": "esbuild tools/atd/cli.ts --bundle --platform=node --format=esm --target=node20 --outfile=tools/atd/dist/cli.js",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "fast-xml-parser": "^4.5.1",
+    "fflate": "^0.8.2",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "yaml": "^2.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

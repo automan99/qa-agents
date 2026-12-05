@@ -3,6 +3,7 @@ export interface CliArgs {
   port?: number;
   token?: string;
   webRoot?: string;
+  rulesRoot?: string;
   writeInstance: boolean;
 }
 
@@ -25,6 +26,10 @@ export function parseArgs(argv: string[]): CliArgs {
         break;
       case '--web-root':
         args.webRoot = value(argv, index, flag);
+        index += 1;
+        break;
+      case '--rules-root':
+        args.rulesRoot = value(argv, index, flag);
         index += 1;
         break;
       case '--token':

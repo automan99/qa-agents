@@ -1,6 +1,6 @@
 # DSH 适配器（Cordis 插件包）
 
-状态：基于官方 Cordis 插件模型构建的**可安装插件包**。适配器是一个 Cordis 插件 `dsh-atd-test-design`，外加核心资产和 Python 工具平面。
+状态：基于官方 Cordis 插件模型构建的**可安装插件包**。适配器是一个 Cordis 插件 `dsh-atd-test-design`，外加核心资产和 Node 工具平面。
 
 ## 插件包布局
 
@@ -8,11 +8,12 @@
 package.json          dsh.bundle.patch -> ./cordis.patch.yml
 cordis.patch.yml      插入 id atd-test-design
 index.js              apply(ctx)：注册技能 + atd_* 工具
-lib/cli.js            使用 exec.signal 运行 tools/atd/cli.py
+lib/cli.js            使用 exec.signal 运行 Node 工具平面
+lib/console.js        启动/停止/查询随附控制台（atd_console）
 lib/skills.js         为 skills/ 和 methods/ 调用 ctx.skills.register
 lib/tools.js          工具规格 + CLI argv 映射
 skills/ methods/ ...  build.py 复制的核心资产
-tools/atd/            确定性 Python 工具平面
+tools/atd/            确定性 Node 工具平面（开发态 cli.ts，发布态 cli.js）
 runtime/prompts/      子代理角色提示词
 workflows/            候选 DAG 工作流（不自动安装）
 ```
@@ -41,7 +42,7 @@ dsh --profile atd
 
 - DSH 的确切版本和 `engines.dsh` 范围。
 - 所选 profile 中是否存在 `dsh-tool-subagent` / `dsh-tool-workflow`。
-- 宿主侧 `python3` 子进程的沙箱/审批策略。
+- 宿主侧 Node 子进程的沙箱/审批策略。
 - profile 的 persona 是否应自动加载 `atd-pipeline`。
 
 官方文档：<https://deepseek-harness.github.io/deepseek-harness/>

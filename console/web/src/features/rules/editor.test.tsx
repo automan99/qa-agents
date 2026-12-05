@@ -20,6 +20,8 @@ const editableRule = {
   instruction: ['执行全局校验'],
   validation: ['校验通过'],
   file: 'rules/global/R-01.yaml',
+  source: 'shipped',
+  editable: true,
   customField: '保留我',
   nestedMeta: { owner: 'qa' },
 } as unknown as RuleView;
@@ -40,6 +42,8 @@ describe('ruleDraft', () => {
     const draft = draftFromRule(editableRule);
 
     expect(draft.file).toBeUndefined();
+    expect(draft.source).toBeUndefined();
+    expect(draft.editable).toBeUndefined();
     expect(draft.customField).toBe('保留我');
 
     const parsed = yamlToDraft(draftToYaml(draft));
@@ -80,6 +84,24 @@ describe('rule editor drawer', () => {
       'true',
     );
     expect(screen.getByText('执行全局校验')).toBeInTheDocument();
+  });
+
+  it('explains that editing a shipped rule writes a project override', async () => {
+    serveRules([
+      {
+        ...editableRule,
+        type: 'default',
+        source: 'shipped',
+        editable: true,
+      },
+    ]);
+    renderWithProviders(<RulesPage />);
+
+    await openEditDrawer();
+
+    expect(screen.getByRole('note')).toHaveTextContent(
+      '项目覆盖层创建同 ID 的 project 规则',
+    );
   });
 
   it('toggles to YAML and shows the rule id', async () => {

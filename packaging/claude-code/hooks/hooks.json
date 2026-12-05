@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PLUGIN_ROOT/tools/atd/hook_guard.py\" --host claude-code"
+            "command": "node \"$CLAUDE_PLUGIN_ROOT/tools/atd/hook_guard.js\" --host claude-code"
           }
         ]
       }

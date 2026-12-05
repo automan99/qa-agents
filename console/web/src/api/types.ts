@@ -168,6 +168,8 @@ export interface RuleView {
   terms?: string[];
   artifactTypes?: string[];
   file: string;
+  source?: 'shipped' | 'overlay';
+  editable?: boolean;
 }
 
 export interface RuleSaveRequest {
@@ -182,7 +184,7 @@ export type RuleSaveResult =
 export interface SettingsView {
   root: string;
   allowedRoots: string[];
-  pythonBin: string;
+  nodeBin: string;
   host: string;
   port: number;
   tokenSet: boolean;

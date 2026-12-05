@@ -19,7 +19,7 @@
 1. Desktop 应用的具体构建版本，以及其插件管理器对本地目录/tarball 的行为。
 2. 所选 Web/Desktop 预设是否会组合 `dsh-tool-workflow`，从而出现
    `atd_run_design_workflow`；否则使用顺序执行的技能路径。
-3. 对插件包宿主侧 `python3` 子进程的沙箱/审批策略。
+3. 对插件包宿主侧 Node 子进程的沙箱/审批策略。
 4. Desktop profile 是否应自动加载 `atd-pipeline` 技能。
 5. 原生设计与变更工作流已实现。其提示词和 JSON 交接由合成录制夹具以及一次实时 Claude CLI 冒烟响应
    （`evaluation/model-fixtures/live/`）覆盖。由模型驱动的 DSH 工作流运行仍待完成，并且会消耗提供方配额；在声称完整宿主级模型兼容之前应运行它。
@@ -27,7 +27,8 @@
    `ctx.hooks.register` 作为回退。注册已在 DSH `0.2.2-rc.5` 上验证
    （`apply()` 注册了 2 个 hook）；从 handler 抛出异常是拒绝执行还是仅记录日志仍未验证。
 7. 已在隔离 `DSH_HOME` 中使用 DSH `0.2.2-rc.5` 验证插件包组合
-   （`--dump-config` + 真实 `apply()`：30 个工具、59 个技能、2 个 hook、2 个工作流工具）。参见
+   （`--dump-config` + 真实 `apply()`；当前 registry 为 41 个工具、59 个技能、2 个 hook、2 个工作流工具）。
+   `atd_console` 加入后需重跑一次宿主级 `apply()`。参见
    `evaluation/dsh-live-verification.md`。
 8. 当缺少 `ctx.tools`/`ctx.skills` 时，插件包现在采用默认拒绝（fail closed）策略
    （`lib/capabilities.js`）。需要验证宿主如何呈现抛出的 `apply()` 错误（插件加载失败还是悄悄跳过）。

@@ -8,7 +8,7 @@ import { SettingsPage } from './index';
 const SETTINGS = {
   root: '/home/user/atd-repo',
   allowedRoots: ['/home/user/atd-repo', '/home/user/atd-cases'],
-  pythonBin: '/usr/bin/python3',
+  nodeBin: '/usr/local/bin/node',
   host: '127.0.0.1',
   port: 5174,
   tokenSet: true,
@@ -32,7 +32,7 @@ describe('SettingsPage', () => {
       (await screen.findAllByText('/home/user/atd-repo')).length,
     ).toBeGreaterThan(0);
     expect(screen.getByText('/home/user/atd-cases')).toBeInTheDocument();
-    expect(screen.getByText('/usr/bin/python3')).toBeInTheDocument();
+    expect(screen.getByText('/usr/local/bin/node')).toBeInTheDocument();
     expect(screen.getByText('127.0.0.1:5174')).toBeInTheDocument();
     expect(screen.getByText('已配置')).toBeInTheDocument();
   });

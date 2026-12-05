@@ -20,7 +20,7 @@ http://127.0.0.1:<port>/?token=<token>
 ```bash
 mkdir -p .atd
 if [ -f .atd/console.json ]; then
-  PID=$(python3 -c "import json;print(json.load(open('.atd/console.json'))['pid'])")
+  PID=$(node -e "process.stdout.write(String(JSON.parse(require('node:fs').readFileSync('.atd/console.json','utf8')).pid))")
   if ! kill -0 "$PID" 2>/dev/null; then rm -f .atd/console.json; fi
 fi
 umask 077
@@ -47,27 +47,34 @@ ATD 控制台已启动：http://127.0.0.1:<port>/?token=<token>
 用户传 `--stop` 时：
 
 ```bash
-python3 - <<'PY'
-import json, os, signal
-from pathlib import Path
+node --input-type=module - <<'JS'
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 
-path = Path('.atd/console.json')
-if not path.exists():
-    print('ATD console is not running')
-    raise SystemExit(0)
-data = json.loads(path.read_text())
-try:
-    os.kill(int(data['pid']), signal.SIGTERM)
-except ProcessLookupError:
-    pass
-path.unlink(missing_ok=True)
-print('ATD console stopped')
-PY
+const path = '.atd/console.json';
+if (!existsSync(path)) {
+  console.log('ATD console is not running');
+  process.exit(0);
+}
+const data = JSON.parse(readFileSync(path, 'utf8'));
+try {
+  process.kill(Number(data.pid), 'SIGTERM');
+} catch (error) {
+  if (error.code !== 'ESRCH') throw error;
+}
+try {
+  unlinkSync(path);
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
+console.log('ATD console stopped');
+JS
 ```
 
 ## 约束
 
 - 只绑定 `127.0.0.1`；URL 含 token，不要把它写进产物或提交。
 - 不修改运行产物、门禁或生命周期；规则编辑通过 API 校验后写入。
+- 控制台读取插件内置规则（只读）和项目覆盖层（默认 `$PWD/rules`）；编辑内置规则会生成
+  同 ID 的 `project` 作用域覆盖，内置文件不变。内置强制规则在控制台中只读。
 - 控制台正常退出时会删除自己的 `.atd/console.json`；pid 不匹配时不要删除别人的实例。
 - 启动失败时报告日志，不要伪造 URL。

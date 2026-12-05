@@ -46,6 +46,8 @@ export function draftFromRule(rule?: RuleView): RuleDraft {
 
   const draft: RuleDraft = { ...(rule as unknown as RuleDraft) };
   delete draft.file;
+  delete draft.source;
+  delete draft.editable;
   if ('artifactTypes' in draft) {
     if (!('artifact_types' in draft)) {
       draft.artifact_types = draft.artifactTypes;
