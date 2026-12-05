@@ -52,6 +52,11 @@ export interface BuildDeliveryRunOptions {
   provider?: 'mock-pytest' | 'pytest-local';
   /** 覆盖用例优先级；默认 P3，避免骨架 stub 触发 E-G2 高风险阻断。 */
   priority?: string;
+  /**
+   * 可选的用例 IR 覆盖；缺省使用 `case-ir-basic.json` 夹具。增量门禁夹具需要
+   * 多用例基线，因此允许调用方传入一份克隆并扩展后的 IR。
+   */
+  caseIr?: Record<string, unknown>;
 }
 
 export interface DeliveryRunHandle {
@@ -81,6 +86,9 @@ export async function buildDeliveryRun(
     join(DESIGN_FIXTURES, 'case-ir-basic.json'),
     join(artifactsDir, 'test-case-ir.json'),
   );
+  if (options.caseIr !== undefined) {
+    writeJsonAtomic(join(artifactsDir, 'test-case-ir.json'), options.caseIr);
+  }
   await copyFile(
     join(DESIGN_FIXTURES, 'interface-ir-orders.json'),
     join(artifactsDir, 'interface-ir-orders.json'),

@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { loadRunArtifacts } from './artifacts.js';
 import { appendEvent } from './audit.js';
 import { buildAutomationChangeSet } from './automation_change.js';
+import { checkAutomationChangeGate } from './automation_change_gate.js';
+import type { AutomationChangeGate } from './automation_change_gate.js';
 import { sealAutomationBaseline } from './automation_baseline.js';
 import { publishAutomationCode } from './automation_publish.js';
 import { buildAutomationCoverage } from './automation_coverage.js';
@@ -2936,7 +2938,27 @@ function _cmd_check_automation_gate(args: Args): number {
   const runDir = String(args.run_dir);
   const gate = String(args.gate);
   let result: { status: string; blockers: string[]; warnings: string[] };
-  if (gate === 'E-G1') {
+  if (
+    gate === 'E-C-G1' ||
+    gate === 'E-C-G2' ||
+    gate === 'E-C-G3' ||
+    gate === 'E-C-G4' ||
+    gate === 'E-C-G5'
+  ) {
+    if (args.baseline_dir === undefined) {
+      console.error(`check-automation-gate：${gate} 需要 --baseline-dir`);
+      return 2;
+    }
+    result = checkAutomationChangeGate(gate as AutomationChangeGate, {
+      runDir,
+      baselineDir: String(args.baseline_dir),
+      ...(args.change_set !== undefined
+        ? { changeSetPath: String(args.change_set) }
+        : {}),
+      allowMock: args.allow_mock === true,
+      allowFlaky: args.allow_flaky === true,
+    });
+  } else if (gate === 'E-G1') {
     result = checkAutomationDesignGate(runDir);
   } else if (gate === 'E-G2') {
     result = checkAutomationCodeGate(runDir);
@@ -2947,7 +2969,7 @@ function _cmd_check_automation_gate(args: Args): number {
     });
   } else if (gate === 'E-G4') {
     result = checkAutomationReviewGate(runDir);
-  } else if (gate === 'E-G5' || gate === 'E-C-G5') {
+  } else if (gate === 'E-G5') {
     result = checkAutomationPublishGate({
       runDir,
       gate,
@@ -4678,15 +4700,27 @@ const COMMANDS: CliCommand[] = [
   },
   {
     name: 'check-automation-gate',
-    help: '运行自动化门禁 E-G1–E-G5 或增量发布门禁 E-C-G5',
+    help: '运行自动化门禁 E-G1–E-G5 或增量门禁 E-C-G1–E-C-G5',
     run: _cmd_check_automation_gate,
     options: [
       opt('gate', {
         required: true,
-        choices: ['E-G1', 'E-G2', 'E-G3', 'E-G4', 'E-G5', 'E-C-G5'],
+        choices: [
+          'E-G1',
+          'E-G2',
+          'E-G3',
+          'E-G4',
+          'E-G5',
+          'E-C-G1',
+          'E-C-G2',
+          'E-C-G3',
+          'E-C-G4',
+          'E-C-G5',
+        ],
       }),
       opt('run-dir', { required: true }),
       opt('baseline-dir'),
+      opt('change-set'),
       opt('required-case-ids'),
       opt('assurance-scope', { choices: ['contract', 'assurance'] }),
       opt('allow-mock', { kind: 'flag' }),
