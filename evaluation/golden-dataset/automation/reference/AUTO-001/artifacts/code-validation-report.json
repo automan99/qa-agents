@@ -1,0 +1,64 @@
+{
+  "artifact_id": "CVR-73fe1fecf064",
+  "artifact_type": "code_validation_report",
+  "schema_version": "1.0",
+  "project_id": "PROJ-AUTO-001",
+  "task_id": "TASK-AUTO-001",
+  "source_refs": [
+    {
+      "artifact": "code-manifest.json"
+    }
+  ],
+  "created_by": "atd-tool-plane",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "status": "pass",
+  "quality_status": "passed",
+  "blockers": [],
+  "warnings": [],
+  "files": [
+    {
+      "path": "conftest.py",
+      "hash": "sha256:0ce79758ba9e6cc2e22c74c1edfddebfd086fda5cd8bdb3ab06f3c929c04dc8d",
+      "status": "pass",
+      "blockers": [],
+      "warnings": []
+    },
+    {
+      "path": "tests/orders/test_tc_auto_001.py",
+      "hash": "sha256:fe1b19a8b3897f40e2052618eb271dc8238204d1a961d96f7334537d6b0b5bb7",
+      "status": "pass",
+      "blockers": [],
+      "warnings": []
+    },
+    {
+      "path": "tests/orders/test_tc_auto_002.py",
+      "hash": "sha256:c27e7cac093f3f1ebe72b083efbcd218617155e41da04a777bac67f353ecd429",
+      "status": "pass",
+      "blockers": [],
+      "warnings": []
+    },
+    {
+      "path": "tests/orders/test_tc_auto_003.py",
+      "hash": "sha256:f43c9757e8414565492f9c4e7edda186c8bc7538093ed57ae6a956df63fe1238",
+      "status": "pass",
+      "blockers": [],
+      "warnings": []
+    },
+    {
+      "path": "tests/orders/test_tc_auto_004.py",
+      "hash": "sha256:65a9392ff8e9d9ee5d3bc107485f0366d1993d4a1b3d184de0db6c2dcb1a0fd0",
+      "status": "pass",
+      "blockers": [],
+      "warnings": []
+    },
+    {
+      "path": "tests/orders/test_tc_auto_005.py",
+      "hash": "sha256:b834dba4404d0db313b9dc69e3e4dda2cb6e4079b60886cb4dfa887621eab74a",
+      "status": "pass",
+      "blockers": [],
+      "warnings": []
+    }
+  ],
+  "content_hash": "sha256:451b42f3d8b49bf638aee587f9c4f4ed82ab5d583f19e37b81125dc149ed82a5"
+}

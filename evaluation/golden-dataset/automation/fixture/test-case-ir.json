@@ -1,0 +1,404 @@
+{
+  "artifact_id": "TCIR-AUTO-001",
+  "artifact_type": "test_case_ir",
+  "schema_version": "2.0",
+  "project_id": "PROJ-AUTO-001",
+  "task_id": "TASK-AUTO-001",
+  "source_refs": [
+    {
+      "source": "prd",
+      "path": "docs/prd-automation.md"
+    }
+  ],
+  "created_by": "golden-fixture",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:1bc2a00f4be5578ea14447a10e6bd7a9f7afd7c058ac5766f4af6dc6fe543e38",
+  "status": "approved",
+  "quality_status": "passed",
+  "test_cases": [
+    {
+      "case_id": "TC-AUTO-001",
+      "title": "create order with a valid payload",
+      "module": "orders",
+      "priority": "P3",
+      "test_type": "functional",
+      "design_method": "equivalence_partition",
+      "objective": "verify a valid order payload creates an order",
+      "preconditions": [
+        "the mock order service is available"
+      ],
+      "test_data": [
+        {
+          "quantity": 1,
+          "sku": "SKU-001"
+        }
+      ],
+      "steps": [
+        "1. call createOrder with the valid payload"
+      ],
+      "expected_results": [
+        "the service returns a created order"
+      ],
+      "postconditions": [
+        "the order exists in the mock store"
+      ],
+      "environment": [
+        "mock"
+      ],
+      "pass_fail_criteria": [
+        "the response matches the created order"
+      ],
+      "requirement_ids": [
+        "REQ-AUTO-001"
+      ],
+      "test_point_ids": [
+        "TP-AUTO-001"
+      ],
+      "coverage_obligation_ids": [
+        "OBL-AUTO-001"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "OBL-AUTO-001"
+        }
+      ],
+      "quality_self_check": {
+        "status": "passed"
+      },
+      "source_refs": [
+        {
+          "source": "prd",
+          "path": "docs/prd-automation.md"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "automation_bindings": {
+        "preconditions": [
+          "1. ENV-LOGIN"
+        ],
+        "steps": [
+          "1. OPS-01"
+        ],
+        "postconditions": [
+          "1. CHK-01"
+        ]
+      },
+      "interface_refs": [
+        {
+          "operation_id": "createOrder",
+          "method": "POST",
+          "path": "/api/orders"
+        }
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-002",
+      "title": "create order at the minimum quantity boundary",
+      "module": "orders",
+      "priority": "P3",
+      "test_type": "boundary",
+      "design_method": "boundary_value",
+      "objective": "verify the minimum accepted order quantity",
+      "preconditions": [
+        "the mock order service is available"
+      ],
+      "test_data": [
+        {
+          "quantity": 1,
+          "sku": "SKU-002"
+        }
+      ],
+      "steps": [
+        "1. call createOrder with quantity 1"
+      ],
+      "expected_results": [
+        "the service accepts the boundary payload"
+      ],
+      "postconditions": [
+        "the boundary order exists"
+      ],
+      "environment": [
+        "mock"
+      ],
+      "pass_fail_criteria": [
+        "the response reports quantity 1"
+      ],
+      "requirement_ids": [
+        "REQ-AUTO-001"
+      ],
+      "test_point_ids": [
+        "TP-AUTO-002"
+      ],
+      "coverage_obligation_ids": [
+        "OBL-AUTO-002"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "OBL-AUTO-002"
+        }
+      ],
+      "quality_self_check": {
+        "status": "passed"
+      },
+      "source_refs": [
+        {
+          "source": "prd",
+          "path": "docs/prd-automation.md"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "automation_bindings": {
+        "preconditions": [
+          "1. ENV-LOGIN"
+        ],
+        "steps": [
+          "1. OPS-01"
+        ],
+        "postconditions": [
+          "1. CHK-01"
+        ]
+      },
+      "interface_refs": [
+        {
+          "operation_id": "createOrder",
+          "method": "POST",
+          "path": "/api/orders"
+        }
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-003",
+      "title": "reject an order with a non-positive quantity",
+      "module": "orders",
+      "priority": "P3",
+      "test_type": "negative",
+      "design_method": "error_guessing",
+      "objective": "verify invalid order payloads are rejected",
+      "preconditions": [
+        "the mock order service is available"
+      ],
+      "test_data": [
+        {
+          "quantity": 0,
+          "sku": "SKU-003"
+        }
+      ],
+      "steps": [
+        "1. call createOrder with quantity 0"
+      ],
+      "expected_results": [
+        "the service rejects the payload"
+      ],
+      "postconditions": [
+        "no order is created"
+      ],
+      "environment": [
+        "mock"
+      ],
+      "pass_fail_criteria": [
+        "the response reports a validation error"
+      ],
+      "requirement_ids": [
+        "REQ-AUTO-002"
+      ],
+      "test_point_ids": [
+        "TP-AUTO-003"
+      ],
+      "coverage_obligation_ids": [
+        "OBL-AUTO-003"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "OBL-AUTO-003"
+        }
+      ],
+      "quality_self_check": {
+        "status": "passed"
+      },
+      "source_refs": [
+        {
+          "source": "prd",
+          "path": "docs/prd-automation.md"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "automation_bindings": {
+        "preconditions": [
+          "1. ENV-LOGIN"
+        ],
+        "steps": [
+          "1. OPS-01"
+        ],
+        "postconditions": [
+          "1. CHK-02"
+        ]
+      },
+      "interface_refs": [
+        {
+          "operation_id": "createOrder",
+          "method": "POST",
+          "path": "/api/orders"
+        }
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-004",
+      "title": "read an order by its identifier",
+      "module": "orders",
+      "priority": "P3",
+      "test_type": "functional",
+      "design_method": "equivalence_partition",
+      "objective": "verify an existing order can be read by id",
+      "preconditions": [
+        "an order exists in the mock store"
+      ],
+      "test_data": [
+        {
+          "order_id": "ORD-001"
+        }
+      ],
+      "steps": [
+        "1. call getOrder with the order id"
+      ],
+      "expected_results": [
+        "the service returns the matching order"
+      ],
+      "postconditions": [
+        "the order is unchanged"
+      ],
+      "environment": [
+        "mock"
+      ],
+      "pass_fail_criteria": [
+        "the response order id matches"
+      ],
+      "requirement_ids": [
+        "REQ-AUTO-003"
+      ],
+      "test_point_ids": [
+        "TP-AUTO-004"
+      ],
+      "coverage_obligation_ids": [
+        "OBL-AUTO-004"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "OBL-AUTO-004"
+        }
+      ],
+      "quality_self_check": {
+        "status": "passed"
+      },
+      "source_refs": [
+        {
+          "source": "prd",
+          "path": "docs/prd-automation.md"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "automation_bindings": {
+        "preconditions": [
+          "1. ENV-LOGIN"
+        ],
+        "steps": [
+          "1. OPS-02"
+        ],
+        "postconditions": [
+          "1. CHK-01"
+        ]
+      },
+      "interface_refs": [
+        {
+          "operation_id": "getOrder",
+          "method": "GET",
+          "path": "/api/orders/{orderId}"
+        }
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-005",
+      "title": "cancel a pending order",
+      "module": "orders",
+      "priority": "P3",
+      "test_type": "functional",
+      "design_method": "state_transition",
+      "objective": "verify a pending order can be cancelled",
+      "preconditions": [
+        "a pending order exists in the mock store"
+      ],
+      "test_data": [
+        {
+          "order_id": "ORD-002"
+        }
+      ],
+      "steps": [
+        "1. call cancelOrder for the pending order"
+      ],
+      "expected_results": [
+        "the service marks the order cancelled"
+      ],
+      "postconditions": [
+        "the order status is cancelled"
+      ],
+      "environment": [
+        "mock"
+      ],
+      "pass_fail_criteria": [
+        "the response status is cancelled"
+      ],
+      "requirement_ids": [
+        "REQ-AUTO-004"
+      ],
+      "test_point_ids": [
+        "TP-AUTO-005"
+      ],
+      "coverage_obligation_ids": [
+        "OBL-AUTO-005"
+      ],
+      "coverage_evidence": [
+        {
+          "obligation_id": "OBL-AUTO-005"
+        }
+      ],
+      "quality_self_check": {
+        "status": "passed"
+      },
+      "source_refs": [
+        {
+          "source": "prd",
+          "path": "docs/prd-automation.md"
+        }
+      ],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "approved",
+      "automation_bindings": {
+        "preconditions": [
+          "1. ENV-LOGIN"
+        ],
+        "steps": [
+          "1. OPS-03"
+        ],
+        "postconditions": [
+          "1. CHK-01"
+        ]
+      },
+      "interface_refs": [
+        {
+          "operation_id": "cancelOrder",
+          "method": "POST",
+          "path": "/api/orders/{orderId}/cancel"
+        }
+      ]
+    }
+  ]
+}

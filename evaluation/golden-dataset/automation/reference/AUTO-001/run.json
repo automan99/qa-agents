@@ -1,0 +1,30 @@
+{
+  "run_id": "RUN-AUTO-001",
+  "project_id": "PROJ-AUTO-001",
+  "task_id": "TASK-AUTO-001",
+  "dag": "first-design",
+  "state": "running",
+  "created_at": "2026-12-05T00:00:00Z",
+  "assurance_scope": "contract",
+  "capability_profile": {
+    "automation": {
+      "enabled": true,
+      "scope": "full",
+      "scenes": [
+        "common"
+      ],
+      "execution_adapter": "mock-pytest",
+      "profile_source": "init-run"
+    }
+  },
+  "phases": {},
+  "artifacts": [],
+  "gates": {
+    "E-G1": "pass",
+    "E-G2": "pass",
+    "E-G3": "pass",
+    "E-G4": "pass",
+    "E-G5": "pass"
+  },
+  "updated_at": "2026-12-05T00:00:00Z"
+}

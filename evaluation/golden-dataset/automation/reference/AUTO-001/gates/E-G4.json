@@ -1,0 +1,14 @@
+{
+  "gate": "E-G4",
+  "status": "pass",
+  "blockers": [],
+  "warnings": [
+    "review_isolation_manual",
+    "stub_low_priority: TC-AUTO-001",
+    "stub_low_priority: TC-AUTO-002",
+    "stub_low_priority: TC-AUTO-003",
+    "stub_low_priority: TC-AUTO-004",
+    "stub_low_priority: TC-AUTO-005"
+  ],
+  "checked_at": "2026-12-05T00:00:00Z"
+}

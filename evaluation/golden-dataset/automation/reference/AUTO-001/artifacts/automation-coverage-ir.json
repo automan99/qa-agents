@@ -1,0 +1,147 @@
+{
+  "artifact_id": "ACIR-e611586b3ac6",
+  "artifact_type": "automation_coverage_ir",
+  "schema_version": "1.0",
+  "project_id": "PROJ-AUTO-001",
+  "task_id": "TASK-AUTO-001",
+  "source_refs": [
+    {
+      "artifact_type": "test_case_ir",
+      "path": "artifacts/test-case-ir.json"
+    },
+    {
+      "artifact_type": "automation_design_ir",
+      "path": "artifacts/automation-design-ir.json"
+    },
+    {
+      "artifact_type": "automation_plan_ir",
+      "path": "artifacts/automation-plan-ir.json"
+    },
+    {
+      "artifact_type": "code_manifest",
+      "path": "artifacts/code-manifest.json"
+    },
+    {
+      "artifact_type": "execution_report_ir",
+      "path": "artifacts/execution-report-ir.json"
+    }
+  ],
+  "created_by": "build-automation-coverage",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:06ee214251e80aefe5d3cbb3af4fefeacc1f5aed959f0907ec698a303473c203",
+  "status": "approved",
+  "quality_status": "passed",
+  "obligations": [
+    {
+      "obligation_id": "CASE-TC-AUTO-001",
+      "risk_level": "LOW",
+      "designed": true,
+      "automated": true,
+      "verified": false,
+      "case_ids": [
+        "TC-AUTO-001"
+      ],
+      "code_artifacts": [
+        "tests/orders/test_tc_auto_001.py"
+      ],
+      "execution_evidence": [
+        "RUN-78f3a6dda052/TC-AUTO-001"
+      ],
+      "disposition": "pending"
+    },
+    {
+      "obligation_id": "CASE-TC-AUTO-002",
+      "risk_level": "LOW",
+      "designed": true,
+      "automated": true,
+      "verified": false,
+      "case_ids": [
+        "TC-AUTO-002"
+      ],
+      "code_artifacts": [
+        "tests/orders/test_tc_auto_002.py"
+      ],
+      "execution_evidence": [
+        "RUN-78f3a6dda052/TC-AUTO-002"
+      ],
+      "disposition": "pending"
+    },
+    {
+      "obligation_id": "CASE-TC-AUTO-003",
+      "risk_level": "LOW",
+      "designed": true,
+      "automated": true,
+      "verified": false,
+      "case_ids": [
+        "TC-AUTO-003"
+      ],
+      "code_artifacts": [
+        "tests/orders/test_tc_auto_003.py"
+      ],
+      "execution_evidence": [
+        "RUN-78f3a6dda052/TC-AUTO-003"
+      ],
+      "disposition": "pending"
+    },
+    {
+      "obligation_id": "CASE-TC-AUTO-004",
+      "risk_level": "LOW",
+      "designed": true,
+      "automated": true,
+      "verified": false,
+      "case_ids": [
+        "TC-AUTO-004"
+      ],
+      "code_artifacts": [
+        "tests/orders/test_tc_auto_004.py"
+      ],
+      "execution_evidence": [
+        "RUN-78f3a6dda052/TC-AUTO-004"
+      ],
+      "disposition": "pending"
+    },
+    {
+      "obligation_id": "CASE-TC-AUTO-005",
+      "risk_level": "LOW",
+      "designed": true,
+      "automated": true,
+      "verified": false,
+      "case_ids": [
+        "TC-AUTO-005"
+      ],
+      "code_artifacts": [
+        "tests/orders/test_tc_auto_005.py"
+      ],
+      "execution_evidence": [
+        "RUN-78f3a6dda052/TC-AUTO-005"
+      ],
+      "disposition": "pending"
+    }
+  ],
+  "summary": {
+    "total": 5,
+    "designed": 1,
+    "automated": 1,
+    "verified": 0,
+    "by_risk": {
+      "CRITICAL": {
+        "total": 0,
+        "verified": 0
+      },
+      "HIGH": {
+        "total": 0,
+        "verified": 0
+      },
+      "MEDIUM": {
+        "total": 0,
+        "verified": 0
+      },
+      "LOW": {
+        "total": 5,
+        "verified": 0
+      }
+    }
+  },
+  "assurance_open": true
+}
