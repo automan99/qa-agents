@@ -1,3 +1,16 @@
+---
+id: state-transition
+name: 状态迁移测试（State Transition Testing）
+group: functional
+description: 覆盖状态、事件、合法和非法迁移。
+guidance: 覆盖每个合法迁移、每个状态下的非法事件、取消、终止状态和副作用。
+signals:
+- states
+requires_info: []
+status: active
+order: 7
+---
+
 # 状态迁移测试（State Transition Testing）
 
 ## 何时使用

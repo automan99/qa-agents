@@ -24,6 +24,7 @@
 ```
 docs/superpowers/specs/   设计文档
 docs/superpowers/plans/   M0–M6 实施计划
+docs/asset-formats.md     资产格式规范（JSON / YAML / Markdown）
 runtime/                  契约、profile、能力、适配器
 orchestration/dag/        业务 DAG 定义（first-design、change）
 tools/atd/                确定性工具平面及测试
@@ -31,7 +32,7 @@ schemas/                  JSON Schema
 skills/                   过程性技能及注册表
 coverage/                 覆盖项目录（coverage/catalog.yaml）
 rules/                    global/domain/project/user 规则
-methods/                  方法知识资产
+methods/                  方法源（METHOD.md）与生成的 catalog.json
 experience/               经验资产
 packaging/                宿主打包模板
 conformance/              夹具与不变量
@@ -44,6 +45,17 @@ build.py                  生成 dist/claude-code 和 dist/dsh
 - Python 3.11+
 - `jsonschema>=4.19`
 - `PyYAML>=6.0`
+
+## 资产格式
+
+JSON 用于机器契约和交换格式，YAML 用于人工维护、机器执行的配置，Markdown + frontmatter 用于叙述性内容。方法目录以 `methods/<group>/<id>/METHOD.md` 为源文件，`methods/catalog.json` 由源文件生成：
+
+```bash
+python3 -m tools.atd.method_catalog          # 重新生成
+python3 -m tools.atd.method_catalog --check  # 校验是否同步
+```
+
+详见 `docs/asset-formats.md`。
 
 ## 文档支持
 

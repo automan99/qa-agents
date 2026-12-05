@@ -1,3 +1,13 @@
+---
+id: exception
+name: 异常测试（Exception Testing）
+group: functional
+kind: guide
+description: 跨类别的异常测试指南，覆盖 null、非法值、越界、超时、断网、重试、部分成功、并发与恢复。
+guidance: 先列出适用的异常类别，再定义触发条件与可观察结果；来源未定义时标记为待定。
+status: active
+---
+
 # 异常测试（Exception Testing）
 
 ## 何时使用

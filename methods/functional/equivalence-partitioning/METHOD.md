@@ -1,3 +1,17 @@
+---
+id: equivalence-partitioning
+name: 等价类划分（Equivalence Partitioning）
+group: functional
+description: 将输入和条件划分为有效/无效等价类。
+guidance: 列出每个输入，按预期行为划分等价类，每个类选择一个代表值，并包含无效类。
+signals:
+- inputs
+- criteria
+requires_info: []
+status: active
+order: 1
+---
+
 # 等价类划分（Equivalence Partitioning）
 
 ## 何时使用

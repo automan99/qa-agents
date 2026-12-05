@@ -1,9 +1,31 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const METHOD_GROUPS = [
+  'functional',
+  'combinatorial',
+  'data',
+  'exception',
+  'dfx',
+  'exploratory',
+]
+
+function unquote(value) {
+  if (value.length >= 2) {
+    const first = value[0]
+    const last = value[value.length - 1]
+    if (first === "'" && last === "'") {
+      return value.slice(1, -1).replace(/''/g, "'")
+    }
+    if (first === '"' && last === '"') {
+      return value.slice(1, -1).replace(/\\"/g, '"')
+    }
+  }
+  return value
+}
 
 function parseSkill(text, fallbackName) {
   const lines = text.split(/\r?\n/)
@@ -17,11 +39,13 @@ function parseSkill(text, fallbackName) {
       for (const line of lines.slice(1, closing)) {
         const separator = line.indexOf(':')
         if (separator <= 0) continue
-        fields[line.slice(0, separator).trim()] = line
-          .slice(separator + 1)
-          .trim()
+        fields[line.slice(0, separator).trim()] = unquote(
+          line.slice(separator + 1).trim(),
+        )
       }
-      if (fields.name) name = fields.name
+      // METHOD.md 用 id 作为技能名，name 是中文显示名；SKILL.md 没有 id。
+      if (fields.id) name = fields.id
+      else if (fields.name) name = fields.name
       if (fields.description) description = fields.description
       body = lines.slice(closing + 1).join('\n').trim()
     }
@@ -82,7 +106,21 @@ function registerDirectory(ctx, root, fileName) {
   }
 }
 
-function registerCatalog(ctx) {
+function collectMethodIds(root) {
+  const ids = new Set()
+  let entries
+  try {
+    entries = readdirSync(root)
+  } catch {
+    return ids
+  }
+  for (const entry of entries) {
+    if (existsSync(path.join(root, entry, 'METHOD.md'))) ids.add(entry)
+  }
+  return ids
+}
+
+function registerCatalog(ctx, existing = new Set()) {
   let catalog
   try {
     catalog = JSON.parse(
@@ -92,10 +130,6 @@ function registerCatalog(ctx) {
     console.error('[atd-test-design] 无法读取方法目录：', error)
     return
   }
-  let existing = new Set()
-  try {
-    existing = new Set(readdirSync(path.join(ROOT, 'methods', 'functional')))
-  } catch {}
   for (const method of catalog.methods || []) {
     if (!method?.id || existing.has(method.id)) continue
     const signals = (method.signals || []).join(', ')
@@ -121,6 +155,11 @@ function registerCatalog(ctx) {
 /** 注册内置技能、测试方法和方目录。 */
 export function registerSkills(ctx) {
   registerDirectory(ctx, path.join(ROOT, 'skills'), 'SKILL.md')
-  registerDirectory(ctx, path.join(ROOT, 'methods', 'functional'), 'METHOD.md')
-  registerCatalog(ctx)
+  const existing = new Set()
+  for (const group of METHOD_GROUPS) {
+    const root = path.join(ROOT, 'methods', group)
+    registerDirectory(ctx, root, 'METHOD.md')
+    for (const id of collectMethodIds(root)) existing.add(id)
+  }
+  registerCatalog(ctx, existing)
 }
