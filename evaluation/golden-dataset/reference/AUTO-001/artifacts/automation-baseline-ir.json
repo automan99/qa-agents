@@ -1,0 +1,54 @@
+{
+  "artifact_id": "ABIR-e1a2175e4636",
+  "artifact_type": "automation_baseline_ir",
+  "schema_version": "1.0",
+  "project_id": "auto-001",
+  "task_id": "AUTO-001",
+  "source_refs": [
+    {
+      "artifact_type": "code_manifest",
+      "path": "artifacts/code-manifest.json",
+      "content_hash": "sha256:25e1f2d4bd3c3dbc4aa27d0ae733a93af692c372132deeb74d1d6d9ddb8466e9"
+    },
+    {
+      "artifact_type": "publish_record_ir",
+      "path": "artifacts/publish-record-ir.json",
+      "content_hash": "sha256:91a6f0ba0c9dbc48f02dd6054b3df0a968a187387bd0e3964f55a1f1029e4981"
+    }
+  ],
+  "created_by": "automation-golden",
+  "created_at": "2026-01-01T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:e1a2175e46361f74f4e31800d20355e78bec4d10c058ef8dfc76d858fa499e63",
+  "status": "published",
+  "quality_status": "passed",
+  "baseline_dir": "baseline",
+  "run_id": "RUN-AUTO-001",
+  "code_manifest_hash": "sha256:25e1f2d4bd3c3dbc4aa27d0ae733a93af692c372132deeb74d1d6d9ddb8466e9",
+  "publish_record_hash": "sha256:91a6f0ba0c9dbc48f02dd6054b3df0a968a187387bd0e3964f55a1f1029e4981",
+  "target_root": "target",
+  "files": [
+    {
+      "path": "conftest.py",
+      "kind": "test_code",
+      "target_hash": "sha256:953e0548aed0f5d81e20665c46b2224553834b7bc43a05d15dbf0e749e7885ba"
+    },
+    {
+      "path": "keywords/order/checkout/create.py",
+      "kind": "keyword",
+      "target_hash": "sha256:f35cf2dcf7e5173fcb305e9b64c1fb887be41df691683c0be764361125517379"
+    },
+    {
+      "path": "tests/order/test_tc_1.py",
+      "kind": "test_code",
+      "target_hash": "sha256:006a6ced7426a18523170edf406ac2b1f6219544cb464e355dd3bdf089bc228d"
+    },
+    {
+      "path": "tests/order/test_tc_2.py",
+      "kind": "test_code",
+      "target_hash": "sha256:f43c1b05f9484f2e50a1477131cc9b27313492f86f446417d102c404ad22c7b4"
+    }
+  ],
+  "sealed": true,
+  "sealed_at": "2026-01-01T00:05:00Z"
+}

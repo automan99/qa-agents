@@ -1,0 +1,99 @@
+{
+  "artifact_id": "ACIR-6172ae6489c2",
+  "artifact_type": "automation_coverage_ir",
+  "schema_version": "1.0",
+  "project_id": "auto-001",
+  "task_id": "AUTO-001",
+  "source_refs": [
+    {
+      "artifact_type": "test_case_ir",
+      "path": "artifacts/test-case-ir.json"
+    },
+    {
+      "artifact_type": "automation_design_ir",
+      "path": "artifacts/automation-design-ir.json"
+    },
+    {
+      "artifact_type": "automation_plan_ir",
+      "path": "artifacts/automation-plan-ir.json"
+    },
+    {
+      "artifact_type": "code_manifest",
+      "path": "artifacts/code-manifest.json"
+    },
+    {
+      "artifact_type": "execution_report_ir",
+      "path": "artifacts/execution-report-ir.json"
+    },
+    {
+      "artifact_type": "flake_report_ir",
+      "path": "artifacts/flake-report-ir.json"
+    }
+  ],
+  "created_by": "automation-golden",
+  "created_at": "2026-01-01T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:76136da2abea21d68d160b3f2fa680ab144aa03c805c6f41bec41e5df7d30b19",
+  "status": "approved",
+  "quality_status": "passed",
+  "obligations": [
+    {
+      "obligation_id": "OB-ORD-001",
+      "risk_level": "HIGH",
+      "designed": true,
+      "automated": true,
+      "verified": true,
+      "case_ids": [
+        "TC-ORD-001"
+      ],
+      "code_artifacts": [
+        "tests/order/test_tc_1.py"
+      ],
+      "execution_evidence": [
+        "RUN-AUTO-001/TC-ORD-001"
+      ],
+      "disposition": "covered"
+    },
+    {
+      "obligation_id": "OB-ORD-002",
+      "risk_level": "MEDIUM",
+      "designed": true,
+      "automated": true,
+      "verified": true,
+      "case_ids": [
+        "TC-ORD-002"
+      ],
+      "code_artifacts": [
+        "tests/order/test_tc_2.py"
+      ],
+      "execution_evidence": [
+        "RUN-AUTO-001/TC-ORD-002"
+      ],
+      "disposition": "covered"
+    }
+  ],
+  "summary": {
+    "total": 2,
+    "designed": 1,
+    "automated": 1,
+    "verified": 1,
+    "by_risk": {
+      "CRITICAL": {
+        "total": 0,
+        "verified": 0
+      },
+      "HIGH": {
+        "total": 1,
+        "verified": 1
+      },
+      "MEDIUM": {
+        "total": 1,
+        "verified": 1
+      },
+      "LOW": {
+        "total": 0,
+        "verified": 0
+      }
+    }
+  }
+}

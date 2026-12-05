@@ -1,0 +1,38 @@
+{
+  "artifact_id": "IFIR-ORD-API",
+  "artifact_type": "interface_ir",
+  "schema_version": "1.0",
+  "project_id": "auto-001",
+  "task_id": "AUTO-001",
+  "source_refs": [
+    {
+      "artifact": "schemas/interface-ir.schema.json"
+    }
+  ],
+  "created_by": "automation-golden",
+  "created_at": "2026-01-01T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:b7aaf6a651f3788d504091b407d24fea1e3e3fe3a4a183bb082301b8d8d6c8cc",
+  "status": "approved",
+  "quality_status": "passed",
+  "document_id": "ORD-API",
+  "document_version": "1.0",
+  "interfaces": [
+    {
+      "id": "createOrder",
+      "path": "/orders",
+      "method": "POST",
+      "operation_id": "createOrder",
+      "summary": "Create an order",
+      "parameters": [],
+      "responses": [
+        "201"
+      ],
+      "source_refs": [
+        {
+          "doc": "interface-ir-api.json"
+        }
+      ]
+    }
+  ]
+}

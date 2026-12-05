@@ -1,0 +1,78 @@
+{
+  "sample_id": "AUTO-001",
+  "run_id": "RUN-AUTO-001",
+  "artifacts": [
+    {
+      "path": "artifacts/test-case-ir.json",
+      "artifact_type": "test_case_ir",
+      "sha256": "sha256:80f26b05192671948f77f6ae79098b9ee09611a46fbdf2f4b8e5620cc6bdab62"
+    },
+    {
+      "path": "artifacts/interface-ir-api.json",
+      "artifact_type": "interface_ir",
+      "sha256": "sha256:65ea09f59050b89c2f9fde9eebc5e4b9321c823f34c3fa778ef26b5a351caa45"
+    },
+    {
+      "path": "artifacts/automation-design-ir.json",
+      "artifact_type": "automation_design_ir",
+      "sha256": "sha256:1d09821ce9d510c16ff83426e9c7e95f45a4b0df1a03eb26d58ec7a0770728a7"
+    },
+    {
+      "path": "artifacts/keyword-ir.json",
+      "artifact_type": "keyword_ir",
+      "sha256": "sha256:02afebd1cb37824bc057c4dd55cfce2c09400c3a2963e92b5423e897086b2e98"
+    },
+    {
+      "path": "artifacts/automation-plan-ir.json",
+      "artifact_type": "automation_plan_ir",
+      "sha256": "sha256:03a60376b2e5c0e1640e3966735183e0f4c308d25e714bfee232fdcf3304cc15"
+    },
+    {
+      "path": "artifacts/code-manifest.json",
+      "artifact_type": "code_manifest",
+      "sha256": "sha256:6fdc0936a0cea4ed8440ac1ff03e3ab6195edac2c409d3d79476f636e953f5a4"
+    },
+    {
+      "path": "artifacts/preflight-report-ir.json",
+      "artifact_type": "preflight_report_ir",
+      "sha256": "sha256:95823b0e6e1d2440ced15bd1b30203a0b2ee0e23fbb58315b30984f933306f39"
+    },
+    {
+      "path": "artifacts/execution-report-ir.json",
+      "artifact_type": "execution_report_ir",
+      "sha256": "sha256:d853f5b105cdf58b3fb2c31cf5f154c0c7600d5fb8495da6a988fd4e22b5adb0"
+    },
+    {
+      "path": "artifacts/flake-report-ir.json",
+      "artifact_type": "flake_report_ir",
+      "sha256": "sha256:be9551c56c19c80859b702ac6cb78cf2a9d85fd96c1f9a7ae4967f80d5972719"
+    },
+    {
+      "path": "artifacts/automation-review-report.json",
+      "artifact_type": "automation_review_report",
+      "sha256": "sha256:940c204bf57fe103df62a32d8262369c38be8ddbb1cbe6d921c0e42e75da4f26"
+    },
+    {
+      "path": "artifacts/automation-coverage-ir.json",
+      "artifact_type": "automation_coverage_ir",
+      "sha256": "sha256:48cac7f5ff97c9a0ea04c55eecca8a3ba3a3337ff9a6b2e976351306748f773d"
+    },
+    {
+      "path": "artifacts/publish-record-ir.json",
+      "artifact_type": "publish_record_ir",
+      "sha256": "sha256:985d8d421256a9c6d4f70b0e581a270e2f01151bcc3140d3fad401622e36cd51"
+    },
+    {
+      "path": "artifacts/automation-baseline-ir.json",
+      "artifact_type": "automation_baseline_ir",
+      "sha256": "sha256:a7688852666bc1df4bcb14a9cc237bf6167397244a72b33123e807b24ea3d810"
+    }
+  ],
+  "gates": {
+    "E-G1": "pass",
+    "E-G2": "pass",
+    "E-G3": "pass",
+    "E-G4": "pass",
+    "E-G5": "pass"
+  }
+}

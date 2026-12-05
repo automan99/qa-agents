@@ -20,6 +20,11 @@ import { PreflightReportView } from './PreflightReportView';
 import { FlakeReportView } from './FlakeReportView';
 import { AutomationReviewView } from './AutomationReviewView';
 import { AutomationChangeView } from './AutomationChangeView';
+import { AutomationDesignView } from './AutomationDesignView';
+import { AutomationPlanView } from './AutomationPlanView';
+import { CodeManifestView } from './CodeManifestView';
+import { EnvironmentProfileView } from './EnvironmentProfileView';
+import { AutomationCoverageView } from './AutomationCoverageView';
 import { apiErrorMessage } from './format';
 
 export interface ArtifactsPanelProps {
@@ -69,6 +74,17 @@ function ArtifactRenderer({
       return <AutomationReviewView projectId={projectId} runId={runId} />;
     case 'automation_change':
       return <AutomationChangeView projectId={projectId} runId={runId} />;
+    case 'automation_design':
+      return <AutomationDesignView projectId={projectId} runId={runId} />;
+    case 'automation_plan':
+    case 'automation_plan_incremental':
+      return <AutomationPlanView projectId={projectId} runId={runId} />;
+    case 'code_manifest':
+      return <CodeManifestView projectId={projectId} runId={runId} />;
+    case 'environment_profile':
+      return <EnvironmentProfileView projectId={projectId} runId={runId} />;
+    case 'automation_coverage':
+      return <AutomationCoverageView projectId={projectId} runId={runId} />;
     default:
       return (
         <EmptyState

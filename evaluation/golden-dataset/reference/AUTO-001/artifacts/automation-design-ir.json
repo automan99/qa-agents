@@ -1,0 +1,80 @@
+{
+  "artifact_id": "ADIR-ORD-001",
+  "artifact_type": "automation_design_ir",
+  "schema_version": "1.0",
+  "project_id": "auto-001",
+  "task_id": "AUTO-001",
+  "source_refs": [
+    {
+      "artifact_type": "test_case_ir",
+      "path": "artifacts/test-case-ir.json"
+    },
+    {
+      "artifact_type": "interface_ir",
+      "path": "artifacts/interface-ir-api.json"
+    }
+  ],
+  "created_by": "automation-golden",
+  "created_at": "2026-01-01T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:35277a2e2ab55ea7c1b6c5fb1fa55514a6d69d241af2fc549ef6080dab9b49cb",
+  "status": "approved",
+  "quality_status": "passed",
+  "capabilities": [
+    {
+      "capability_id": "AUTO-OPS-0123456789ab",
+      "legacy_id": "LEG-ORD-CREATE",
+      "kind": "OPS",
+      "name": "Create order through the checkout API",
+      "purpose": "Drive the checkout create operation behind the keyword",
+      "interface_refs": [
+        {
+          "operation_id": "createOrder",
+          "method": "POST",
+          "path": "/orders",
+          "source_doc": "interface-ir-api.json"
+        }
+      ],
+      "keyword_ref": "KW-order-checkout-create",
+      "implementation_status": "available",
+      "source_refs": [
+        {
+          "doc": "interface-ir-api.json"
+        }
+      ],
+      "case_ids": [
+        "TC-ORD-001",
+        "TC-ORD-002"
+      ]
+    }
+  ],
+  "bindings": [
+    {
+      "case_id": "TC-ORD-001",
+      "section": "steps",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-OPS-0123456789ab"
+      ]
+    },
+    {
+      "case_id": "TC-ORD-002",
+      "section": "steps",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-OPS-0123456789ab"
+      ]
+    }
+  ],
+  "case_dispositions": [
+    {
+      "case_id": "TC-ORD-001",
+      "disposition": "auto"
+    },
+    {
+      "case_id": "TC-ORD-002",
+      "disposition": "auto"
+    }
+  ],
+  "unresolved": []
+}

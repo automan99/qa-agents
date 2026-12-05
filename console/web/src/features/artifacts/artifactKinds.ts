@@ -13,7 +13,13 @@ export type ArtifactRenderKind =
   | 'execution_report'
   | 'flake_report'
   | 'automation_review'
-  | 'automation_change';
+  | 'automation_change'
+  | 'automation_design'
+  | 'automation_plan'
+  | 'automation_plan_incremental'
+  | 'code_manifest'
+  | 'environment_profile'
+  | 'automation_coverage';
 
 export interface ArtifactKindDef {
   kind: ArtifactRenderKind;
@@ -117,6 +123,42 @@ export const ARTIFACT_KINDS: ArtifactKindDef[] = [
     artifactType: 'automation_change_set',
     label: '自动化变更',
     canonicalFile: 'automation-change-set.json',
+  },
+  {
+    kind: 'automation_design',
+    artifactType: 'automation_design_ir',
+    label: '自动化设计',
+    canonicalFile: 'automation-design-ir.json',
+  },
+  {
+    kind: 'automation_plan',
+    artifactType: 'automation_plan_ir',
+    label: '自动化规划',
+    canonicalFile: 'automation-plan-ir.json',
+  },
+  {
+    kind: 'automation_plan_incremental',
+    artifactType: 'automation_plan_incremental_ir',
+    label: '增量计划',
+    canonicalFile: 'automation-plan-incremental-ir.json',
+  },
+  {
+    kind: 'code_manifest',
+    artifactType: 'code_manifest',
+    label: '代码清单',
+    canonicalFile: 'code-manifest.json',
+  },
+  {
+    kind: 'environment_profile',
+    artifactType: 'environment_profile_ir',
+    label: '环境 profile',
+    canonicalFile: 'environment-profile-ir.json',
+  },
+  {
+    kind: 'automation_coverage',
+    artifactType: 'automation_coverage_ir',
+    label: '三层覆盖',
+    canonicalFile: 'automation-coverage-ir.json',
   },
 ];
 
