@@ -1143,14 +1143,22 @@ export const TOOL_SPECS = [
   {
     name: 'atd_check_automation_gate',
     description:
-      '运行自动化门禁 E-G1（设计侧）、E-G2（代码侧）、E-G3（执行侧）或 E-G4（评审侧），写 gates/<gate>.json 并登记 run.json.gates。allow_mock 只用于 conformance/测试，真实保障不得开启；allow_flaky 只用于 conformance，把高风险 flaky 降级为警告。',
+      '运行自动化门禁 E-G1–E-G5（full）或 E-C-G1–E-C-G5（incremental），写 gates/<gate>.json 并登记 run.json.gates。增量门禁需要 baseline_dir；E-C-G1 可选 change_set。allow_mock 只用于 conformance/测试，真实保障不得开启；allow_flaky 只用于 conformance，把高风险 flaky 降级为警告。',
     parameters: {
       gate: {
         type: 'string',
         required: true,
-        description: 'E-G1、E-G2、E-G3 或 E-G4',
+        description: 'E-G1–E-G5 或 E-C-G1–E-C-G5',
       },
       run_dir: { type: 'string', required: true },
+      baseline_dir: {
+        type: 'string',
+        description: 'E-C-G1–E-C-G5 必需的已发布基线目录；E-G* 忽略',
+      },
+      change_set: {
+        type: 'string',
+        description: 'E-C-G1 可选变更集路径（相对 run_dir）；缺失时按基线自动构建',
+      },
       allow_mock: {
         type: 'boolean',
         description: '仅 conformance/测试使用；真实保障不得用于放行 mock 证据',
@@ -1169,8 +1177,40 @@ export const TOOL_SPECS = [
         '--run-dir',
         args.run_dir,
       ]
+      pushOptional(argv, '--baseline-dir', args.baseline_dir)
+      pushOptional(argv, '--change-set', args.change_set)
       if (args.allow_mock === true) argv.push('--allow-mock')
       if (args.allow_flaky === true) argv.push('--allow-flaky')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_seal_automation_baseline',
+    description:
+      '把已通过 E-G5/E-C-G5 的运行封存为不可变基线（目标目录必须不存在）。E-C-G5 会写入 parent_baseline_id 与 change_set_hash；只封存，不发布到目标仓库。',
+    parameters: {
+      run_dir: { type: 'string', required: true, description: '运行目录' },
+      baseline_dir: {
+        type: 'string',
+        required: true,
+        description: '新基线目录（必须尚不存在）',
+      },
+      gate: {
+        type: 'string',
+        description: 'E-G5 或 E-C-G5；缺省按 automation profile 推导',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'seal-automation-baseline',
+        '--run-dir',
+        args.run_dir,
+        '--baseline-dir',
+        args.baseline_dir,
+      ]
+      pushOptional(argv, '--gate', args.gate)
       if (args.json !== false) argv.push('--json')
       return argv
     },

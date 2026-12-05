@@ -50,5 +50,6 @@ gates:
   - id: E-C-G4
     after: E-C5
 notes:
-  - 增量执行复用 E-G2/E-G3/E-G4 检测器，门禁 ID 使用 E-C 前缀以区分变更流水线。
+  - E-C-G1–E-C-G5 已实现为独立 CLI 门禁；增量执行按 E-C1→E-C-G1→…→E-C-G5 顺序运行，任一失败即停止。
+  - E-C-G5 只封存新基线（写入 parent_baseline_id / change_set_hash），不写入目标仓库；发布仍需人工显式执行。
   - 本 DAG 是目标编排形态；当前可执行路径是 packaging/dsh/workflows/automation-change.workflow.js 的顺序工作流。

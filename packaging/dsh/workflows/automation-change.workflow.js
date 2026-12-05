@@ -1,5 +1,6 @@
-// 自动化增量变更子工作流：E-C1–E-C5 的务实顺序版本。
+// 自动化增量变更子工作流：E-C1–E-C5 + E-C-G1–E-C-G5 的务实顺序版本。
 // 只重新生成受影响代码，未受影响资产及其哈希由工具平面保留。
+// 任一门禁失败即抛错停止；E-C-G5 只封存新基线，不发布到目标仓库。
 
 const runDir = args.run_dir
 const baseline = args.baseline_dir
@@ -9,6 +10,8 @@ const prompts = args.prompts || {}
 const codeRoot = args.code_root
 const reviewEnabled = args.review !== false
 const maxParallel = Math.max(1, Number(args.max_parallel) || 4)
+// 封存目标必须是新目录；E-C-G5 通过后才写入，且不触碰目标仓库。
+const newBaseline = args.new_baseline_dir || `${runDir}/baseline-incremental`
 const gates = {}
 const notes = []
 
@@ -76,81 +79,120 @@ requirePass(
   'E-C1',
 )
 
-phase('E-C2-E-C3 增量规划与脚手架')
-requirePass(
+phase('E-C2 增量规划')
+const ec1 = requirePass(
   parseJson(
     await ask(
-      'E-C2-E-C3',
+      'E-C2',
       `${common}\n作为 tool-plane / automation-planner：调用 atd_plan_incremental_automation --run-dir ${runDir} --baseline-dir ${baseline}${codeRootArg}，` +
         `写出 automation-plan-incremental-ir.json；` +
-        `再调用 atd_scaffold_incremental_automation --run-dir ${runDir} --baseline-dir ${baseline}${codeRootArg}，` +
-        `只重写受影响文件并保留未受影响文件的哈希。返回 {"status":"pass"}。`,
+        `再调用 atd_check_automation_gate --gate E-C-G1 --baseline-dir ${baseline} --run-dir ${runDir}，` +
+        `确认变更集与基线、新用例和增量计划一致。返回 {"gate":"E-C-G1","status":"pass|fail","blockers":[]}。`,
     ),
   ),
-  'E-C2-E-C3',
+  'E-C-G1',
 )
+gates.E_C_G1 = ec1.gate || 'E-C-G1'
 
-phase('E-C3 静态校验')
-const e2 = requirePass(
+phase('E-C3 增量脚手架与静态校验')
+const ec2 = requirePass(
   parseJson(
     await ask(
       'E-C3',
-      `${rolePrompt('code-generator')}\n填充增量计划中受影响文件的 pytest 脚手架，` +
-        `调用 atd_sync_automation_code --run-dir ${runDir}${codeRootArg}、` +
+      `${rolePrompt('code-generator')}\n调用 atd_scaffold_incremental_automation --run-dir ${runDir} --baseline-dir ${baseline}${codeRootArg}，` +
+        `只重写受影响文件并保留未受影响文件的哈希；` +
+        `填充受影响文件的 pytest 脚手架，调用 atd_sync_automation_code --run-dir ${runDir}${codeRootArg}、` +
         `atd_validate_code --run-dir ${runDir}${codeRootArg}，` +
-        `再调用 atd_check_automation_gate --gate E-G2 --run-dir ${runDir}。` +
-        `返回 {"gate":"E-G2","status":"pass|fail","blockers":[]}。`,
+        `再调用 atd_check_automation_gate --gate E-C-G2 --baseline-dir ${baseline} --run-dir ${runDir}。` +
+        `返回 {"gate":"E-C-G2","status":"pass|fail","blockers":[]}。`,
     ),
   ),
-  'E-C3',
+  'E-C-G2',
 )
-gates.E_G2 = e2.gate || 'E-G2'
+gates.E_C_G2 = ec2.gate || 'E-C-G2'
 
 phase('E-C4 回归执行')
-const e3 = requirePass(
+const ec3 = requirePass(
   parseJson(
     await ask(
       'E-C4',
       `${rolePrompt('execution-analyst')}\n调用 atd_preflight_execution --run-dir ${runDir} --provider ${provider}${codeRootArg}，` +
         `再调用 atd_execute_automation --run-dir ${runDir} --provider ${provider}${codeRootArg}，` +
         `然后调用 atd_analyze_flakes --run-dir ${runDir}，` +
-        `最后调用 atd_check_automation_gate --gate E-G3 --run-dir ${runDir}。` +
-        `返回 {"gate":"E-G3","status":"pass|fail","blockers":[]}。`,
+        `最后调用 atd_check_automation_gate --gate E-C-G3 --baseline-dir ${baseline} --run-dir ${runDir}。` +
+        `返回 {"gate":"E-C-G3","status":"pass|fail","blockers":[]}。`,
     ),
   ),
-  'E-C4',
+  'E-C-G3',
 )
-gates.E_G3 = e3.gate || 'E-G3'
+gates.E_C_G3 = ec3.gate || 'E-C-G3'
 
 if (reviewEnabled) {
   phase('E-C5 回归评审')
-  const e4 = requirePass(
+  const ec4 = requirePass(
     parseJson(
       await ask(
         'E-C5',
         `${rolePrompt('reviewer')}\n先调用 atd_automation_review_input --run-dir ${runDir}，` +
           `用返回的 input_manifest_hash 写出 automation-review-report.json，` +
-          `然后调用 atd_check_automation_gate --gate E-G4 --run-dir ${runDir}。` +
-          `返回 {"gate":"E-G4","status":"pass|fail","blockers":[]}。`,
+          `然后调用 atd_check_automation_gate --gate E-C-G4 --baseline-dir ${baseline} --run-dir ${runDir}。` +
+          `返回 {"gate":"E-C-G4","status":"pass|fail","blockers":[]}。`,
       ),
     ),
-    'E-C5',
+    'E-C-G4',
   )
-  gates.E_G4 = e4.gate || 'E-G4'
+  gates.E_C_G4 = ec4.gate || 'E-C-G4'
 } else {
-  gates.E_G4 = 'pending'
-  notes.push('review=false，跳过 E-C5 回归评审与 E-G4 门禁。')
+  gates.E_C_G4 = 'pending'
+  notes.push('review=false，跳过 E-C5 回归评审与 E-C-G4 门禁。')
+}
+
+let sealedBaseline = null
+if (reviewEnabled) {
+  phase('E-C-G5 增量封存门禁')
+  const ec5 = requirePass(
+    parseJson(
+      await ask(
+        'E-C-G5',
+        `${common}\n调用 atd_check_automation_gate --gate E-C-G5 --baseline-dir ${baseline} --run-dir ${runDir}，` +
+          `确认 E-C-G1–E-C-G4 全部 pass、受影响用例有执行证据、变更集基线与本次基线一致，` +
+          `且受影响 HIGH/CRITICAL 覆盖义务已核实或豁免。` +
+          `返回 {"gate":"E-C-G5","status":"pass|fail","blockers":[]}。`,
+      ),
+    ),
+    'E-C-G5',
+  )
+  gates.E_C_G5 = ec5.gate || 'E-C-G5'
+
+  phase('封存增量基线')
+  const seal = requirePass(
+    parseJson(
+      await ask(
+        'seal',
+        `${common}\n调用 atd_seal_automation_baseline --run-dir ${runDir} --baseline-dir ${newBaseline} --gate E-C-G5，` +
+          `把本次运行封存为新基线（写入 parent_baseline_id 与 change_set_hash）。` +
+          `不要写入目标仓库；发布必须由人工显式执行。` +
+          `返回 {"status":"pass","baseline_dir":"${newBaseline}"}。`,
+      ),
+    ),
+    'seal',
+  )
+  sealedBaseline = seal.baseline_dir || newBaseline
+  gates.E_C_G5_SEAL = 'pass'
+} else {
+  notes.push('review=false 时缺少 E-C-G4 前置，跳过 E-C-G5 与封存。')
 }
 
 notes.push(
-  'DAG 中的 E-C-G1/E-C-G2/E-C-G3/E-C-G4 尚未实现为独立 CLI 门禁；' +
-    '当前分别由增量计划/脚手架产物、E-G2、E-G3、E-G4 检测器覆盖。',
+  'E-C-G1–E-C-G5 已实现为独立 CLI 门禁；本工作流按 E-C1→E-C-G1→…→E-C-G5 ' +
+    '顺序执行，任一失败即停止。E-C-G5 只封存新基线，发布仍需人工显式执行。',
 )
 
 return {
   status: 'completed',
   run_dir: runDir,
   baseline_dir: baseline,
+  sealed_baseline_dir: sealedBaseline,
   project,
   provider,
   gates,

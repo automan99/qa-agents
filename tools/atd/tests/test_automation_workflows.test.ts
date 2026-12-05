@@ -174,6 +174,50 @@ test('automation-change workflow file references the expected atd tools', () => 
   }
 });
 
+test('automation-change workflow calls E-C-G1..E-C-G5 then seals, never publishes', () => {
+  const source = loadText(AUTOMATION_CHANGE_WORKFLOW);
+  for (const gate of ['E-C-G1', 'E-C-G2', 'E-C-G3', 'E-C-G4', 'E-C-G5']) {
+    assert.ok(source.includes(`--gate ${gate}`), gate);
+  }
+  // E-C-G5 只允许封存新基线；目标仓库只能由显式 publish-automation-code 修改。
+  assert.ok(source.includes('atd_seal_automation_baseline'));
+  assert.equal(source.includes('atd_publish_automation_code'), false);
+  assert.equal(source.includes('publish-automation-code'), false);
+});
+
+test('DSH gate tool accepts baseline_dir and change_set', () => {
+  const source = loadText('packaging/dsh/lib/tools.js');
+  const start = source.indexOf("name: 'atd_check_automation_gate'");
+  assert.ok(start >= 0, 'atd_check_automation_gate spec must exist');
+  const next = source.indexOf("name: '", start + 10);
+  const block = source.slice(start, next > start ? next : undefined);
+  assert.ok(block.includes('baseline_dir'), 'baseline_dir parameter');
+  assert.ok(block.includes('change_set'), 'change_set parameter');
+  assert.ok(
+    block.includes("pushOptional(argv, '--baseline-dir'"),
+    '--baseline-dir buildArgs',
+  );
+  assert.ok(
+    block.includes("pushOptional(argv, '--change-set'"),
+    '--change-set buildArgs',
+  );
+});
+
+test('DSH registers the baseline seal tool', () => {
+  const source = loadText('packaging/dsh/lib/tools.js');
+  assert.ok(source.includes("name: 'atd_seal_automation_baseline'"));
+  assert.ok(source.includes("'seal-automation-baseline'"));
+});
+
+test('automation-change DAG and workflow no longer claim E-C gates are unimplemented', () => {
+  for (const source of [
+    loadText(AUTOMATION_CHANGE_DAG),
+    loadText(AUTOMATION_CHANGE_WORKFLOW),
+  ]) {
+    assert.equal(source.includes('尚未实现'), false);
+  }
+});
+
 test('workflow definitions stay static and start no processes', () => {
   const self = readFileSync(new URL(import.meta.url), 'utf8');
   const sources = [
