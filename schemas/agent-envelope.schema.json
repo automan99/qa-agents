@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agent-envelope.schema.json",
+  "type": "object",
+  "required": [
+    "envelope_id",
+    "run_id",
+    "stage",
+    "task_id",
+    "kind",
+    "from_role",
+    "to_topic",
+    "correlation_id",
+    "idempotency_key",
+    "attempt",
+    "created_at"
+  ],
+  "properties": {
+    "envelope_id": { "type": "string", "minLength": 1 },
+    "run_id": { "type": "string", "minLength": 1 },
+    "stage": { "type": "string", "minLength": 1 },
+    "task_id": { "type": "string", "minLength": 1 },
+    "parent_task_id": { "type": ["string", "null"] },
+    "kind": {
+      "enum": [
+        "task",
+        "result",
+        "finding",
+        "decision_request",
+        "decision_answer",
+        "heartbeat",
+        "error"
+      ]
+    },
+    "from_role": { "type": "string", "minLength": 1 },
+    "to_topic": { "type": "string", "minLength": 1 },
+    "payload_ref": { "type": ["string", "null"] },
+    "payload_hash": { "type": ["string", "null"] },
+    "schema_id": { "type": ["string", "null"] },
+    "correlation_id": { "type": "string", "minLength": 1 },
+    "causation_id": { "type": ["string", "null"] },
+    "trace_id": { "type": ["string", "null"] },
+    "idempotency_key": { "type": "string", "minLength": 1 },
+    "attempt": { "type": "integer", "minimum": 0 },
+    "lease_until": { "type": ["string", "null"] },
+    "deadline": { "type": ["string", "null"] },
+    "priority": { "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+    "visibility": { "type": "array", "items": { "type": "string" } },
+    "token_budget": { "type": ["integer", "null"], "minimum": 0 },
+    "created_at": { "type": "string", "minLength": 1 },
+    "content_hash": { "type": ["string", "null"] },
+    "status": { "enum": ["pending", "claimed", "done", "failed", "dead"] }
+  },
+  "additionalProperties": true
+}

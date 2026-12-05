@@ -37,6 +37,7 @@ export const ARTIFACT_SCHEMAS: Record<string, string> = {
   coverage_waiver: 'coverage-waiver.schema.json',
   review_obligations: 'review-obligations.schema.json',
   review_input_manifest: 'review-input-manifest.schema.json',
+  agent_envelope: 'agent-envelope.schema.json',
 };
 
 type SchemaNode = unknown;
