@@ -83,10 +83,13 @@ Browser SPA（静态资源，无构建步骤，离线可用）
 - 规则的解析、覆盖判定、机器校验**复用 `tools/atd` 现有实现**，不重写。
 - 运行状态与活动由编排/工具面产生：阶段与模块开始/结束时写 `running`/`passed` 与结构化事件；
   控制台只消费，不在前端合成"当前任务"。
-- 运行数据的读取是只读；只有规则与控制台设置允许写。
+- 运行数据的读取是只读；只有规则、控制台设置和下列受控写路径允许写。
   **受控例外（2026-12-05）**：控制台可以回答已存在的人工决策，经工具面写入
-  `decisions/*.json`；不写门禁、生命周期或产物。详见
-  `docs/superpowers/specs/2026-12-05-atd-decision-loop-design.md`。
+  `decisions/*.json`；标记/取消标记评审条目并提交阶段评审，经工具面写入
+  `reviews/*.json`；读写项目 HITL 配置，经 `set-hitl` 写入
+  `projects/<project>/config.json` 的 `hitl` 子树。这些写路径都不写门禁、生命周期或产物正文。
+  决策详见 `docs/superpowers/specs/2026-12-05-atd-decision-loop-design.md`；
+  评审与 HITL 详见 `docs/superpowers/specs/2026-12-05-atd-human-in-loop-review-design.md`。
 
 ### 6.2 技术选择
 

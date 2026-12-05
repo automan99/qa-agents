@@ -21,6 +21,11 @@
   `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 76 个工具、59 个技能、2 个 hook、2 个工作流工具（`atd_console`
   加入后宿主级 `apply()` 需重跑，见 `evaluation/dsh-live-verification.md`）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
+- 人在环评审（HITL）：项目级配置 `requirement` / `strategy` / `test_points` / `cases` 四个阶段，
+  **默认只启用 `cases`**；配置在运行创建时快照。命中阶段在技术门禁通过后进入 `awaiting_review`，
+  控制台可逐条批注（测试点/用例）或整份确认（需求/策略）并提交，代理只返工被标记条目。
+  G5 只是技术门禁，不做人工确认；DSH 原生 workflow 按门禁分段，在已启用的 HITL 门禁后停下，
+  评审通过后用 resume 工具继续。
 
 ## 效率架构（M0–M2）
 
@@ -149,7 +154,12 @@ node console/dist/main.js --root .atd --rules-root ./rules
 `--rules-root` 或 DSH `rules_root` 参数覆盖）。编辑内置规则时，控制台在覆盖层写入同 ID 的
 `project` 作用域规则，不修改内置文件；内置强制规则只读。
 
-运行数据只读；决策回答是受控例外：控制台通过工具面 `answer-decision` 写入人工回答，不写门禁、生命周期或产物。
+运行数据只读；受控写路径只有三类，且全部经工具面 CLI 写入：回答人工决策
+（`answer-decision` → `decisions/*.json`）、标记/取消标记并提交阶段评审
+（`mark-review-item` / `unmark-review-item` / `submit-review` → `reviews/*.json`）、
+读写项目 HITL 配置（`get-hitl` / `set-hitl` → `projects/<project>/config.json` 的 `hitl` 子树）。
+控制台不写门禁、生命周期或产物正文。运行详情中的「评审」选项卡承载待评审卡、逐条批注、
+提交和历史轮次；右上角「项目默认」抽屉可改四个 HITL 开关，只影响之后新建的运行。
 
 界面默认深色，右上角可切换浅色；主题 token 与字体在 `console/web/src/styles.css`。
 
@@ -160,6 +170,7 @@ node console/dist/main.js --root .atd --rules-root ./rules
 ```bash
 npm run test:atd
 npm --prefix console test
+npm --prefix console/web test
 ```
 
 ## Claude Code（M2）
@@ -197,7 +208,13 @@ dsh --profile web --dump-config
 dsh plugin --profile desktop add ./dist/dsh
 ```
 
-它声明 `dsh.bundle.patch`，通过 Cordis 注册 `atd_*` 工具和技能，并在宿主存在工作流引擎时暴露 `atd_run_design_workflow` / `atd_run_change_workflow`。统一入口与用例转换由 `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases` 承接。宿主的 subagent/workflow 工具驱动角色执行；否则 `atd-pipeline` 技能回退为顺序执行各阶段。
+它声明 `dsh.bundle.patch`，通过 Cordis 注册 `atd_*` 工具和技能，并在宿主存在工作流引擎时暴露
+`atd_run_design_workflow` / `atd_run_change_workflow` 与对应的 resume 工具。原生 workflow 按门禁分段：
+首次设计 `seg1`–`seg5`（G1–G5），变更 `seg1`–`seg3`（C-G1、C-G4）；在已启用 HITL 的门禁后打开评审并返回
+`awaiting_review`（带 `review_id`、`next_segment`），评审通过后调用 `atd_resume_design_workflow` /
+`atd_resume_change_workflow` 继续。G5 与变更最后一段不停。统一入口与用例转换由 `atd_plan_workflow`、
+`atd_import_cases`、`atd_export_cases` 承接。宿主的 subagent/workflow 工具驱动角色执行；否则
+`atd-pipeline` 技能回退为顺序执行各阶段。
 
 DSH 下的控制台由 `atd_console` 工具接线：`start` 启动本地实例并返回带 token 的 URL，`stop` 结束实例，`status` 查询状态。实例文件与 Claude Code 相同（`.atd/console.json`，0600）。
 
@@ -362,6 +379,59 @@ node --import tsx tools/atd/cli.ts answer-decision --run-dir <run> --id <decisio
 - 决策记录写入 `<run>/decisions/<id>.json`；创建和回答都追加审计事件。
 - 回答不改变门禁结论；门禁仍由 `check-gate` 计算，waiver 仍由独立进程批准。
 - 控制台的“待决策事项”卡片可以回答同一条决策；两边先答先赢，冲突时返回获胜答案。
+
+## 人在环评审（HITL）
+
+项目级配置位于 `<root>/projects/<project>/config.json`（`<root>` 默认 `.atd`）。文件缺失时按默认值
+处理，**只有用例确认开启**：
+
+```json
+{
+  "version": 1,
+  "hitl": {
+    "requirement": false,
+    "strategy": false,
+    "test_points": false,
+    "cases": true
+  }
+}
+```
+
+`init-run` 在配置缺失时创建默认文件，并把当时的配置快照进 `run.json.hitl`；运行中修改项目配置只影响
+之后新建的运行。没有 `hitl` 快照的旧运行不做任何 HITL 检查。
+
+| stage | 首次设计 | 变更 | 评审粒度 |
+|---|---|---|---|
+| `requirement` | A1 / G1 | C2 / C-G1 | 整份产物 |
+| `strategy` | A3 / G2 | —（不适用） | 整份产物 |
+| `test_points` | A5 / G3 | —（变更无独立测试点产物） | 逐条测试点 |
+| `cases` | A8 / G4 | C6 / C-G4 | 逐条用例 |
+
+启用的阶段在技术门禁通过后进入 `awaiting_review`，流水线不继续。人在控制台「评审」页把有问题的条目
+或整份产物标记为“有问题”并写说明；未标记条目默认合格。提交后：零问题为 `approved`，代理调用
+`update-phase --status passed` 进入下一阶段；有问题为 `changes_requested`，代理只返工被标记条目，
+重跑相关门禁后用 `reopen-review` 打开下一轮。产物在评审期间变化会使评审 stale，不能提交通过。
+评审通过不等于门禁 pass，也不等于产物生命周期 `approved`。
+
+G5（首次设计 A9 之后）只是技术门禁，不做人工确认。变更流水线没有 `strategy` / `test_points` 阶段，
+配置为 true 时也会被忽略。
+
+```bash
+node --import tsx tools/atd/cli.ts get-hitl --root .atd --project order --json
+node --import tsx tools/atd/cli.ts set-hitl --root .atd --project order \
+  --enable requirement,cases --disable strategy,test_points --json
+node --import tsx tools/atd/cli.ts open-review --run-dir <run> --stage cases --phase A8 --json
+node --import tsx tools/atd/cli.ts mark-review-item --run-dir <run> --id <review_id> \
+  --item TC-005 --note "缺少只读角色的预期结果" --json
+node --import tsx tools/atd/cli.ts submit-review --run-dir <run> --id <review_id> --json
+node --import tsx tools/atd/cli.ts reopen-review --run-dir <run> --id <review_id> --items TC-005 --json
+node --import tsx tools/atd/cli.ts check-review --run-dir <run> --stage cases --json
+```
+
+- 评审记录写入 `<run>/reviews/<review_id>.json`；一个阶段一轮一个文件，旧轮保留为历史。
+- `mark-review-item` / `submit-review` 是人的操作，代理不得调用；代理只消费 `get-review` / `check-review` 的结果。
+- DSH 原生 workflow 在已启用的 HITL 门禁后返回 `awaiting_review`，用 resume 工具继续。
+- 控制台不可用时评审仍是硬门禁：阶段会阻塞，而不是悄悄放行。
 
 ## 确定性
 
