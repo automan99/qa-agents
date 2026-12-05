@@ -290,16 +290,21 @@ export const TOOL_SPECS = [
       run_dir: { type: 'string', required: true },
       phase: { type: 'string', required: true },
       status: { type: 'string', required: true },
+      agent: { type: 'string' },
     },
-    buildArgs: (args) => [
-      'update-phase',
-      '--run-dir',
-      args.run_dir,
-      '--phase',
-      args.phase,
-      '--status',
-      args.status,
-    ],
+    buildArgs(args) {
+      const argv = [
+        'update-phase',
+        '--run-dir',
+        args.run_dir,
+        '--phase',
+        args.phase,
+        '--status',
+        args.status,
+      ]
+      pushOptional(argv, '--agent', args.agent)
+      return argv
+    },
   },
   {
     name: 'atd_emit_event',

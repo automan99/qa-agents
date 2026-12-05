@@ -36,7 +36,6 @@ class ConsolePackagingTest(unittest.TestCase):
             )
             root = Path(tmp) / ".atd"
             root.mkdir()
-            web_root = out / "claude-code" / "console" / "web" / "dist"
             proc = subprocess.Popen(
                 [
                     "node",
@@ -47,13 +46,12 @@ class ConsolePackagingTest(unittest.TestCase):
                     "0",
                     "--token",
                     "test-token",
-                    "--web-root",
-                    str(web_root),
                 ],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
             )
+            stdout_data = None
             try:
                 info_path = root / "console.json"
                 deadline = time.time() + 10
@@ -64,10 +62,10 @@ class ConsolePackagingTest(unittest.TestCase):
                 ):
                     time.sleep(0.1)
                 if not info_path.exists():
-                    stdout, stderr = proc.communicate(timeout=2)
+                    stdout_data, stderr = proc.communicate(timeout=2)
                     self.fail(
                         "console.json was not written; "
-                        f"stdout={stdout!r} stderr={stderr!r}"
+                        f"stdout={stdout_data!r} stderr={stderr!r}"
                     )
                 info = json.loads(info_path.read_text(encoding="utf-8"))
                 self.assertEqual(info["token"], "test-token")
@@ -103,16 +101,20 @@ class ConsolePackagingTest(unittest.TestCase):
                 )
                 raised.exception.close()
             finally:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                if stdout_data is None:
+                    stdout_data, _ = proc.communicate()
                 for stream in (proc.stdout, proc.stderr):
                     if stream is not None:
                         stream.close()
 
+            self.assertNotIn("test-token", stdout_data)
             self.assertFalse((root / "console.json").exists())
 
 

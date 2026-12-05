@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export interface ConsoleConfig {
@@ -13,7 +14,12 @@ export interface ConsoleConfig {
 }
 
 export function loadConfig(overrides: Partial<ConsoleConfig> = {}): ConsoleConfig {
-  const defaultRepoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+  const moduleDir = dirname(fileURLToPath(import.meta.url));
+  const defaultRepoRoot = existsSync(
+    join(moduleDir, '..', 'tools', 'atd', 'cli.py'),
+  )
+    ? resolve(moduleDir, '..')
+    : resolve(moduleDir, '..', '..');
   const repoRoot = overrides.repoRoot ?? defaultRepoRoot;
   return {
     repoRoot,

@@ -19,7 +19,16 @@ http://127.0.0.1:<port>/?token=<token>
 
 ```bash
 mkdir -p .atd
-nohup node "${CLAUDE_PLUGIN_ROOT}/console/main.js" --root "$PWD/.atd" > .atd/console.log 2>&1 &
+if [ -f .atd/console.json ]; then
+  PID=$(python3 -c "import json;print(json.load(open('.atd/console.json'))['pid'])")
+  if ! kill -0 "$PID" 2>/dev/null; then rm -f .atd/console.json; fi
+fi
+umask 077
+nohup node "${CLAUDE_PLUGIN_ROOT}/console/main.js" \
+  --root "$PWD/.atd" \
+  --web-root "${CLAUDE_PLUGIN_ROOT}/console/web/dist" \
+  > .atd/console.log 2>&1 &
+chmod 600 .atd/console.log
 for i in $(seq 1 50); do [ -f .atd/console.json ] && break; sleep 0.1; done
 ```
 

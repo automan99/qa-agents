@@ -63,7 +63,7 @@ requirePass(
       `${common}\n先调用 atd_update_phase --phase C1 --status running --agent tool-plane，运行 atd_doc_diff --old ${args.old_doc} --new ${args.new_doc} ` +
         `--out ${runDir}/artifacts/document-diff-ir.json --document-id ` +
         `${args.document_id} --old-version ${args.old_version} --new-version ` +
-        `${args.new_version} --run-dir ${runDir}，然后运行 atd_validate。` +
+        `${args.new_version} --run-dir ${runDir}，然后运行 atd_validate 和 atd_update_phase --phase C1 --status passed --agent tool-plane。` +
         `返回 {"status":"pass"}。`,
     ),
   ),
@@ -91,7 +91,7 @@ requirePass(
       'C3',
       `${common}\n先调用 atd_update_phase --phase C3 --status running --agent tool-plane，运行 atd_impact --run-dir ${runDir} --change ` +
         `${runDir}/artifacts/change-ir.json --out ` +
-        `${runDir}/artifacts/impact-ir.json，然后运行 atd_validate。` +
+        `${runDir}/artifacts/impact-ir.json，然后运行 atd_validate 和 atd_update_phase --phase C3 --status passed --agent tool-plane。` +
         `返回 {"status":"pass"}。`,
     ),
   ),
@@ -117,7 +117,7 @@ const plan = requirePass(
       'C4',
       `${common}\n先调用 atd_update_phase --phase C4 --status running --agent tool-plane，运行 atd_change_plan --run-dir ${runDir} --impact ` +
         `${runDir}/artifacts/impact-ir.json --out ` +
-        `${runDir}/artifacts/change-plan.json。读取 change-plan.json 并返回 ` +
+        `${runDir}/artifacts/change-plan.json，然后调用 atd_update_phase --phase C4 --status passed --agent tool-plane。读取 change-plan.json 并返回 ` +
         `{"status":"pass","max_parallel":4,"modules":[{"module":"...",` +
         `"asset_ids":["..."],"case_ids":["..."],"test_point_ids":["..."]}]}。`,
     ),

@@ -30,7 +30,7 @@ if (args.writeInstance) {
 }
 
 console.log(
-  `ATD console listening on http://${config.host}:${port}/?token=${config.token}`,
+  `ATD console listening on http://${config.host}:${port}/`,
 );
 
 let shuttingDown = false;

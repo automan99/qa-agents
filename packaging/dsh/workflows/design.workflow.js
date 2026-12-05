@@ -133,7 +133,7 @@ const plan = requirePass(
   parseJson(
     await ask(
       'A6-plan',
-      `${common}\n调用 atd_group_modules --run-dir ${runDir}。读取 ` +
+      `${common}\n先调用 atd_update_phase --phase A6 --status running --agent module-case-designer，然后调用 atd_group_modules --run-dir ${runDir}。读取 ` +
         `artifacts/module-plan.json 并返回 ` +
         `{"status":"pass","max_parallel":4,"modules":[{"name":"...",` +
         `"case_id_prefix":"...","test_point_ids":["..."]}]}。不要设计用例。`,

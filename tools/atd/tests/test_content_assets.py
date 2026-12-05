@@ -177,6 +177,10 @@ class ContentAssetsTest(unittest.TestCase):
         self.assertIn("run-card", change)
         self.assertIn("console/main.js", console)
         self.assertIn("console.json", console)
+        self.assertIn("umask 077", console)
+        self.assertIn("rm -f .atd/console.json", console)
+        self.assertIn("kill -0", console)
+        self.assertIn("--web-root", console)
 
 
 if __name__ == "__main__":

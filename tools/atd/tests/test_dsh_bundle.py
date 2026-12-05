@@ -108,12 +108,16 @@ class DshBundleTest(unittest.TestCase):
             self.assertIn("phase('A1 需求分析')", workflow)
             self.assertIn("return { status: 'completed'", workflow)
             self.assertIn("atd_update_phase --phase A1 --status running", workflow)
+            self.assertIn("atd_update_phase --phase A6 --status running", workflow)
             self.assertIn("atd_update_module --phase A6", workflow)
             change_workflow = (
                 bundle / "workflows" / "change.workflow.js"
             ).read_text(encoding="utf-8")
             self.assertIn("phase('C1 文档差异')", change_workflow)
             self.assertIn("atd_update_phase --phase C5 --status running", change_workflow)
+            self.assertIn("atd_update_phase --phase C1 --status passed", change_workflow)
+            self.assertIn("atd_update_phase --phase C3 --status passed", change_workflow)
+            self.assertIn("atd_update_phase --phase C4 --status passed", change_workflow)
             self.assertIn("atd_update_module --phase C5", change_workflow)
             parser = (
                 "const fs=require('node:fs');"
@@ -144,7 +148,10 @@ class DshBundleTest(unittest.TestCase):
             bundle = out / "dsh"
             script = (
                 "import('./lib/tools.js').then(m => {"
-                "console.log(JSON.stringify(m.TOOL_SPECS.map(t => t.name)))"
+                "const spec=m.TOOL_SPECS.find(t=>t.name==='atd_update_phase');"
+                "const args=spec.buildArgs({run_dir:'r',phase:'A1',status:'running',"
+                "agent:'requirement-analyzer'});"
+                "console.log(JSON.stringify({names:m.TOOL_SPECS.map(t=>t.name),args}))"
                 "})"
             )
             result = subprocess.run(
@@ -154,7 +161,10 @@ class DshBundleTest(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            names = json.loads(result.stdout)
+            payload = json.loads(result.stdout)
+            names = payload["names"]
+            self.assertIn("--agent", payload["args"])
+            self.assertIn("requirement-analyzer", payload["args"])
             self.assertGreaterEqual(len(names), 15)
             self.assertIn("atd_init_run", names)
             self.assertIn("atd_check_gate", names)
