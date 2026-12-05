@@ -16,7 +16,46 @@ export interface RunStatus {
     running_modules: string[];
   };
   pending_decisions: { source: string; message: string; id?: string }[];
+  decisions: DecisionRecord[];
+  decision_errors?: string[];
   last_event_at: string | null;
+}
+
+export interface DecisionOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface DecisionAnswer {
+  option_id: string | null;
+  text: string;
+  custom: string | null;
+}
+
+export interface DecisionRecord {
+  schema_version: '1.0';
+  decision_id: string;
+  run_id: string;
+  project_id: string;
+  phase: string;
+  agent: string | null;
+  kind: 'clarify' | 'choose' | 'confirm';
+  question: string;
+  context: string | null;
+  options: DecisionOption[];
+  allow_custom: boolean;
+  blocking: boolean;
+  dedupe_key: string | null;
+  source_refs: Array<Record<string, unknown>>;
+  status: 'open' | 'answered' | 'expired' | 'cancelled';
+  answer: DecisionAnswer | null;
+  answered_via: 'cli' | 'console' | null;
+  answered_by: string | null;
+  created_at: string;
+  answered_at: string | null;
+  expires_at: string | null;
+  consumed_at: string | null;
 }
 
 export interface RunListItem {
