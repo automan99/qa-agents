@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { readEvents } from './audit.js';
 import { isDict, loadJson } from './common.js';
 import { listDecisions } from './decisions.js';
+import { listReviews } from './hitl.js';
 
 const TERMINAL_GATE_STATUSES = ['fail', 'failed', 'blocked'];
 
@@ -160,7 +161,12 @@ export function buildRunStatus(runDir: string): JsonObject {
   } else {
     currentPhase = null;
     for (const [phase, info] of Object.entries(phases)) {
-      if (info['status'] === 'running') currentPhase = phase;
+      if (
+        info['status'] === 'running' ||
+        info['status'] === 'awaiting_review'
+      ) {
+        currentPhase = phase;
+      }
     }
   }
 
@@ -171,6 +177,14 @@ export function buildRunStatus(runDir: string): JsonObject {
   }
 
   const decisionList = listDecisions(runDir, { status: 'all' });
+  const reviewList = listReviews(runDir, { allRounds: false });
+  const reviews = reviewList.items.map((item) => ({
+    ...item,
+    mark_count: item.marks.length,
+  }));
+  const pendingReviews = reviews.filter(
+    (item) => item.status === 'open' || item.status === 'changes_requested',
+  );
 
   return {
     run_id: valueOr(run, 'run_id', ''),
@@ -185,6 +199,10 @@ export function buildRunStatus(runDir: string): JsonObject {
     decisions: decisionList.items,
     decision_errors: decisionList.errors,
     pending_decisions: pendingDecisions(runDir, events, gates),
+    hitl: 'hitl' in run ? run['hitl'] : null,
+    reviews,
+    pending_reviews: pendingReviews,
+    review_errors: reviewList.errors,
     last_event_at: lastEventAt,
   };
 }
