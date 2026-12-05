@@ -1,6 +1,11 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { runWorkerPool } from './lib/dispatch.js'
-import { runChangeWorkflow, runDesignWorkflow } from './lib/workflow.js'
+import {
+  resumeChangeWorkflow,
+  resumeDesignWorkflow,
+  runChangeWorkflow,
+  runDesignWorkflow,
+} from './lib/workflow.js'
 
 export const name = 'atd-workflows'
 export const inject = ['tools', 'workflowEngine']
@@ -9,15 +14,28 @@ function render(_args, value) {
   return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
 }
 
+function segmentParameter(description) {
+  return {
+    type: 'string',
+    description,
+  }
+}
+
 export function apply(ctx) {
   ctx.tools.register(
     defineTool({
       name: 'atd_run_design_workflow',
       description:
-        '以原生 DSH 工作流运行 ATD A1–A9 首次设计流水线。' +
-        '运行目录必须已初始化，文档必须已解析。',
+        '以原生 DSH 分段工作流运行 ATD A1–A9 首次设计流水线。' +
+        '从首个未完成的段（或 start_segment）开始连续执行；在已启用 HITL 的' +
+        'G1–G4 门禁后打开评审并返回 {status:"awaiting_review", review_id, ' +
+        'stage, phase, next_segment}。已有活动评审时返回 review_pending，' +
+        '只有 atd_resume_design_workflow 可以继续。G5 不做人工评审。',
       parameters: {
         run_dir: { type: 'string', required: true, description: 'ATD 运行目录' },
+        start_segment: segmentParameter(
+          '强制起始段：seg1…seg5（默认从 run.json.phases 推导首个未完成段）',
+        ),
         max_parallel: {
           type: 'number',
           description: '每批最多的模块设计器数量，默认 4',
@@ -35,10 +53,39 @@ export function apply(ctx) {
 
   ctx.tools.register(
     defineTool({
+      name: 'atd_resume_design_workflow',
+      description:
+        '评审通过后继续 ATD 首次设计分段工作流。先执行 check-review；' +
+        '未通过返回 review_pending；通过后把评审阶段置为 passed，并从下一个' +
+        '段（或 stop_before_a8 时的 A8）继续，直到下一个已启用 HITL 的门禁' +
+        '或全部完成。',
+      parameters: {
+        run_dir: { type: 'string', required: true, description: 'ATD 运行目录' },
+        segment: segmentParameter(
+          '刚停下等待评审的段：seg1…seg5（省略时按 awaiting_review 阶段推导）',
+        ),
+        max_parallel: {
+          type: 'number',
+          description: '每批最多的模块设计器数量，默认 4',
+        },
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render,
+      },
+      async execute(args, exec) {
+        return await resumeDesignWorkflow(ctx, exec, args)
+      },
+    }),
+  )
+
+  ctx.tools.register(
+    defineTool({
       name: 'atd_run_change_workflow',
       description:
-        '以原生 DSH 工作流运行 ATD C1–C7 变更流水线。需要' +
-        '已初始化的变更运行、现有基线以及新旧文档路径。',
+        '以原生 DSH 分段工作流运行 ATD C1–C7 变更流水线。需要已初始化的' +
+        '变更运行、现有基线以及新旧文档路径。在已启用 HITL 的 C-G1 / C-G4 ' +
+        '后打开评审并返回 awaiting_review；已有活动评审时返回 review_pending。',
       parameters: {
         run_dir: { type: 'string', required: true },
         baseline_dir: { type: 'string', required: true },
@@ -48,6 +95,9 @@ export function apply(ctx) {
         document_id: { type: 'string', required: true },
         old_version: { type: 'string', required: true },
         new_version: { type: 'string', required: true },
+        start_segment: segmentParameter(
+          '强制起始段：seg1…seg3（默认从 run.json.phases 推导首个未完成段）',
+        ),
         max_parallel: {
           type: 'number',
           description: '每批最多的增量设计器数量，默认 4',
@@ -59,6 +109,41 @@ export function apply(ctx) {
       },
       async execute(args, exec) {
         return await runChangeWorkflow(ctx, exec, args)
+      },
+    }),
+  )
+
+  ctx.tools.register(
+    defineTool({
+      name: 'atd_resume_change_workflow',
+      description:
+        '评审通过后继续 ATD 变更分段工作流。先执行 check-review；未通过返回' +
+        'review_pending；通过后把评审阶段置为 passed 并从下一段继续。变更路径' +
+        '没有 test_points / strategy 评审，只在 C-G1 / C-G4 启用时停下。' +
+        '继续 seg2/seg3 时需要提供与原运行相同的基线与文档参数。',
+      parameters: {
+        run_dir: { type: 'string', required: true },
+        segment: segmentParameter(
+          '刚停下等待评审的段：seg1…seg3（省略时按 awaiting_review 阶段推导）',
+        ),
+        baseline_dir: { type: 'string' },
+        new_baseline_dir: { type: 'string' },
+        old_doc: { type: 'string' },
+        new_doc: { type: 'string' },
+        document_id: { type: 'string' },
+        old_version: { type: 'string' },
+        new_version: { type: 'string' },
+        max_parallel: {
+          type: 'number',
+          description: '每批最多的增量设计器数量，默认 4',
+        },
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render,
+      },
+      async execute(args, exec) {
+        return await resumeChangeWorkflow(ctx, exec, args)
       },
     }),
   )
