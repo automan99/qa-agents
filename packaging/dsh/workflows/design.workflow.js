@@ -77,31 +77,23 @@ requirePass(
   'A2',
 )
 
-phase('A3 测试策略')
-const a3 = requirePass(
+phase('A3-A4 策略与建模')
+const a3a4 = requirePass(
   parseJson(
-    await ask(
-      'A3',
-      `${rolePrompt('a3')}\n先调用 atd_update_phase --phase A3 --status running --agent test-strategist，再调用 atd_select_methods --run-dir ${runDir}。` +
-        `写出 strategy-ir.json，然后调用 atd_validate 和 ` +
-        `atd_check_gate G2。返回 {"gate":"G2","status":"pass|fail","blockers":[]}。`,
+    await ask('A3-A4',
+      `${rolePrompt('a3')}\n\n${rolePrompt('a4')}\n` +
+        `先调用 atd_update_phase --phase A3 --status running --agent test-strategist，` +
+        `调用 atd_select_methods --run-dir ${runDir}，写出 strategy-ir.json，` +
+        `调用 atd_validate 和 atd_check_gate G2。` +
+        `只有 G2 通过才调用 atd_update_phase A3 passed、` +
+        `atd_update_phase --phase A4 --status running --agent test-modeler，` +
+        `写出 test-model-ir.json，调用 atd_validate，再调用 atd_update_phase A4 passed。` +
+        `返回 {"gate":"G2","status":"pass|fail","blockers":[]}。`,
     ),
   ),
-  'A3',
+  'A3-A4',
 )
-gates.G2 = a3.gate || 'G2'
-
-phase('A4 测试建模')
-requirePass(
-  parseJson(
-    await ask(
-      'A4',
-      `${rolePrompt('a4')}\n先调用 atd_update_phase --phase A4 --status running --agent test-modeler，然后写出 test-model-ir.json，再调用 ` +
-        `atd_update_phase A4 passed。返回 {"status":"pass"}。`,
-    ),
-  ),
-  'A4',
-)
+gates.G2 = a3a4.gate || 'G2'
 
 phase('A5 测试点设计')
 const a5 = requirePass(

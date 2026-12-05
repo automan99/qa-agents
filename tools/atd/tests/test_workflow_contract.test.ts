@@ -35,3 +35,12 @@ test('omission hunt derivation starts after A7 and overlaps module case design',
   assert.ok(mergeSection.includes('atd_merge_risk_obligations'));
   assert.ok(mergeSection.includes('atd_review_obligations'));
 });
+
+test('A3 strategy and A4 modeling share one agent round trip', () => {
+  const text = WORKFLOW();
+  assert.ok(!text.includes("phase('A4 测试建模')"));
+  assert.ok(!text.includes("ask('A4',"));
+  assert.ok(text.includes("ask('A3-A4'"));
+  assert.ok(text.includes('atd_select_methods'));
+  assert.ok(text.includes('test-model-ir.json'));
+});
