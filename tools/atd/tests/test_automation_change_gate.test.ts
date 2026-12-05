@@ -226,3 +226,83 @@ test('E-C-G2 blocks a P1 affected stub', async (t) => {
     result.blockers.join('; '),
   );
 });
+
+test('E-C-G3 passes when affected cases have results and unaffected have baseline proof', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, { execute: true });
+  const result = checkAutomationChangeGate('E-C-G3', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.equal(result.status, 'pass', result.blockers.join('; '));
+});
+
+test('E-C-G3 blocks a missing affected-case result', async (t) => {
+  const { run, baseline, affectedCaseIds } = await buildIncrementalRun(t, {
+    execute: true,
+  });
+  const caseId = affectedCaseIds[0];
+  assert.ok(caseId, 'fixture must affect at least one case');
+
+  // 删掉一个受影响用例的执行结果：计划项仍在，但结果缺失必须阻断。
+  const reportPath = join(
+    run.runDir,
+    'artifacts',
+    'execution-report-ir.json',
+  );
+  const report = loadJson(reportPath) as Dict;
+  for (const runEntry of report['runs'] as Dict[]) {
+    runEntry['results'] = (runEntry['results'] as Dict[]).filter(
+      (entry) => entry['case_id'] !== caseId,
+    );
+  }
+  writeJsonAtomic(reportPath, report);
+
+  const result = checkAutomationChangeGate('E-C-G3', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes(`missing_result: ${caseId}`),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G3 blocks when unaffected baseline proof is absent', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, { execute: true });
+
+  // 抹掉变更集自报的未受影响清单：门禁必须独立推导并阻断缺少基线证明。
+  const changeSetPath = join(
+    run.runDir,
+    'artifacts',
+    'automation-change-set.json',
+  );
+  const changeSet = loadJson(changeSetPath) as Dict;
+  delete (changeSet['code'] as Dict)['unaffected'];
+  writeJsonAtomic(changeSetPath, changeSet);
+
+  const result = checkAutomationChangeGate('E-C-G3', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.some((blocker) =>
+      blocker.startsWith('unaffected_proof_missing:'),
+    ),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G3 blocks mock evidence when allowMock is false', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    provider: 'mock-pytest',
+  });
+  const result = checkAutomationChangeGate('E-C-G3', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes('mock_evidence_requires_conformance'),
+    result.blockers.join('; '),
+  );
+});

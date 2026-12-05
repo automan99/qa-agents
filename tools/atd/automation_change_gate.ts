@@ -1,15 +1,18 @@
 /**
  * 增量自动化发布门禁（E-C-G1–E-C-G5）。
  *
- * 本切片实现 E-C-G1–E-C-G2：
+ * 本切片实现 E-C-G1–E-C-G3：
  * - E-C-G1：证明封存基线可复核、变更集存在且与基线 + 新 `test-case-ir`
  *   一致、增量计划覆盖新增/变更/移除用例，并且未受影响代码的当前哈希仍
  *   等于基线哈希。
  * - E-C-G2：受影响代码通过 `validateCode`、`preserved[]` 逐字节等于基线
  *   哈希、`removed_code[]` 已删除、受影响文件存在；P0/P1 受影响用例不得
  *   仍是 scaffold stub。
+ * - E-C-G3：回归执行结果覆盖增量计划的全部受影响用例（复用 E-G3 的归因、
+ *   mock、flake 与 skip 检查，仅把必测集合收窄为 `affected_case_ids`）；
+ *   未受影响用例不要求重跑，但必须由基线 manifest 的哈希逐项证明。
  *
- * 后续切片（E-C-G3–E-C-G5）在同一模块扩展。门禁只读取 run 目录、基线目录
+ * 后续切片（E-C-G4–E-C-G5）在同一模块扩展。门禁只读取 run 目录、基线目录
  * 与既有工具平面，不执行 Python，也不修改代码；门禁结果不落盘，由 CLI 写
  * `gates/<gate>.json` 并 `recordGate`。
  */
@@ -19,6 +22,7 @@ import { join, resolve } from 'node:path';
 import { buildAutomationChangeSet } from './automation_change.js';
 import { isHighRiskCase, isStubSource, validateCode } from './code_validate.js';
 import { isDict, loadJson, sha256File, utcNow } from './common.js';
+import { checkExecutionGate } from './execution_record.js';
 
 type Dict = Record<string, unknown>;
 
@@ -263,6 +267,205 @@ function checkIncrementalCodeGate(
 }
 
 /**
+ * 读取变更集：优先磁盘产物，缺失时与 E-C-G1 一样确定性补建。
+ * 返回 `null` 时已写入具体 blocker，调用方直接跳过后续比较。
+ */
+function loadChangeSet(
+  runDir: string,
+  baselineDir: string,
+  options: AutomationChangeGateOptions,
+  blockers: string[],
+): Dict | null {
+  const changeSetPath =
+    options.changeSetPath !== undefined
+      ? resolve(runDir, options.changeSetPath)
+      : join(runDir, ARTIFACTS_DIR, CHANGE_SET);
+  if (isFile(changeSetPath)) {
+    try {
+      return loadJson(changeSetPath);
+    } catch {
+      blockers.push('invalid_change_set');
+      return null;
+    }
+  }
+  try {
+    return buildAutomationChangeSet({ baselineDir, runDir }).changeSet;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    blockers.push(`change_set_build_failed: ${message}`);
+    return null;
+  }
+}
+
+interface BaselineCodeProof {
+  /** 封存时实际文件字节的 sha256，未受影响证明的权威来源。 */
+  sha256: string | null;
+  /** 基线代码清单声明的 content_hash（通常等于 sha256）。 */
+  contentHash: string | null;
+}
+
+/**
+ * 从封存基线 manifest 建立 `代码相对路径 -> 哈希证明`。
+ * 优先使用 `code_files[]`（路径相对 code root）；旧格式只有 `files[]`
+ * （路径相对基线根目录，如 `workspace/code/...`）时按前缀还原。
+ */
+function loadBaselineCodeProofs(
+  baselineDir: string,
+  blockers: string[],
+): Map<string, BaselineCodeProof> | null {
+  const automationManifestPath = join(
+    baselineDir,
+    AUTOMATION_BASELINE_MANIFEST,
+  );
+  const legacyManifestPath = join(baselineDir, LEGACY_BASELINE_MANIFEST);
+  const manifestPath = isFile(automationManifestPath)
+    ? automationManifestPath
+    : legacyManifestPath;
+  if (!isFile(manifestPath)) {
+    blockers.push('missing_baseline_manifest');
+    return null;
+  }
+
+  let manifest: Dict;
+  try {
+    manifest = loadJson(manifestPath);
+  } catch {
+    blockers.push('invalid_baseline_manifest');
+    return null;
+  }
+
+  const proofs = new Map<string, BaselineCodeProof>();
+  for (const entry of asDictArray(manifest['code_files'])) {
+    const path = nonEmptyString(entry['path']);
+    if (path === null) continue;
+    proofs.set(path, {
+      sha256: nonEmptyString(entry['sha256']),
+      contentHash: nonEmptyString(entry['content_hash']),
+    });
+  }
+
+  if (proofs.size === 0) {
+    const prefix = 'workspace/code/';
+    for (const entry of asDictArray(manifest['files'])) {
+      const raw = nonEmptyString(entry['path']);
+      if (raw === null || !raw.startsWith(prefix)) continue;
+      proofs.set(raw.slice(prefix.length), {
+        sha256: nonEmptyString(entry['sha256']),
+        contentHash: null,
+      });
+    }
+  }
+  return proofs;
+}
+
+/**
+ * 计算 E-C-G3：回归执行门禁。
+ *
+ * - 受影响用例必须全部有执行结果；直接复用 E-G3 的归因、mock、flake 与
+ *   skip 检查，只通过 `requiredCaseIds` 收窄必测集合。
+ * - 未受影响用例不要求重跑；其证明来自基线 manifest 的哈希，而不是本次
+ *   执行报告。变更集自报清单之外，再从基线/运行清单独立推导实际未受影响
+ *   路径，防止删除变更集条目绕过证明。
+ */
+function checkIncrementalExecutionGate(
+  runDir: string,
+  baselineDir: string,
+  options: AutomationChangeGateOptions,
+  blockers: string[],
+  warnings: string[],
+): void {
+  /* 1. 增量计划：受影响用例集合 -------------------------------- */
+  const incrementalPlanPath = join(runDir, ARTIFACTS_DIR, INCREMENTAL_PLAN);
+  let incrementalPlan: Dict | null = null;
+  if (!isFile(incrementalPlanPath)) {
+    blockers.push('missing_incremental_plan');
+  } else {
+    try {
+      incrementalPlan = loadJson(incrementalPlanPath);
+    } catch {
+      blockers.push('invalid_incremental_plan');
+    }
+  }
+  const affectedCaseIds =
+    incrementalPlan === null
+      ? []
+      : asStringArray(incrementalPlan['affected_case_ids']);
+
+  /* 2. 执行门禁：只要求受影响用例有结果 ------------------------- */
+  // 注意：必测集合收窄，但 blocked/未归因失败/无理由 skip 等质量检查
+  // 仍覆盖报告中出现的全部结果，不因“未受影响”而放行。
+  const execution = checkExecutionGate(runDir, {
+    allowMock: options.allowMock === true,
+    allowFlaky: options.allowFlaky === true,
+    requiredCaseIds: affectedCaseIds,
+  });
+  for (const blocker of execution.blockers) blockers.push(blocker);
+  for (const warning of execution.warnings) warnings.push(warning);
+
+  /* 3. 未受影响代码：baseline manifest 哈希证明 ----------------- */
+  const changeSet = loadChangeSet(runDir, baselineDir, options, blockers);
+  if (changeSet === null) return;
+
+  const proofs = loadBaselineCodeProofs(baselineDir, blockers);
+  if (proofs === null) return;
+
+  const code = isDict(changeSet['code']) ? changeSet['code'] : {};
+  const unaffected = asDictArray(code['unaffected']);
+  const affectedPaths = new Set(asStringArray(code['affected']));
+  const removedPaths = new Set(asStringArray(code['removed']));
+
+  // 3a. 变更集自报的每个未受影响项都必须能在基线 manifest 中逐项对上。
+  const provenPaths = new Set<string>();
+  for (const entry of unaffected) {
+    const path = nonEmptyString(entry['path']);
+    if (path === null) continue;
+    provenPaths.add(path);
+    const declared = nonEmptyString(entry['baseline_content_hash']);
+    const proof = proofs.get(path);
+    const expected =
+      proof === undefined ? null : (proof.sha256 ?? proof.contentHash);
+    if (declared === null || expected === null || declared !== expected) {
+      blockers.push(`unaffected_proof_missing: ${path}`);
+    }
+  }
+
+  // 3b. 从基线/运行清单独立推导实际未受影响路径：字节一致且不属于
+  // affected / removed。变更集若删掉条目，仍会被这里补回并阻断。
+  const runManifest = readJsonIfFile(
+    join(runDir, ARTIFACTS_DIR, RUN_MANIFEST),
+  );
+  if (runManifest === null) {
+    blockers.push('missing_code_manifest');
+    return;
+  }
+  const runHashes = new Map<string, string | null>();
+  for (const entry of asDictArray(runManifest['artifacts'])) {
+    const path = nonEmptyString(entry['path']);
+    if (path !== null) {
+      runHashes.set(path, nonEmptyString(entry['content_hash']));
+    }
+  }
+
+  for (const [path, proof] of proofs) {
+    if (affectedPaths.has(path) || removedPaths.has(path)) continue;
+    const baselineHash = proof.sha256 ?? proof.contentHash;
+    const runHash = runHashes.get(path);
+    if (
+      baselineHash === null ||
+      runHash === undefined ||
+      runHash !== baselineHash
+    ) {
+      // 已变更、已移除或无法证明字节一致：不属于“未受影响”，由
+      // E-C-G1/E-C-G2 负责；这里不得把未受影响算作已重跑。
+      continue;
+    }
+    if (!provenPaths.has(path)) {
+      blockers.push(`unaffected_proof_missing: ${path}`);
+    }
+  }
+}
+
+/**
  * 计算 E-C-G1。结果不落盘；由 CLI 写 `gates/<gate>.json` 并 `recordGate`。
  */
 export function checkAutomationChangeGate(
@@ -276,6 +479,26 @@ export function checkAutomationChangeGate(
     const blockers: string[] = [];
     const warnings: string[] = [];
     checkIncrementalCodeGate(runDir, blockers, warnings);
+    const finalBlockers = dedupe(blockers);
+    return {
+      gate,
+      status: finalBlockers.length === 0 ? 'pass' : 'fail',
+      blockers: finalBlockers,
+      warnings: dedupe(warnings),
+      checked_at: utcNow(),
+    };
+  }
+
+  if (gate === 'E-C-G3') {
+    const blockers: string[] = [];
+    const warnings: string[] = [];
+    checkIncrementalExecutionGate(
+      runDir,
+      baselineDir,
+      options,
+      blockers,
+      warnings,
+    );
     const finalBlockers = dedupe(blockers);
     return {
       gate,
@@ -303,25 +526,7 @@ export function checkAutomationChangeGate(
   verifyBaselineManifest(baselineDir, blockers);
 
   /* 2. 变更集：存在则读取，缺失则确定性补建 ------------------------ */
-  const changeSetPath =
-    options.changeSetPath !== undefined
-      ? resolve(runDir, options.changeSetPath)
-      : join(runDir, ARTIFACTS_DIR, CHANGE_SET);
-  let changeSet: Dict | null = null;
-  if (isFile(changeSetPath)) {
-    try {
-      changeSet = loadJson(changeSetPath);
-    } catch {
-      blockers.push('invalid_change_set');
-    }
-  } else {
-    try {
-      changeSet = buildAutomationChangeSet({ baselineDir, runDir }).changeSet;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      blockers.push(`change_set_build_failed: ${message}`);
-    }
-  }
+  const changeSet = loadChangeSet(runDir, baselineDir, options, blockers);
 
   /* 3. 增量计划 ---------------------------------------------------- */
   const incrementalPlanPath = join(
