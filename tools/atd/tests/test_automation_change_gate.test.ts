@@ -201,3 +201,28 @@ test('E-C-G2 blocks code validation blockers', async (t) => {
     result.blockers.join('; '),
   );
 });
+
+test('E-C-G2 blocks a P1 affected stub', async (t) => {
+  const { run, baseline, affectedCaseIds } = await buildIncrementalRun(t);
+  const caseId = affectedCaseIds[0];
+  assert.ok(caseId, 'fixture must affect at least one case');
+
+  // 受影响代码仍是 scaffold stub；把用例提升为 P1 后必须阻断。
+  const caseIrPath = join(run.runDir, 'artifacts', 'test-case-ir.json');
+  const caseIr = loadJson(caseIrPath) as Dict;
+  const affected = (caseIr['test_cases'] as Dict[]).find(
+    (testCase) => testCase['case_id'] === caseId,
+  );
+  assert.ok(affected, 'affected case must exist in test-case-ir');
+  affected['priority'] = 'P1';
+  writeJsonAtomic(caseIrPath, caseIr);
+
+  const result = checkAutomationChangeGate('E-C-G2', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes(`high_risk_stub: ${caseId}`),
+    result.blockers.join('; '),
+  );
+});

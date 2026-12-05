@@ -170,6 +170,23 @@ const CREDENTIAL_ASSIGNMENT_RE =
 
 const STUB_RE = /pytest\s*\.\s*skip\s*\(\s*["']stub/;
 
+/** 该用例是否属于高风险：P0/P1 或 HIGH/CRITICAL。 */
+export function isHighRiskCase(value: Record<string, unknown>): boolean {
+  const priority = typeof value['priority'] === 'string' ? value['priority'] : '';
+  const risk = typeof value['risk_level'] === 'string' ? value['risk_level'] : '';
+  return (
+    priority === 'P0' ||
+    priority === 'P1' ||
+    risk === 'HIGH' ||
+    risk === 'CRITICAL'
+  );
+}
+
+/** 源码是否为脚手架 stub（`pytest.skip("stub: ...")`）。 */
+export function isStubSource(source: string): boolean {
+  return STUB_RE.test(source);
+}
+
 /* ------------------------------------------------------------------ */
 /* 路径与文本辅助                                                       */
 /* ------------------------------------------------------------------ */
@@ -802,14 +819,7 @@ function loadRiskCases(runDir: string, warnings: string[]): RiskCase[] {
     const result: RiskCase[] = [];
     for (const item of cases) {
       if (!isDict(item) || typeof item['case_id'] !== 'string' || !item['case_id']) continue;
-      const priority = typeof item['priority'] === 'string' ? item['priority'] : '';
-      const risk = typeof item['risk_level'] === 'string' ? item['risk_level'] : '';
-      const highRisk =
-        priority === 'P0' ||
-        priority === 'P1' ||
-        risk === 'HIGH' ||
-        risk === 'CRITICAL';
-      result.push({ caseId: item['case_id'], highRisk });
+      result.push({ caseId: item['case_id'], highRisk: isHighRiskCase(item) });
     }
     return result;
   } catch (error) {
@@ -918,7 +928,7 @@ export function checkAutomationCodeGate(runDir: string): AutomationGateResult {
         warnings.push(`unreadable_code_for_case: ${testCase.caseId}: ${messageOf(error)}`);
         continue;
       }
-      if (!STUB_RE.test(source)) continue;
+      if (!isStubSource(source)) continue;
       if (testCase.highRisk) {
         blockers.push(`high_risk_stub: ${testCase.caseId}`);
       } else {

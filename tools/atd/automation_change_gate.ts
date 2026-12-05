@@ -6,17 +6,18 @@
  *   一致、增量计划覆盖新增/变更/移除用例，并且未受影响代码的当前哈希仍
  *   等于基线哈希。
  * - E-C-G2：受影响代码通过 `validateCode`、`preserved[]` 逐字节等于基线
- *   哈希、`removed_code[]` 已删除、受影响文件仍然存在。
+ *   哈希、`removed_code[]` 已删除、受影响文件存在；P0/P1 受影响用例不得
+ *   仍是 scaffold stub。
  *
  * 后续切片（E-C-G3–E-C-G5）在同一模块扩展。门禁只读取 run 目录、基线目录
  * 与既有工具平面，不执行 Python，也不修改代码；门禁结果不落盘，由 CLI 写
  * `gates/<gate>.json` 并 `recordGate`。
  */
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { buildAutomationChangeSet } from './automation_change.js';
-import { validateCode } from './code_validate.js';
+import { isHighRiskCase, isStubSource, validateCode } from './code_validate.js';
 import { isDict, loadJson, sha256File, utcNow } from './common.js';
 
 type Dict = Record<string, unknown>;
@@ -171,7 +172,7 @@ function verifyBaselineManifest(
  * - 复用 `validateCode` 的全量静态校验（危险调用、空测试、恒真断言等）；
  * - `preserved[]` 的磁盘 sha256 必须等于计划记录的 `content_hash`；
  * - `removed_code[]` 不得仍存在于磁盘；
- * - `items[].code_artifact` 必须存在。
+ * - `items[].code_artifact` 必须存在；P0/P1 用例不得仍是 scaffold stub。
  */
 function checkIncrementalCodeGate(
   runDir: string,
@@ -227,12 +228,36 @@ function checkIncrementalCodeGate(
     }
   }
 
-  /* 5. 受影响文件必须存在 ------------------------------------------ */
+  /* 5. 受影响文件必须存在；P0/P1 stub 阻断 ------------------------ */
+  // 高风险判定复用 E-G2 口径：P0/P1 或 HIGH/CRITICAL；P3 stub 允许通过。
+  const caseIr = readJsonIfFile(join(runDir, ARTIFACTS_DIR, RUN_CASES));
+  const highRiskCases = new Set<string>();
+  for (const testCase of asDictArray(caseIr?.['test_cases'])) {
+    const caseId = nonEmptyString(testCase['case_id']);
+    if (caseId !== null && isHighRiskCase(testCase)) {
+      highRiskCases.add(caseId);
+    }
+  }
+
   for (const item of asDictArray(plan['items'])) {
     const artifact = nonEmptyString(item['code_artifact']);
     if (artifact === null) continue;
-    if (!isFile(join(codeRoot, artifact))) {
+    const target = join(codeRoot, artifact);
+    if (!isFile(target)) {
       blockers.push(`missing_affected_code: ${artifact}`);
+      continue;
+    }
+    const caseId = nonEmptyString(item['case_id']);
+    if (caseId === null || !highRiskCases.has(caseId)) continue;
+    let source: string;
+    try {
+      source = readFileSync(target, 'utf8');
+    } catch {
+      blockers.push(`unreadable_affected_code: ${artifact}`);
+      continue;
+    }
+    if (isStubSource(source)) {
+      blockers.push(`high_risk_stub: ${caseId}`);
     }
   }
 }
