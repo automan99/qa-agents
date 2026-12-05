@@ -80,7 +80,7 @@ README.md                                 modify: console run/build section
 
 - [ ] **Step 1: Failing test** — temp `webRoot` with `index.html`, `assets/app.js`; `GET /` returns HTML, `GET /assets/app.js` returns JS, `GET /runs/P1/RUN-1` returns index HTML, `GET /api/nope` returns JSON 404 with `error:'not_found'`.
 - [ ] **Step 2: Run fail** (`npm --prefix console test`).
-- [ ] **Step 3: Implement** config `webRoot`, `@fastify/static` registration, fallback handler. Register static after API routes so API matching wins.
+- [ ] **Step 3: Implement** config `webRoot`, `@fastify/static` registration, fallback handler. Register static after API routes so API matching wins. Scope the auth hook to `/api/*` (health exempt) so the initial document and static assets load without a token.
 - [ ] **Step 4: Pass; commit** `feat(console): serve built frontend with SPA fallback`.
 
 ---
@@ -103,7 +103,7 @@ README.md                                 modify: console run/build section
 - `package.json`:
   - deps add `@fastify/static@^8.0.0`
   - devDeps add `esbuild@^0.25.0`
-  - `build`: `npm run typecheck && esbuild src/main.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/main.js`
+  - `build`: `npm run typecheck && esbuild src/main.ts --bundle --platform=node --format=esm --target=node20 --banner:js="import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" --outfile=dist/main.js`
   - `typecheck`: `tsc --noEmit -p tsconfig.json`
   - `test` unchanged.
 
