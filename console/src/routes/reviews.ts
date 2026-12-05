@@ -129,6 +129,9 @@ export async function reviewRoutes(
   app.delete(
     '/api/runs/:projectId/:runId/reviews/:reviewId/marks/:itemId',
     async (request) => {
+      // The web client sends an empty JSON object so DELETE uses the same
+      // content-type and same-origin guard as the other review writes.
+      assertJsonWrite(request, config);
       const { projectId, runId, reviewId, itemId } = request.params as {
         projectId: string;
         runId: string;

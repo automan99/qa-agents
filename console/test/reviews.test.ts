@@ -72,7 +72,8 @@ test('lists, marks, unmarks, and submits a review via the tool plane', async () 
   const unmark = await app.inject({
     method: 'DELETE',
     url: `/api/runs/P1/RUN-1/reviews/${id}/marks/TC-001`,
-    headers: auth,
+    headers: { ...auth, 'content-type': 'application/json' },
+    payload: {},
   });
   assert.equal(unmark.statusCode, 200, unmark.body);
   assert.equal(unmark.json().marks.length, 0);
@@ -131,6 +132,62 @@ test('review writes reject unauthenticated, non-JSON, and cross-origin requests'
     payload: { item_id: 'TC-001', note: 'x' },
   });
   assert.equal(crossOrigin.statusCode, 403);
+
+  await app.close();
+});
+
+test('DELETE marks rejects cross-origin and non-JSON requests', async () => {
+  const { root, id } = await reviewFixture();
+  const app = buildServer(loadConfig({ root, token: TOKEN }));
+  const auth = { 'x-atd-token': TOKEN };
+  const url = `/api/runs/P1/RUN-1/reviews/${id}/marks/TC-001`;
+
+  const marked = await app.inject({
+    method: 'POST',
+    url: `/api/runs/P1/RUN-1/reviews/${id}/marks`,
+    headers: { ...auth, 'content-type': 'application/json' },
+    payload: { item_id: 'TC-001', note: 'x' },
+  });
+  assert.equal(marked.statusCode, 200, marked.body);
+
+  const crossOrigin = await app.inject({
+    method: 'DELETE',
+    url,
+    headers: {
+      ...auth,
+      'content-type': 'application/json',
+      origin: 'http://evil.example',
+      host: '127.0.0.1:5174',
+    },
+    payload: {},
+  });
+  assert.equal(crossOrigin.statusCode, 403);
+  assert.equal(crossOrigin.json().error, 'forbidden_origin');
+
+  const nonJson = await app.inject({
+    method: 'DELETE',
+    url,
+    headers: { ...auth, 'content-type': 'text/plain' },
+    payload: 'x',
+  });
+  assert.equal(nonJson.statusCode, 415);
+
+  const noAuth = await app.inject({
+    method: 'DELETE',
+    url,
+    headers: { 'content-type': 'application/json' },
+    payload: {},
+  });
+  assert.equal(noAuth.statusCode, 401);
+
+  const normal = await app.inject({
+    method: 'DELETE',
+    url,
+    headers: { ...auth, 'content-type': 'application/json' },
+    payload: {},
+  });
+  assert.equal(normal.statusCode, 200, normal.body);
+  assert.equal(normal.json().marks.length, 0);
 
   await app.close();
 });
