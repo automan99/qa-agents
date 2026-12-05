@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/client';
 import {
+  getReview,
   getReviews,
   getTestCases,
   getTestPoints,
@@ -23,9 +24,12 @@ import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
 import { Spinner } from '../../ui/Spinner';
 import { apiErrorMessage } from '../artifacts/format';
+import { ProjectHitlDrawer } from './ProjectHitlDrawer';
+import { ReviewArtifactPanel } from './ReviewArtifactPanel';
 import { ReviewItems } from './ReviewItems';
 import type { ReviewItemRow } from './ReviewItems';
 import { ReviewMarkDrawer } from './ReviewMarkDrawer';
+import { formatTime } from './status';
 
 const STAGE_LABEL: Record<HitlStage, string> = {
   requirement: '需求',
@@ -78,11 +82,41 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
   const queryClient = useQueryClient();
   const reviewsQuery = useQuery({
     queryKey: ['reviews', projectId, runId],
-    queryFn: () => getReviews(projectId, runId),
+    queryFn: () => getReviews(projectId, runId, { allRounds: true }),
   });
 
   const reviews = reviewsQuery.data?.items ?? [];
-  const review = reviews.find(isActive) ?? reviews[0] ?? null;
+  const hasActiveFlags = reviews.some((item) => item.active);
+  const activeReviews = hasActiveFlags
+    ? reviews.filter((item) => item.active)
+    : reviews;
+  const candidate = activeReviews.find(isActive) ?? activeReviews[0] ?? null;
+  const historyReviews = hasActiveFlags
+    ? reviews
+        .filter((item) => !item.active)
+        .sort(
+          (left, right) =>
+            right.round - left.round ||
+            right.created_at.localeCompare(left.created_at) ||
+            right.review_id.localeCompare(left.review_id),
+        )
+    : [];
+
+  // List responses do not compute staleness; read the active round by id so
+  // the stale banner reflects artifacts that changed during the review.
+  const detailQuery = useQuery({
+    queryKey: [
+      'reviews',
+      projectId,
+      runId,
+      'detail',
+      candidate?.review_id ?? 'none',
+    ],
+    enabled: Boolean(candidate),
+    queryFn: () => getReview(projectId, runId, candidate?.review_id ?? ''),
+  });
+
+  const review = detailQuery.data ?? candidate;
   const stage = review?.stage;
   const isItemStage = stage === 'test_points' || stage === 'cases';
 
@@ -124,6 +158,7 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
     problem?: boolean;
   } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [hitlOpen, setHitlOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
@@ -153,7 +188,14 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
   const stale = Boolean(review.stale);
   const editable = review.status === 'open' && !stale;
   const marks = review.marks ?? [];
-  const rows = itemsQuery.data?.items ?? [];
+  const artifactRows: ReviewItemRow[] = review.targets.map((target) => ({
+    id: target.artifact,
+    title: target.artifact,
+    module: '',
+    kind: 'artifact',
+    raw: null,
+  }));
+  const rows = isItemStage ? itemsQuery.data?.items ?? [] : artifactRows;
   const selectedRow = selected
     ? rows.find((item) => item.id === selected.itemId) ?? null
     : null;
@@ -202,9 +244,18 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
       <Card
         title={`评审 · ${STAGE_LABEL[review.stage]}（${review.phase}）`}
         actions={
-          <Badge tone={statusTone(review.status)}>
-            {STATUS_LABEL[review.status]}
-          </Badge>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setHitlOpen(true)}
+            >
+              项目默认
+            </Button>
+            <Badge tone={statusTone(review.status)}>
+              {STATUS_LABEL[review.status]}
+            </Badge>
+          </div>
         }
       >
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -265,11 +316,14 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
           />
         )
       ) : (
-        <Card title="整份产物评审">
-          <p className="text-sm text-[var(--text-muted)]">
-            需求与策略阶段按整份产物评审，请在产物卡片上标记问题。
-          </p>
-        </Card>
+        <ReviewArtifactPanel
+          projectId={projectId}
+          runId={runId}
+          review={review}
+          marks={marks}
+          disabled={!editable}
+          onOpen={(itemId, problem) => setSelected({ itemId, problem })}
+        />
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-5 py-3">
@@ -307,6 +361,45 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
         </Button>
       </div>
 
+      {historyReviews.length > 0 ? (
+        <Card title={`历史轮次（${historyReviews.length}）`}>
+          <ul className="space-y-2">
+            {historyReviews.map((item) => (
+              <li key={item.review_id}>
+                <details className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2">
+                  <summary className="cursor-pointer text-sm">
+                    第 {item.round} 轮 · {STATUS_LABEL[item.status]} ·{' '}
+                    {item.marks.length} 条问题
+                    {item.submitted_at
+                      ? ` · ${formatTime(item.submitted_at)}`
+                      : ''}
+                  </summary>
+                  {item.marks.length === 0 ? (
+                    <p className="mt-2 text-xs text-[var(--text-muted)]">
+                      本轮没有标记问题。
+                    </p>
+                  ) : (
+                    <ul
+                      aria-label={`第 ${item.round} 轮问题`}
+                      className="mt-2 space-y-1 text-sm"
+                    >
+                      {item.marks.map((historyMark) => (
+                        <li key={historyMark.item_id}>
+                          <span className="font-mono text-xs">
+                            {historyMark.item_id}
+                          </span>
+                          ：{historyMark.note}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </details>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
       <ReviewMarkDrawer
         open={selectedRow !== null}
         onClose={() => setSelected(null)}
@@ -317,6 +410,12 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
         mark={selectedMark}
         initialProblem={selected?.problem}
         disabled={!editable}
+      />
+
+      <ProjectHitlDrawer
+        open={hitlOpen}
+        onClose={() => setHitlOpen(false)}
+        projectId={projectId}
       />
 
       <Drawer

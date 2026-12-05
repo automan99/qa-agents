@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import type {
+  RequirementView,
   ReviewMark,
   ReviewSummary,
   ReviewView,
@@ -102,9 +103,14 @@ function testCasesHandler(items: TestCaseView[]) {
 }
 
 function reviewsHandler(getReview: () => ReviewView) {
-  return http.get('/api/runs/P1/RUN-1/reviews', () =>
-    HttpResponse.json({ items: [getReview()], errors: [] }),
-  );
+  return [
+    http.get('/api/runs/P1/RUN-1/reviews', () =>
+      HttpResponse.json({ items: [getReview()], errors: [] }),
+    ),
+    http.get('/api/runs/P1/RUN-1/reviews/:reviewId', () =>
+      HttpResponse.json(getReview()),
+    ),
+  ];
 }
 
 function renderReview() {
@@ -119,7 +125,7 @@ describe('RunReviewView', () => {
     let posted: unknown = null;
     let current = review();
     server.use(
-      reviewsHandler(() => current),
+      ...reviewsHandler(() => current),
       testCasesHandler([testCase('TC-001', '登录成功返回会话')]),
       http.post(
         '/api/runs/P1/RUN-1/reviews/REV-cases-20261205T101500Z-1a2b/marks',
@@ -156,7 +162,7 @@ describe('RunReviewView', () => {
     let submitted = false;
     let current = review();
     server.use(
-      reviewsHandler(() => current),
+      ...reviewsHandler(() => current),
       testCasesHandler([testCase('TC-001', '登录成功返回会话')]),
       http.post(
         '/api/runs/P1/RUN-1/reviews/REV-cases-20261205T101500Z-1a2b/submit',
@@ -195,7 +201,7 @@ describe('RunReviewView', () => {
   it('shows the changes_requested state after submitting problems', async () => {
     let current = review({ marks: [mark('TC-001')] });
     server.use(
-      reviewsHandler(() => current),
+      ...reviewsHandler(() => current),
       testCasesHandler([testCase('TC-001', '登录成功返回会话')]),
       http.post(
         '/api/runs/P1/RUN-1/reviews/REV-cases-20261205T101500Z-1a2b/submit',
@@ -223,7 +229,7 @@ describe('RunReviewView', () => {
 
   it('disables marking and submission on a stale review', async () => {
     server.use(
-      reviewsHandler(() => review({ stale: true })),
+      ...reviewsHandler(() => review({ stale: true })),
       testCasesHandler([testCase('TC-001', '登录成功返回会话')]),
     );
 
@@ -241,7 +247,7 @@ describe('RunReviewView', () => {
 
   it('filters the list by search, module, and problem state', async () => {
     server.use(
-      reviewsHandler(() => review({ marks: [mark('TC-002')] })),
+      ...reviewsHandler(() => review({ marks: [mark('TC-002')] })),
       testCasesHandler([
         testCase('TC-001', '登录成功返回会话', 'S1 登录'),
         testCase('TC-002', '错误密码提示', 'S2 注册'),
@@ -260,6 +266,236 @@ describe('RunReviewView', () => {
     fireEvent.click(screen.getByLabelText('只看有问题'));
     expect(screen.queryByText('TC-001')).not.toBeInTheDocument();
     expect(screen.getByText('TC-002')).toBeInTheDocument();
+  });
+});
+
+function requirementView(): RequirementView {
+  return {
+    id: 'REQ-1',
+    title: '登录需求',
+    description: '用户可以使用账号密码登录',
+    type: 'functional',
+    priority: 'P0',
+    status: 'active',
+    trustLevel: 'high',
+    confidence: 0.9,
+    sourceRefs: [],
+    ambiguities: [],
+    coveredTestPointIds: [],
+    uncovered: false,
+  };
+}
+
+function requirementReview(overrides: Partial<ReviewView> = {}): ReviewView {
+  return review({
+    stage: 'requirement',
+    phase: 'A1',
+    targets: [
+      {
+        artifact: 'requirement-ir.json',
+        path: 'artifacts/requirement-ir.json',
+        item_kind: 'artifact',
+        content_hash: 'sha256:req',
+        item_count: 1,
+      },
+      {
+        artifact: 'business-rule-ir.json',
+        path: 'artifacts/business-rule-ir.json',
+        item_kind: 'artifact',
+        content_hash: 'sha256:rules',
+        item_count: 1,
+      },
+    ],
+    item_hashes: {
+      'requirement-ir.json': 'sha256:req',
+      'business-rule-ir.json': 'sha256:rules',
+    },
+    ...overrides,
+  });
+}
+
+describe('whole-artifact review and history', () => {
+  it('reviews requirement artifacts as whole documents', async () => {
+    let posted: unknown = null;
+    const current = requirementReview();
+    server.use(
+      ...reviewsHandler(() => current),
+      http.get('/api/runs/P1/RUN-1/views/requirements', () =>
+        HttpResponse.json({
+          kind: 'requirements',
+          items: [requirementView()],
+        }),
+      ),
+      http.post(
+        '/api/runs/P1/RUN-1/reviews/REV-cases-20261205T101500Z-1a2b/marks',
+        async ({ request }) => {
+          posted = await request.json();
+          return HttpResponse.json({
+            ...current,
+            marks: [
+              mark('requirement-ir.json', {
+                artifact: 'requirement-ir.json',
+                item_kind: 'artifact',
+              }),
+            ],
+          });
+        },
+      ),
+    );
+
+    renderReview();
+
+    expect(await screen.findByText('登录需求')).toBeInTheDocument();
+    expect(screen.getByText('business-rule-ir.json')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('requirement-ir.json 有问题'));
+    fireEvent.change(screen.getByLabelText('说明'), {
+      target: { value: '需求缺少边界条件' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => {
+      expect(posted).toEqual({
+        item_id: 'requirement-ir.json',
+        note: '需求缺少边界条件',
+      });
+    });
+  });
+
+  it('shows the change C2 summary for change runs', async () => {
+    const changeReview = requirementReview({
+      dag: 'change',
+      phase: 'C2',
+      targets: [
+        {
+          artifact: 'change-ir.json',
+          path: 'artifacts/change-ir.json',
+          item_kind: 'artifact',
+          content_hash: 'sha256:change',
+          item_count: 1,
+        },
+      ],
+      item_hashes: { 'change-ir.json': 'sha256:change' },
+    });
+    server.use(
+      ...reviewsHandler(() => changeReview),
+      http.get('/api/runs/P1/RUN-1/artifacts/change-ir.json', () =>
+        HttpResponse.json({
+          key: 'change-ir.json',
+          artifactType: 'change_ir',
+          data: {
+            changes: [
+              {
+                change_id: 'CHG-1',
+                change_type: 'MODIFY',
+                entity_type: 'requirement',
+                entity_id: 'REQ-1',
+                requires_confirmation: true,
+                after: { description: '退款时限从 7 天改为 15 天' },
+              },
+            ],
+          },
+        }),
+      ),
+    );
+
+    renderReview();
+
+    expect(await screen.findByText('CHG-1')).toBeInTheDocument();
+    expect(screen.getByText('MODIFY')).toBeInTheDocument();
+    expect(screen.getByText(/requirement:REQ-1/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/退款时限从 7 天改为 15 天/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('需要确认')).toBeInTheDocument();
+  });
+
+  it('saves all four project hitl toggles in one request', async () => {
+    let putBody: unknown = null;
+    server.use(
+      ...reviewsHandler(() => review()),
+      testCasesHandler([testCase('TC-001', '登录成功返回会话')]),
+      http.get('/api/projects/P1/hitl', () =>
+        HttpResponse.json({
+          config: {
+            requirement: false,
+            strategy: false,
+            test_points: false,
+            cases: true,
+          },
+          exists: true,
+          path: '/tmp/projects/P1/config.json',
+        }),
+      ),
+      http.put('/api/projects/P1/hitl', async ({ request }) => {
+        putBody = await request.json();
+        return HttpResponse.json({
+          config: {
+            requirement: true,
+            strategy: false,
+            test_points: false,
+            cases: false,
+          },
+        });
+      }),
+    );
+
+    renderReview();
+
+    fireEvent.click(await screen.findByRole('button', { name: '项目默认' }));
+    const dialog = await screen.findByRole('dialog', { name: '项目默认' });
+
+    fireEvent.click(await within(dialog).findByLabelText('需求确认'));
+    fireEvent.click(within(dialog).getByLabelText('用例确认'));
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }));
+
+    await waitFor(() => {
+      expect(putBody).toEqual({
+        requirement: true,
+        strategy: false,
+        test_points: false,
+        cases: false,
+      });
+    });
+  });
+
+  it('shows previous rounds as read-only history', async () => {
+    const active = review({
+      review_id: 'REV-cases-20261205T103000Z-2b3c',
+      round: 2,
+      marks: [mark('TC-001')],
+    });
+    const previous = review({
+      review_id: 'REV-cases-20261205T101500Z-1a2b',
+      round: 1,
+      status: 'changes_requested',
+      active: false,
+      marks: [mark('TC-002', { note: '旧问题：缺少预期结果' })],
+    });
+    server.use(
+      http.get('/api/runs/P1/RUN-1/reviews', () =>
+        HttpResponse.json({ items: [previous, active], errors: [] }),
+      ),
+      http.get('/api/runs/P1/RUN-1/reviews/:reviewId', () =>
+        HttpResponse.json(active),
+      ),
+      testCasesHandler([
+        testCase('TC-001', '登录成功返回会话'),
+        testCase('TC-002', '错误密码提示'),
+      ]),
+    );
+
+    renderReview();
+
+    const heading = await screen.findByRole('heading', { name: /历史轮次/ });
+    const historySection = heading.closest('section');
+    expect(historySection).not.toBeNull();
+    const history = within(historySection as HTMLElement);
+    expect(history.getByText(/第 1 轮/)).toBeInTheDocument();
+    expect(history.getByText(/旧问题：缺少预期结果/)).toBeInTheDocument();
+    expect(
+      history.queryByRole('button', { name: /有问题|保存/ }),
+    ).not.toBeInTheDocument();
   });
 });
 

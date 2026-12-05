@@ -10,8 +10,8 @@ export interface ReviewItemRow {
   module: string;
   priority?: string;
   riskLevel?: string;
-  kind: 'test_point' | 'test_case';
-  raw: TestPointView | TestCaseView;
+  kind: 'test_point' | 'test_case' | 'artifact';
+  raw: TestPointView | TestCaseView | Record<string, unknown> | null;
 }
 
 export interface ReviewItemsProps {

@@ -50,20 +50,40 @@ function DetailBlock({
 }
 
 function ItemDetails({ item }: { item: ReviewItemRow }) {
-  const raw = item.raw;
+  if (item.kind === 'artifact') {
+    return (
+      <div className="space-y-3 text-sm">
+        <div>
+          <h3 className="break-all font-mono text-base font-semibold">
+            {item.id}
+          </h3>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
+            整份产物评审
+          </p>
+        </div>
+        <p className="text-[var(--text-muted)]">
+          在下方填写问题说明；提交后代理会按整份产物返工。
+        </p>
+      </div>
+    );
+  }
+
+  const raw = item.raw ?? {};
   const priority = (raw as { priority?: string }).priority;
   const riskLevel = (raw as { riskLevel?: string }).riskLevel;
   const status = (raw as { status?: string }).status;
+  const title = (raw as { title?: unknown }).title;
+  const moduleName = (raw as { module?: unknown }).module;
 
   return (
     <div className="space-y-4 text-sm">
       <div>
-        <h3 className="text-base font-semibold">{textOrDash(raw.title)}</h3>
+        <h3 className="text-base font-semibold">{textOrDash(title)}</h3>
         <p className="mt-1 font-mono text-xs text-[var(--text-muted)]">
           {textOrDash(item.id)}
         </p>
         <p className="text-xs text-[var(--text-muted)]">
-          模块：{textOrDash(raw.module)}
+          模块：{textOrDash(moduleName)}
         </p>
       </div>
 
