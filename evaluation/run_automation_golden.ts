@@ -8,11 +8,19 @@
  * 3. 对照 `automation-thresholds.json` 检查覆盖率和 flake；
  * 4. 输出 JSON 报告并以 0/1 退出。
  *
- * 不执行 Python，也不读取任何真实仓库或凭据。
+ * 默认不执行 Python，也不读取任何真实仓库或凭据；`--execute` 会在临时副本上
+ * 调用 pytest，并把退出码与简要结果写入报告。
  */
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import type { ExecutionReport } from './automation_pytest_runner.js';
 
 import { isDict, loadJson, sha256File } from '../tools/atd/common.js';
 import { checkAutomationDesignGate } from '../tools/atd/automation_design.js';
@@ -40,6 +48,8 @@ interface Options {
   runDir: string;
   thresholdsPath: string;
   json: boolean;
+  execute: boolean;
+  pythonPath: string;
 }
 
 interface ArtifactEntry {
@@ -57,10 +67,24 @@ function parseArgs(argv: string[]): Options {
   let runDir = DEFAULT_RUN_DIR;
   let thresholdsPath = DEFAULT_THRESHOLDS;
   let json = false;
+  let execute = false;
+  let pythonPath = process.env.ATD_PYTEST_PYTHON ?? 'python3';
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--json') {
       json = true;
+      continue;
+    }
+    if (arg === '--execute') {
+      execute = true;
+      continue;
+    }
+    if (arg === '--python' || arg.startsWith('--python=')) {
+      const value = arg.includes('=')
+        ? arg.slice('--python='.length)
+        : argv[++index];
+      if (value === undefined) throw new Error('--python 需要一个路径');
+      pythonPath = value;
       continue;
     }
     if (arg === '--run-dir' || arg.startsWith('--run-dir=')) {
@@ -81,7 +105,7 @@ function parseArgs(argv: string[]): Options {
     }
     throw new Error(`未知参数：${arg}`);
   }
-  return { runDir, thresholdsPath, json };
+  return { runDir, thresholdsPath, json, execute, pythonPath };
 }
 
 function isFile(path: string): boolean {
@@ -322,7 +346,7 @@ function checkThresholds(
   }
 }
 
-function main(): number {
+async function main(): Promise<number> {
   let options: Options;
   try {
     options = parseArgs(process.argv.slice(2));
@@ -368,7 +392,15 @@ function main(): number {
 
   const gatePass = GATES.every((gate) => gates[gate]?.status === 'pass');
   const artifactPass = validated.artifacts.every((item) => item['status'] === 'pass');
-  const status = errors.length === 0 && gatePass && artifactPass ? 'pass' : 'fail';
+
+  let execution: ExecutionReport | null = null;
+  if (options.execute) {
+    const { executePytest } = await import('./automation_pytest_runner.js');
+    execution = executePytest(runDir, options.pythonPath, errors);
+  }
+
+  const status =
+    errors.length === 0 && gatePass && artifactPass ? 'pass' : 'fail';
 
   const coverageSummary = isDict(coverage?.['summary']) ? (coverage?.['summary'] as Dict) : null;
   const flakeSummary = isDict(flaky?.['summary']) ? (flaky?.['summary'] as Dict) : null;
@@ -396,9 +428,28 @@ function main(): number {
           },
     status,
     errors,
+    ...(execution === null ? {} : { execution }),
   };
+  if (execution !== null) {
+    process.stderr.write(
+      `pytest exit code: ${String(execution.exit_code)}` +
+        (execution.summary === null
+          ? '\n'
+          : ` (${String(execution.summary.tests)} tests, ` +
+            `${String(execution.summary.failures)} failures, ` +
+            `${String(execution.summary.errors)} errors, ` +
+            `${String(execution.summary.skipped)} skipped)\n`),
+    );
+  }
   process.stdout.write(JSON.stringify(report, null, 2) + '\n');
   return status === 'pass' ? 0 : 1;
 }
 
-process.exitCode = main();
+main()
+  .then((code) => {
+    process.exitCode = code;
+  })
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });

@@ -13,7 +13,7 @@
   "created_by": "automation-golden",
   "created_at": "2026-01-01T00:00:00Z",
   "version": 1,
-  "content_hash": "sha256:2798ae9c4054787364787129cf0916d0ad4b5bde67d9520a5c9a67ac0317e246",
+  "content_hash": "sha256:b79544dcd95aaec3b1d8f098794956d2b33f0a981ba06a7b8b10c8aa5b86c699",
   "status": "approved",
   "quality_status": "passed",
   "runs": [
@@ -24,7 +24,7 @@
       "engine": "pytest",
       "engine_version": null,
       "env_fingerprint": null,
-      "code_manifest_hash": "sha256:25e1f2d4bd3c3dbc4aa27d0ae733a93af692c372132deeb74d1d6d9ddb8466e9",
+      "code_manifest_hash": "sha256:e6f659e7e3042bcbc9213f69a2378a441e82a2cdcbdeb94fdefd1b8935881fb4",
       "started_at": "2026-01-01T00:01:00Z",
       "finished_at": "2026-01-01T00:02:00Z",
       "results": [

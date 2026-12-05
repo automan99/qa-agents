@@ -1,5 +1,6 @@
 """Automated test for TC-ORD-002."""
 
+from conftest import case
 from keywords.order.checkout.create import create_order
 
 

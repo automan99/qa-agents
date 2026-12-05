@@ -129,16 +129,26 @@ test('each mutation breaks its corresponding invariant', async (t) => {
   }
 });
 
-test('golden runner and invariants never spawn Python', () => {
-  const sources = [
+test('invariants and static golden never spawn; pytest runner is isolated', () => {
+  for (const source of [
     repoPath('evaluation', 'run_automation_golden.ts'),
     repoPath('conformance', 'automation_invariants.ts'),
-  ];
-  for (const source of sources) {
+  ]) {
     const text = readFileSync(source, 'utf8');
     assert.doesNotMatch(text, /child_process/);
     assert.doesNotMatch(text, /\bspawn(Sync)?\s*\(/);
     assert.doesNotMatch(text, /\bexec(File|Sync)?\s*\(/);
-    assert.doesNotMatch(text, /\bpython3?\b/);
   }
+  const invariants = readFileSync(
+    repoPath('conformance', 'automation_invariants.ts'),
+    'utf8',
+  );
+  assert.doesNotMatch(invariants, /\bpython3?\b/);
+
+  const runner = readFileSync(
+    repoPath('evaluation', 'automation_pytest_runner.ts'),
+    'utf8',
+  );
+  assert.match(runner, /child_process/);
+  assert.match(runner, /spawnSync/);
 });

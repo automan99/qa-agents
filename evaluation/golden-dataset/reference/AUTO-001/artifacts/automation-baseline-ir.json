@@ -1,5 +1,5 @@
 {
-  "artifact_id": "ABIR-e1a2175e4636",
+  "artifact_id": "ABIR-2286cdbd4a28",
   "artifact_type": "automation_baseline_ir",
   "schema_version": "1.0",
   "project_id": "auto-001",
@@ -8,24 +8,24 @@
     {
       "artifact_type": "code_manifest",
       "path": "artifacts/code-manifest.json",
-      "content_hash": "sha256:25e1f2d4bd3c3dbc4aa27d0ae733a93af692c372132deeb74d1d6d9ddb8466e9"
+      "content_hash": "sha256:e6f659e7e3042bcbc9213f69a2378a441e82a2cdcbdeb94fdefd1b8935881fb4"
     },
     {
       "artifact_type": "publish_record_ir",
       "path": "artifacts/publish-record-ir.json",
-      "content_hash": "sha256:91a6f0ba0c9dbc48f02dd6054b3df0a968a187387bd0e3964f55a1f1029e4981"
+      "content_hash": "sha256:4a2e6cdf73fe60ae287ee656840288f6031a6517913a385aeb4f806433bbd890"
     }
   ],
   "created_by": "automation-golden",
   "created_at": "2026-01-01T00:00:00Z",
   "version": 1,
-  "content_hash": "sha256:e1a2175e46361f74f4e31800d20355e78bec4d10c058ef8dfc76d858fa499e63",
+  "content_hash": "sha256:2286cdbd4a28fa7b0589b3a28cf1851054d116f4ab1806f5a6df402b277f031f",
   "status": "published",
   "quality_status": "passed",
   "baseline_dir": "baseline",
   "run_id": "RUN-AUTO-001",
-  "code_manifest_hash": "sha256:25e1f2d4bd3c3dbc4aa27d0ae733a93af692c372132deeb74d1d6d9ddb8466e9",
-  "publish_record_hash": "sha256:91a6f0ba0c9dbc48f02dd6054b3df0a968a187387bd0e3964f55a1f1029e4981",
+  "code_manifest_hash": "sha256:e6f659e7e3042bcbc9213f69a2378a441e82a2cdcbdeb94fdefd1b8935881fb4",
+  "publish_record_hash": "sha256:4a2e6cdf73fe60ae287ee656840288f6031a6517913a385aeb4f806433bbd890",
   "target_root": "target",
   "files": [
     {
@@ -39,14 +39,19 @@
       "target_hash": "sha256:f35cf2dcf7e5173fcb305e9b64c1fb887be41df691683c0be764361125517379"
     },
     {
+      "path": "pytest.ini",
+      "kind": "test_code",
+      "target_hash": "sha256:167f150da52acdc2bc549d273a9a99f0382c47828211f964f7f04447154bc028"
+    },
+    {
       "path": "tests/order/test_tc_1.py",
       "kind": "test_code",
-      "target_hash": "sha256:006a6ced7426a18523170edf406ac2b1f6219544cb464e355dd3bdf089bc228d"
+      "target_hash": "sha256:181e1b63b332d3d8756bead12e7a2919599939db0cf6403d31d2e118780cb28e"
     },
     {
       "path": "tests/order/test_tc_2.py",
       "kind": "test_code",
-      "target_hash": "sha256:f43c1b05f9484f2e50a1477131cc9b27313492f86f446417d102c404ad22c7b4"
+      "target_hash": "sha256:973a652ff18227166bb5934228e58373fef06a81334845397a37e768419450ac"
     }
   ],
   "sealed": true,

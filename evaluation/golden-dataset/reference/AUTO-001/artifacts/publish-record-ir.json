@@ -29,7 +29,7 @@
   "created_by": "automation-golden",
   "created_at": "2026-01-01T00:00:00Z",
   "version": 1,
-  "content_hash": "sha256:91a6f0ba0c9dbc48f02dd6054b3df0a968a187387bd0e3964f55a1f1029e4981",
+  "content_hash": "sha256:4a2e6cdf73fe60ae287ee656840288f6031a6517913a385aeb4f806433bbd890",
   "status": "published",
   "quality_status": "passed",
   "target_root": "target",
@@ -38,15 +38,15 @@
     {
       "kind": "test_code",
       "path": "tests/order/test_tc_1.py",
-      "source_hash": "sha256:006a6ced7426a18523170edf406ac2b1f6219544cb464e355dd3bdf089bc228d",
-      "target_hash": "sha256:006a6ced7426a18523170edf406ac2b1f6219544cb464e355dd3bdf089bc228d",
+      "source_hash": "sha256:181e1b63b332d3d8756bead12e7a2919599939db0cf6403d31d2e118780cb28e",
+      "target_hash": "sha256:181e1b63b332d3d8756bead12e7a2919599939db0cf6403d31d2e118780cb28e",
       "status": "copied"
     },
     {
       "kind": "test_code",
       "path": "tests/order/test_tc_2.py",
-      "source_hash": "sha256:f43c1b05f9484f2e50a1477131cc9b27313492f86f446417d102c404ad22c7b4",
-      "target_hash": "sha256:f43c1b05f9484f2e50a1477131cc9b27313492f86f446417d102c404ad22c7b4",
+      "source_hash": "sha256:973a652ff18227166bb5934228e58373fef06a81334845397a37e768419450ac",
+      "target_hash": "sha256:973a652ff18227166bb5934228e58373fef06a81334845397a37e768419450ac",
       "status": "copied"
     },
     {
@@ -54,6 +54,13 @@
       "path": "conftest.py",
       "source_hash": "sha256:953e0548aed0f5d81e20665c46b2224553834b7bc43a05d15dbf0e749e7885ba",
       "target_hash": "sha256:953e0548aed0f5d81e20665c46b2224553834b7bc43a05d15dbf0e749e7885ba",
+      "status": "copied"
+    },
+    {
+      "kind": "test_code",
+      "path": "pytest.ini",
+      "source_hash": "sha256:167f150da52acdc2bc549d273a9a99f0382c47828211f964f7f04447154bc028",
+      "target_hash": "sha256:167f150da52acdc2bc549d273a9a99f0382c47828211f964f7f04447154bc028",
       "status": "copied"
     },
     {
@@ -65,12 +72,12 @@
     }
   ],
   "summary": {
-    "total": 4,
-    "copied": 4,
+    "total": 5,
+    "copied": 5,
     "skipped": 0,
     "would_copy": 0,
     "conflicts": 0,
-    "test_code_copied": 3,
+    "test_code_copied": 4,
     "keyword_copied": 1,
     "keyword_skipped": 0,
     "keyword_conflicts": 0
