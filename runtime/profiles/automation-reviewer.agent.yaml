@@ -1,0 +1,44 @@
+agent:
+  id: automation-reviewer
+  name: 自动化评审员（Automation Reviewer）
+  role: reviewer
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - automation-review
+      - automation-code-standard
+    optional:
+      - automation-execution
+  methods:
+    required: []
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - test_case_ir
+      - automation_design_ir
+      - automation_plan_ir
+      - code_manifest
+      - execution_report_ir
+      - flake_report_ir
+      - automation_review_input
+    exclude:
+      - full_conversation
+      - other_modules_cases
+      - generator_self_check
+      - other_reviewer_opinions
+  output:
+    schema: automation-review-report.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 1

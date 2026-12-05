@@ -234,3 +234,21 @@ skills:
     depends_on_rules: [QA-CASE-001, QA-TRACE-001]
     depends_on_methods: []
     golden_examples: []
+  - id: automation-failure-triage
+    version: 1.0.0
+    category: automation
+    status: active
+    applicable_phases: [AUTO-E9]
+    description: 依据执行证据做失败归因，在有界轮次内调试，只重试环境失败，隔离 flake，不伪造通过。
+    depends_on_rules: [QA-CASE-001]
+    depends_on_methods: []
+    golden_examples: []
+  - id: automation-scene-playbook
+    version: 1.0.0
+    category: automation
+    status: active
+    applicable_phases: [AUTO-E7, AUTO-E8]
+    description: 说明 common/browser/mcp/desktop 场景与前置条件；当前仅实现本地 pytest 的 common，其余不得声称支持。
+    depends_on_rules: []
+    depends_on_methods: []
+    golden_examples: []

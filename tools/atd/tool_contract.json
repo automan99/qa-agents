@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.16",
+  "contract_version": "1.17",
   "tools": [
     {
       "name": "atd.init_run",
@@ -301,6 +301,12 @@
       "argv": ["node", "tools/atd/cli.js", "scaffold-incremental-automation"],
       "inputs": ["run_dir", "baseline_dir", "code_root?"],
       "outputs": ["code-manifest.json", "pytest scaffold files"]
+    },
+    {
+      "name": "atd.build_automation_coverage",
+      "argv": ["node", "tools/atd/cli.js", "build-automation-coverage"],
+      "inputs": ["run_dir"],
+      "outputs": ["automation-coverage-ir.json"]
     }
   ]
 }

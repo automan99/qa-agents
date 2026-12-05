@@ -1,0 +1,39 @@
+{
+  "artifact_id": "CMAN-COV-1",
+  "artifact_type": "code_manifest",
+  "schema_version": "1.0",
+  "project_id": "P-COV",
+  "task_id": "T-COV",
+  "source_refs": [{ "artifact_type": "automation_plan_ir", "path": "artifacts/automation-plan-ir.json" }],
+  "created_by": "test",
+  "created_at": "2026-12-05T10:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "status": "draft",
+  "quality_status": "pending",
+  "code_root": "workspace/code",
+  "artifacts": [
+    {
+      "path": "tests/orders/test_tc_1.py",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "generated_by": { "agent_id": "test", "run_id": null },
+      "source_case_ids": ["TC-1"],
+      "keyword_ids": [],
+      "dependencies": [],
+      "status": "generated"
+    },
+    {
+      "path": "tests/orders/test_tc_2.py",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "generated_by": { "agent_id": "test", "run_id": null },
+      "source_case_ids": ["TC-2"],
+      "keyword_ids": [],
+      "dependencies": [],
+      "status": "generated"
+    }
+  ]
+}

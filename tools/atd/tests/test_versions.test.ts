@@ -68,7 +68,7 @@ test('progress tools in contract', () => {
   ]) {
     assert.ok(names.has(required), required);
   }
-  assert.equal(contract.contract_version, '1.16');
+  assert.equal(contract.contract_version, '1.17');
   const updatePhase = contract.tools.find((tool) => tool.name === 'atd.update_phase');
   assert.ok(updatePhase);
   assert.ok(updatePhase.inputs.includes('agent?'));
@@ -107,7 +107,7 @@ test('P5.5 incremental automation tools in contract', () => {
     contract_version: string;
     tools: Array<{ name: string; inputs: string[] }>;
   };
-  assert.equal(contract.contract_version, '1.16');
+  assert.equal(contract.contract_version, '1.17');
   const names = new Set(contract.tools.map((tool) => tool.name));
   for (const required of [
     'atd.plan_incremental_automation',
@@ -121,4 +121,20 @@ test('P5.5 incremental automation tools in contract', () => {
   assert.ok(plan);
   assert.ok(plan.inputs.includes('change_set?'));
   assert.ok(plan.inputs.includes('code_root?'));
+});
+
+test('G-D coverage tool in contract', () => {
+  const contract = JSON.parse(
+    readFileSync(repoPath('tools', 'atd', 'tool_contract.json'), 'utf8'),
+  ) as {
+    contract_version: string;
+    tools: Array<{ name: string; inputs: string[]; outputs: string[] }>;
+  };
+  assert.equal(contract.contract_version, '1.17');
+  const coverage = contract.tools.find(
+    (tool) => tool.name === 'atd.build_automation_coverage',
+  );
+  assert.ok(coverage);
+  assert.ok(coverage.inputs.includes('run_dir'));
+  assert.ok(coverage.outputs.includes('automation-coverage-ir.json'));
 });

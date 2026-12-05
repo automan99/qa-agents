@@ -1,0 +1,40 @@
+agent:
+  id: automation-execution-analyst
+  name: 自动化执行分析师（Automation Execution Analyst）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - automation-execution
+    optional:
+      - automation-code-standard
+  methods:
+    required: []
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - automation_plan_ir
+      - code_manifest
+      - code_validation_report
+      - preflight_report_ir
+      - execution_report_ir
+      - flake_report_ir
+    exclude:
+      - full_conversation
+      - other_modules_cases
+  output:
+    schema: execution-report-ir.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 1

@@ -1,0 +1,54 @@
+id: automation-change
+version: 1.0.0
+description: 自动化增量变更与回归执行 DAG（目标编排形态）。
+nodes:
+  - id: E-C1
+    name: change-set
+    agent: tool-plane
+    depends_on: []
+    outputs:
+      - automation-change-set.json
+  - id: E-C2
+    name: incremental-plan
+    agent: tool-plane
+    depends_on:
+      - E-C1
+    outputs:
+      - automation-plan-incremental-ir.json
+    gate_after: E-C-G1
+  - id: E-C3
+    name: incremental-scaffold
+    agent: tool-plane
+    depends_on:
+      - E-C2
+    outputs:
+      - code-manifest.json
+    gate_after: E-C-G2
+  - id: E-C4
+    name: regression-execution
+    agent: automation-execution-analyst
+    depends_on:
+      - E-C3
+    outputs:
+      - execution-report-ir.json
+    gate_after: E-C-G3
+  - id: E-C5
+    name: regression-review
+    agent: automation-reviewer
+    depends_on:
+      - E-C4
+    outputs:
+      - automation-review-report.json
+    gate_after: E-C-G4
+gates:
+  - id: E-C-G1
+    after: E-C2
+  - id: E-C-G2
+    after: E-C3
+  - id: E-C-G3
+    after: E-C4
+  - id: E-C-G4
+    after: E-C5
+notes:
+  - 增量执行复用 E-G2/E-G3/E-G4 检测器，门禁 ID 使用 E-C 前缀以区分变更流水线。
+  - 本 DAG 是目标编排形态；当前可执行路径是 packaging/dsh/workflows/automation-change.workflow.js 的顺序工作流。

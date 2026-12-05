@@ -1282,6 +1282,20 @@ export const TOOL_SPECS = [
     },
   },
   {
+    name: 'atd_build_automation_coverage',
+    description:
+      '从 test-case-ir、automation-design-ir、automation-plan-ir 与 code-manifest（可选 execution-report-ir / flake-report-ir）推导 designed、automated、verified 三层覆盖台账，写 automation-coverage-ir；缺少必需产物时退出码为 1。',
+    parameters: {
+      run_dir: { type: 'string', required: true, description: '运行目录' },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = ['build-automation-coverage', '--run-dir', args.run_dir]
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
     name: 'atd_console',
     transport: 'node',
     description:

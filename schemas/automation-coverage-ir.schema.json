@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "automation-coverage-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["obligations", "summary"],
+      "properties": {
+        "artifact_type": { "const": "automation_coverage_ir" },
+        "obligations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/obligation" }
+        },
+        "summary": { "$ref": "#/$defs/summary" }
+      }
+    }
+  ],
+  "$defs": {
+    "obligation": {
+      "type": "object",
+      "required": [
+        "obligation_id",
+        "risk_level",
+        "designed",
+        "automated",
+        "verified",
+        "case_ids",
+        "code_artifacts",
+        "execution_evidence",
+        "disposition"
+      ],
+      "properties": {
+        "obligation_id": { "type": "string", "minLength": 1 },
+        "risk_level": { "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "designed": { "type": "boolean" },
+        "automated": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "case_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "code_artifacts": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "execution_evidence": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "disposition": {
+          "enum": [
+            "covered",
+            "point_covered",
+            "not_applicable",
+            "pending",
+            "waived"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "riskBucket": {
+      "type": "object",
+      "required": ["total", "verified"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "verified": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": true
+    },
+    "summary": {
+      "type": "object",
+      "required": ["total", "designed", "automated", "verified", "by_risk"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "designed": { "type": "number", "minimum": 0, "maximum": 1 },
+        "automated": { "type": "number", "minimum": 0, "maximum": 1 },
+        "verified": { "type": "number", "minimum": 0, "maximum": 1 },
+        "by_risk": {
+          "type": "object",
+          "required": ["CRITICAL", "HIGH", "MEDIUM", "LOW"],
+          "properties": {
+            "CRITICAL": { "$ref": "#/$defs/riskBucket" },
+            "HIGH": { "$ref": "#/$defs/riskBucket" },
+            "MEDIUM": { "$ref": "#/$defs/riskBucket" },
+            "LOW": { "$ref": "#/$defs/riskBucket" }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

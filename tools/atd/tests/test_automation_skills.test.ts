@@ -31,6 +31,14 @@ const SKILLS: Array<{ id: string; tokens: string[] }> = [
     id: 'automation-change',
     tokens: ['automation-change-set', 'scaffold-incremental-automation'],
   },
+  {
+    id: 'automation-failure-triage',
+    tokens: ['environment', 'sut_bug', 'flake', 'sync-automation-code'],
+  },
+  {
+    id: 'automation-scene-playbook',
+    tokens: ['common', 'browser', 'mcp', 'desktop', 'automation-session'],
+  },
 ];
 
 test('automation skills have frontmatter', () => {

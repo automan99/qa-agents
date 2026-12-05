@@ -1,0 +1,41 @@
+agent:
+  id: automation-code-generator
+  name: 自动化代码生成器（Automation Code Generator）
+  role: specialist
+  runtime:
+    provider: any
+    execution_mode: spawn
+    model_profile: test-design
+  skills:
+    required:
+      - automation-code-standard
+      - automation-planning
+    optional:
+      - automation-design
+  methods:
+    required: []
+    optional: []
+  rules:
+    scopes:
+      - global
+      - domain
+      - project
+  context:
+    mode: artifact_only
+    include:
+      - task
+      - test_case_ir
+      - automation_design_ir
+      - automation_plan_ir
+      - keyword_ir
+      - code_manifest
+    exclude:
+      - full_conversation
+      - other_modules_cases
+      - other_agents_self_check
+  output:
+    schema: code-manifest.schema.json
+    format: json
+  limits:
+    timeout_seconds: 600
+    retry: 1

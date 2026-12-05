@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import { parse as parseYaml } from 'yaml';
+
+import { repoPath } from './helpers.js';
+
+type Dict = Record<string, any>;
+
+interface DagNode {
+  id: string;
+  depends_on?: string[];
+}
+
+interface DagGate {
+  id: string;
+  after?: string | string[];
+}
+
+interface Dag {
+  id: string;
+  nodes: DagNode[];
+  gates: DagGate[];
+}
+
+const AUTOMATION_DAG = 'orchestration/dag/automation.yaml';
+const AUTOMATION_CHANGE_DAG = 'orchestration/dag/automation-change.yaml';
+const RUNTIME_CONTRACT = 'runtime/contracts/runtime-contract.md';
+const WORKFLOW_TOOL = 'packaging/dsh/workflow-tool.js';
+const AUTOMATION_WORKFLOW = 'packaging/dsh/workflows/automation.workflow.js';
+const AUTOMATION_CHANGE_WORKFLOW =
+  'packaging/dsh/workflows/automation-change.workflow.js';
+
+function loadText(relativePath: string): string {
+  return readFileSync(repoPath(relativePath), 'utf8');
+}
+
+function loadYaml(relativePath: string): Dict {
+  return parseYaml(loadText(relativePath));
+}
+
+function gateAfterIds(gate: DagGate): string[] {
+  if (!gate.after) return [];
+  return Array.isArray(gate.after) ? gate.after : [gate.after];
+}
+
+function assertDag(
+  dag: Dag,
+  expectedId: string,
+  nodeIds: string[],
+  gateIds: string[],
+): void {
+  assert.equal(dag.id, expectedId);
+  assert.ok(Array.isArray(dag.nodes) && dag.nodes.length > 0, 'nodes');
+  assert.ok(Array.isArray(dag.gates) && dag.gates.length > 0, 'gates');
+
+  const ids = new Set(dag.nodes.map((node) => node.id));
+  for (const id of nodeIds) {
+    assert.ok(ids.has(id), `缺少节点 ${id}`);
+  }
+  for (const node of dag.nodes) {
+    for (const dependency of node.depends_on ?? []) {
+      assert.ok(
+        ids.has(dependency),
+        `${node.id} 的 depends_on 指向不存在的节点 ${dependency}`,
+      );
+    }
+  }
+
+  const gateSet = new Set(dag.gates.map((gate) => gate.id));
+  for (const id of gateIds) {
+    assert.ok(gateSet.has(id), `缺少门禁 ${id}`);
+  }
+  for (const gate of dag.gates) {
+    for (const afterId of gateAfterIds(gate)) {
+      assert.ok(
+        ids.has(afterId),
+        `${gate.id} 的 after 指向不存在的节点 ${afterId}`,
+      );
+    }
+  }
+}
+
+test('automation DAG parses and covers E1-E12', () => {
+  assertDag(
+    loadYaml(AUTOMATION_DAG) as Dag,
+    'automation',
+    [
+      'E1',
+      'E2',
+      'E3',
+      'E3.5',
+      'E4',
+      'E5',
+      'E6',
+      'E7',
+      'E8',
+      'E9',
+      'E10',
+      'E11',
+      'E12',
+    ],
+    ['E-G1', 'E-G2', 'E-G3', 'E-G4', 'E-G5'],
+  );
+});
+
+test('automation-change DAG parses and covers E-C1-E-C5', () => {
+  assertDag(
+    loadYaml(AUTOMATION_CHANGE_DAG) as Dag,
+    'automation-change',
+    ['E-C1', 'E-C2', 'E-C3', 'E-C4', 'E-C5'],
+    ['E-C-G1', 'E-C-G2', 'E-C-G3', 'E-C-G4'],
+  );
+});
+
+test('runtime contract documents the ExecutionAdapter', () => {
+  const contract = loadText(RUNTIME_CONTRACT);
+  for (const token of [
+    'ExecutionAdapter',
+    'preflight',
+    'execute',
+    'mock-pytest',
+    'pytest-local',
+  ]) {
+    assert.ok(contract.includes(token), token);
+  }
+});
+
+test('workflow tool registers the automation workflow tools', () => {
+  const source = loadText(WORKFLOW_TOOL);
+  for (const name of [
+    'atd_run_automation_workflow',
+    'atd_run_automation_change_workflow',
+  ]) {
+    assert.ok(source.includes(name), name);
+  }
+});
+
+test('automation workflow file references the expected atd tools', () => {
+  const source = loadText(AUTOMATION_WORKFLOW);
+  for (const name of [
+    'atd_derive_automation_design',
+    'atd_check_automation_gate',
+    'atd_plan_automation',
+    'atd_scaffold_automation',
+    'atd_sync_automation_code',
+    'atd_validate_code',
+    'atd_preflight_execution',
+    'atd_execute_automation',
+    'atd_analyze_flakes',
+    'atd_automation_review_input',
+  ]) {
+    assert.ok(source.includes(name), name);
+  }
+  assert.ok(source.includes("provider || 'mock-pytest'"));
+});
+
+test('automation-change workflow file references the expected atd tools', () => {
+  const source = loadText(AUTOMATION_CHANGE_WORKFLOW);
+  for (const name of [
+    'atd_automation_change_set',
+    'atd_plan_incremental_automation',
+    'atd_scaffold_incremental_automation',
+    'atd_sync_automation_code',
+    'atd_validate_code',
+    'atd_check_automation_gate',
+    'atd_preflight_execution',
+    'atd_execute_automation',
+    'atd_analyze_flakes',
+    'atd_automation_review_input',
+  ]) {
+    assert.ok(source.includes(name), name);
+  }
+});
+
+test('workflow definitions stay static and start no processes', () => {
+  const self = readFileSync(new URL(import.meta.url), 'utf8');
+  const sources = [
+    loadText(AUTOMATION_WORKFLOW),
+    loadText(AUTOMATION_CHANGE_WORKFLOW),
+    loadText(WORKFLOW_TOOL),
+    self,
+  ];
+  // 用字符串拼接避免断言自身命中这些关键字。
+  const forbidden = ['child' + '_process', 'spawn' + 'Sync', 'exec' + 'FileSync'];
+  for (const source of sources) {
+    for (const token of forbidden) {
+      assert.equal(source.includes(token), false, token);
+    }
+  }
+});

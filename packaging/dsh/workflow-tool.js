@@ -1,6 +1,11 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { runWorkerPool } from './lib/dispatch.js'
-import { runChangeWorkflow, runDesignWorkflow } from './lib/workflow.js'
+import {
+  runAutomationChangeWorkflow,
+  runAutomationWorkflow,
+  runChangeWorkflow,
+  runDesignWorkflow,
+} from './lib/workflow.js'
 
 export const name = 'atd-workflows'
 export const inject = ['tools', 'workflowEngine']
@@ -59,6 +64,84 @@ export function apply(ctx) {
       },
       async execute(args, exec) {
         return await runChangeWorkflow(ctx, exec, args)
+      },
+    }),
+  )
+
+  ctx.tools.register(
+    defineTool({
+      name: 'atd_run_automation_workflow',
+      description:
+        '以原生 DSH 工作流运行 ATD E1–E12 自动化流水线：设计、规划、' +
+        '脚手架、代码生成、静态校验、预检、执行与评审。默认 provider 为 ' +
+        'mock-pytest（仅契约演示）；真实执行请传 pytest-local。',
+      parameters: {
+        run_dir: { type: 'string', required: true, description: 'ATD 运行目录' },
+        project: { type: 'string', required: true, description: '项目标识' },
+        provider: {
+          type: 'string',
+          description: 'mock-pytest（默认）或 pytest-local',
+        },
+        automation: {
+          type: 'boolean',
+          description: '是否启用自动化流水线，默认 true',
+        },
+        review: {
+          type: 'boolean',
+          description: '是否运行 E11 自动化评审与 E-G4，默认 true',
+        },
+        code_root: {
+          type: 'string',
+          description: '可选代码根目录，默认 <run_dir>/workspace/code',
+        },
+        max_parallel: {
+          type: 'number',
+          description: '代码生成阶段的最大并行模块数，默认 4',
+        },
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render,
+      },
+      async execute(args, exec) {
+        return await runAutomationWorkflow(ctx, exec, args)
+      },
+    }),
+  )
+
+  ctx.tools.register(
+    defineTool({
+      name: 'atd_run_automation_change_workflow',
+      description:
+        '以原生 DSH 工作流运行 ATD E-C1–E-C5 自动化增量流水线：变更集、' +
+        '增量规划、增量脚手架、回归执行与回归评审。',
+      parameters: {
+        run_dir: { type: 'string', required: true, description: '新运行目录' },
+        baseline_dir: {
+          type: 'string',
+          required: true,
+          description: '已发布基线目录',
+        },
+        project: { type: 'string', required: true, description: '项目标识' },
+        provider: {
+          type: 'string',
+          description: 'mock-pytest（默认）或 pytest-local',
+        },
+        review: {
+          type: 'boolean',
+          description: '是否运行 E-C5 回归评审与 E-G4，默认 true',
+        },
+        code_root: {
+          type: 'string',
+          description: '可选代码根目录，默认沿用增量计划的 code_root',
+        },
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render,
+      },
+      async execute(args, exec) {
+        return await runAutomationChangeWorkflow(ctx, exec, args)
       },
     }),
   )

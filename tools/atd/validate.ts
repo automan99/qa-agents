@@ -51,6 +51,7 @@ export const ARTIFACT_SCHEMAS: Record<string, string> = {
   automation_review_report: 'automation-review-report.schema.json',
   flake_report_ir: 'flake-report-ir.schema.json',
   automation_change_set: 'automation-change-set.schema.json',
+  automation_coverage_ir: 'automation-coverage-ir.schema.json',
   agent_envelope: 'agent-envelope.schema.json',
 };
 
