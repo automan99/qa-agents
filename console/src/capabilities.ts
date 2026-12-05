@@ -37,7 +37,7 @@ async function readJson(path: string): Promise<Record<string, unknown>> {
 }
 
 async function pipelines(config: ConsoleConfig): Promise<CapabilitiesView['pipelines']> {
-  const directory = join(config.repoRoot, 'orchestration', 'dag');
+  const directory = join(config.pluginRoot, 'orchestration', 'dag');
   let files: string[];
   try {
     files = (await readdir(directory)).filter((file) => file.endsWith('.yaml')).sort();
@@ -77,7 +77,7 @@ async function pipelines(config: ConsoleConfig): Promise<CapabilitiesView['pipel
 
 async function skills(config: ConsoleConfig): Promise<unknown[]> {
   try {
-    const data = await readYaml(join(config.repoRoot, 'skills', 'registry.yaml'));
+    const data = await readYaml(join(config.pluginRoot, 'skills', 'registry.yaml'));
     return Array.isArray(data.skills) ? data.skills : [];
   } catch {
     return [];
@@ -86,7 +86,7 @@ async function skills(config: ConsoleConfig): Promise<unknown[]> {
 
 async function methods(config: ConsoleConfig): Promise<unknown[]> {
   try {
-    const data = await readJson(join(config.repoRoot, 'methods', 'catalog.json'));
+    const data = await readJson(join(config.pluginRoot, 'methods', 'catalog.json'));
     return Array.isArray(data.methods) ? data.methods : [];
   } catch {
     return [];
@@ -94,7 +94,7 @@ async function methods(config: ConsoleConfig): Promise<unknown[]> {
 }
 
 async function agents(config: ConsoleConfig): Promise<unknown[]> {
-  const directory = join(config.repoRoot, 'runtime', 'profiles');
+  const directory = join(config.pluginRoot, 'runtime', 'profiles');
   let entries: string[];
   try {
     entries = await readdir(directory);
@@ -133,7 +133,7 @@ async function rulesSummary(
     byType: {},
   };
   for (const scope of ['global', 'domain', 'project', 'user']) {
-    const directory = join(config.repoRoot, 'rules', scope);
+    const directory = join(config.pluginRoot, 'rules', scope);
     let entries: string[];
     try {
       entries = await readdir(directory);

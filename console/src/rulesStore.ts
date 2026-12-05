@@ -114,7 +114,7 @@ function displayPath(
   root: string,
   candidate: string,
 ): string {
-  const inRepo = relative(config.repoRoot, candidate);
+  const inRepo = relative(config.pluginRoot, candidate);
   if (inRepo && !inRepo.startsWith('..') && !isAbsolute(inRepo)) {
     return inRepo;
   }

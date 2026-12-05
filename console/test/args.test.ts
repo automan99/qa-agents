@@ -27,6 +27,14 @@ test('parses console CLI flags', () => {
       writeInstance: false,
     },
   );
+  assert.deepEqual(
+    parseArgs(['--product-dirs', 'case,spec,kw,res']).productDirs,
+    { cases: 'case', specs: 'spec', keywords: 'kw', resources: 'res' },
+  );
+  assert.throws(
+    () => parseArgs(['--product-dirs', 'a,b,c']),
+    /invalid product dirs/,
+  );
 });
 
 test('rejects unknown flags and invalid ports', () => {

@@ -1,9 +1,12 @@
+import { parseProductDirs, type ProductDirs } from './config.js';
+
 export interface CliArgs {
   root?: string;
   port?: number;
   token?: string;
   webRoot?: string;
   rulesRoot?: string;
+  productDirs?: ProductDirs;
   writeInstance: boolean;
 }
 
@@ -30,6 +33,10 @@ export function parseArgs(argv: string[]): CliArgs {
         break;
       case '--rules-root':
         args.rulesRoot = value(argv, index, flag);
+        index += 1;
+        break;
+      case '--product-dirs':
+        args.productDirs = parseProductDirs(value(argv, index, flag));
         index += 1;
         break;
       case '--token':

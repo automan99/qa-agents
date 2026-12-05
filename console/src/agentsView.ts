@@ -48,7 +48,7 @@ async function readDag(
   config: ConsoleConfig,
   dagName: string,
 ): Promise<DagNode[]> {
-  const file = join(config.repoRoot, 'orchestration', 'dag', `${dagName}.yaml`);
+  const file = join(config.pluginRoot, 'orchestration', 'dag', `${dagName}.yaml`);
   let data: unknown;
   try {
     data = parseYaml(await readFile(file, 'utf8'));
@@ -70,7 +70,7 @@ async function readDag(
 }
 
 async function readProfiles(config: ConsoleConfig): Promise<Map<string, Profile>> {
-  const directory = join(config.repoRoot, 'runtime', 'profiles');
+  const directory = join(config.pluginRoot, 'runtime', 'profiles');
   let entries: string[];
   try {
     entries = await readdir(directory);

@@ -8,6 +8,11 @@ export async function settingsRoutes(
 ): Promise<void> {
   app.get('/api/settings', async () => ({
     root: config.root,
+    pluginRoot: config.pluginRoot,
+    productRoot: config.productRoot,
+    productDirs: config.productDirs,
+    rulesRoot: config.rulesRoot,
+    rulesOverlay: config.rulesOverlay,
     allowedRoots: process.env.ATD_ALLOWED_ROOTS
       ? process.env.ATD_ALLOWED_ROOTS.split(delimiter).filter(Boolean)
       : [],

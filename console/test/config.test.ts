@@ -1,15 +1,60 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadConfig } from '../src/config.js';
+import { loadConfig, parseProductDirs } from '../src/config.js';
 import { repoRoot, TOKEN } from './helpers.js';
 
 test('loadConfig defaults', () => {
   const c = loadConfig({ token: TOKEN });
-  assert.equal(c.repoRoot, repoRoot);
+  assert.equal(c.pluginRoot, repoRoot);
+  assert.equal(c.productRoot, repoRoot);
   assert.equal(c.root, repoRoot + '/.atd');
+  assert.deepEqual(c.productDirs, {
+    cases: 'cases',
+    specs: 'specs',
+    keywords: 'keywords',
+    resources: 'resources',
+  });
   assert.equal(c.host, '127.0.0.1');
   assert.equal(c.port, 5174);
   assert.equal(c.nodeBin, process.execPath);
+});
+
+test('loadConfig derives productRoot from the .atd root', () => {
+  const c = loadConfig({ root: '/tmp/product/.atd', token: TOKEN });
+  assert.equal(c.pluginRoot, repoRoot);
+  assert.equal(c.productRoot, '/tmp/product');
+  assert.equal(c.rulesRoot, repoRoot + '/rules');
+  assert.equal(c.rulesOverlay, '/tmp/product/rules');
+});
+
+test('loadConfig accepts explicit roots and partial product dirs', () => {
+  const c = loadConfig({
+    pluginRoot: '/opt/plugin',
+    productRoot: '/tmp/product',
+    productDirs: { cases: 'case', specs: 'spec' },
+    token: TOKEN,
+  });
+  assert.equal(c.pluginRoot, '/opt/plugin');
+  assert.equal(c.productRoot, '/tmp/product');
+  assert.equal(c.root, '/tmp/product/.atd');
+  assert.deepEqual(c.productDirs, {
+    cases: 'case',
+    specs: 'spec',
+    keywords: 'keywords',
+    resources: 'resources',
+  });
+  assert.equal(c.webRoot, '/opt/plugin/console/web/dist');
+});
+
+test('parseProductDirs rejects path separators and wrong arity', () => {
+  assert.deepEqual(parseProductDirs('case,spec,kw,res'), {
+    cases: 'case',
+    specs: 'spec',
+    keywords: 'kw',
+    resources: 'res',
+  });
+  assert.throws(() => parseProductDirs('a,b,c'), /invalid product dirs/);
+  assert.throws(() => parseProductDirs('a,b,c,d/e'), /invalid product dirs/);
 });
 
 test('loadConfig allows overrides', () => {

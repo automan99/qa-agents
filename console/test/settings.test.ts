@@ -6,11 +6,17 @@ import { HttpError } from '../src/errors.js';
 import { TOKEN } from './helpers.js';
 
 test('settings excludes the token and reports it as set', async () => {
-  const app = buildServer(loadConfig({ token: TOKEN }));
+  const config = loadConfig({ token: TOKEN });
+  const app = buildServer(config);
   const auth = { 'x-atd-token': TOKEN };
   const response = await app.inject({ url: '/api/settings', headers: auth });
   assert.equal(response.statusCode, 200);
   const body = response.json();
+  assert.equal(body.pluginRoot, config.pluginRoot);
+  assert.equal(body.productRoot, config.productRoot);
+  assert.deepEqual(body.productDirs, config.productDirs);
+  assert.equal(body.rulesRoot, config.rulesRoot);
+  assert.equal(body.rulesOverlay, config.rulesOverlay);
   assert.equal(body.tokenSet, true);
   assert.ok(Array.isArray(body.allowedRoots));
   assert.equal(body.nodeBin, process.execPath);

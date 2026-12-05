@@ -28,16 +28,16 @@ function hasTsx(root: string): boolean {
 }
 
 function cliInvocation(config: ConsoleConfig): CliInvocation {
-  const bundled = join(config.repoRoot, 'tools', 'atd', 'cli.js');
+  const bundled = join(config.pluginRoot, 'tools', 'atd', 'cli.js');
   if (existsSync(bundled)) {
     return { command: config.nodeBin, prefix: [bundled] };
   }
-  const built = join(config.repoRoot, 'tools', 'atd', 'dist', 'cli.js');
+  const built = join(config.pluginRoot, 'tools', 'atd', 'dist', 'cli.js');
   if (existsSync(built)) {
     return { command: config.nodeBin, prefix: [built] };
   }
-  const source = join(config.repoRoot, 'tools', 'atd', 'cli.ts');
-  if (existsSync(source) && hasTsx(config.repoRoot)) {
+  const source = join(config.pluginRoot, 'tools', 'atd', 'cli.ts');
+  if (existsSync(source) && hasTsx(config.pluginRoot)) {
     return { command: config.nodeBin, prefix: ['--import', 'tsx', source] };
   }
   throw new HttpError(
