@@ -17,8 +17,21 @@ version: 1.0.0
 - `<run_dir>/artifacts/test-case-ir.json`（必需）
 - `<run_dir>/artifacts/interface-ir-*.json`（可选；也可用 `--interface` 指定）
 - 可选 keyword registry JSON（已有项目关键字）
+- 可选 `<run_dir>/artifacts/environment-profile-ir.json`（由 `import-environment-profile`
+  导入 `environment-profile-ir`；本版本是可选环境输入，缺失时按默认环境继续）
 
 ## 执行
+
+0. 用户提供环境配置时，可选地先导入（本版本不要求）：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" import-environment-profile \
+  --run-dir "<run_dir>" --project "<project>" \
+  --file "<profile.yaml|profile.json>" [--dry-run] --json
+```
+
+   它写 `environment-profile-ir.json`（`env_types`、testbeds、executors、redaction）；
+   明文秘密会被拒绝，只接受 `secret_refs` / `token_ref`。
 
 1. 运行确定性推导：
 

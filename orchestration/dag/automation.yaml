@@ -31,7 +31,7 @@ nodes:
     depends_on:
       - E1
     status: pending
-    note: environment-profile-ir 尚未接入工具平面；节点保留为目标形态，执行时跳过。
+    note: environment-profile-ir 可通过 import-environment-profile 导入；本版本 profile 为可选输入。
     outputs:
       - environment-profile-ir.json
   - id: E4

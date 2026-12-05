@@ -1,0 +1,8 @@
+- case_code: TC_ORDER_001
+  name: 订单金额最小值校验
+  case_type: 功能用例
+  priority: Level1
+  content:
+    steps:
+      - step: 输入金额 199.99
+        expected: 提示最小金额为 200

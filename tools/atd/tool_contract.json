@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.18",
+  "contract_version": "1.19",
   "tools": [
     {
       "name": "atd.init_run",
@@ -381,6 +381,36 @@
       "argv": ["node", "tools/atd/cli.js", "publish-automation-code"],
       "inputs": ["run_dir", "target_root?", "apply?"],
       "outputs": ["publish-record-ir.json"]
+    },
+    {
+      "name": "atd.import_environment_profile",
+      "argv": ["node", "tools/atd/cli.js", "import-environment-profile"],
+      "inputs": ["run_dir", "project_id", "file", "task_id?", "apply?"],
+      "outputs": ["environment-profile-ir.json"]
+    },
+    {
+      "name": "atd.create_case_set_manifest",
+      "argv": ["node", "tools/atd/cli.js", "create-case-set-manifest"],
+      "inputs": ["source_root", "source_format?", "apply?"],
+      "outputs": ["case-set-manifest.json"]
+    },
+    {
+      "name": "atd.validate_case_set_manifest",
+      "argv": ["node", "tools/atd/cli.js", "validate-case-set-manifest"],
+      "inputs": ["source_root"],
+      "outputs": ["validation report"]
+    },
+    {
+      "name": "atd.scaffold_keyword",
+      "argv": ["node", "tools/atd/cli.js", "scaffold-keyword"],
+      "inputs": ["run_dir", "keyword_id", "keywords_root?", "apply?"],
+      "outputs": ["keyword source", "keyword-ir.json"]
+    },
+    {
+      "name": "atd.verify_keyword",
+      "argv": ["node", "tools/atd/cli.js", "verify-keyword"],
+      "inputs": ["run_dir", "keyword_id?", "keywords_root?", "apply?"],
+      "outputs": ["keyword verification report", "keyword-ir.json"]
     }
   ]
 }

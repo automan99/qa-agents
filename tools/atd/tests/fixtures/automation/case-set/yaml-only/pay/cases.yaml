@@ -1,0 +1,8 @@
+- case_code: TC_PAY_002
+  name: 支付超时时间
+  case_type: 性能用例
+  priority: Level2
+  content:
+    steps:
+      - step: 发起支付并等待 30 秒
+        expected: 返回超时错误

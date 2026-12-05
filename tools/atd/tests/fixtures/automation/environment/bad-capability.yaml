@@ -1,0 +1,12 @@
+env_types:
+  - order-test
+default_env_type: order-test
+testbeds:
+  - name: tb-order-01
+    env_type: order-test
+    variables:
+      base_url: https://qa.example
+    secret_refs: []
+    capabilities:
+      - common
+      - quantum

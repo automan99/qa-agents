@@ -1,0 +1,49 @@
+{
+  "artifact_id": "KWIR-fixture-0001",
+  "artifact_type": "keyword_ir",
+  "schema_version": "1.0",
+  "project_id": "P1",
+  "task_id": "T1",
+  "source_refs": [],
+  "created_by": "automation-design",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "",
+  "status": "draft",
+  "quality_status": "pending",
+  "keywords": [
+    {
+      "keyword_id": "KW-order-checkout-create",
+      "signature": "async def create_order(lingce, payload: dict) -> dict",
+      "path": "keywords/order/checkout/create.py",
+      "namespace": "order",
+      "status": "missing",
+      "origin": "generated",
+      "case_ids": ["TC-ORDER-001"],
+      "source_refs": []
+    },
+    {
+      "keyword_id": "KW-order-cancel",
+      "signature": "def cancel_order(lingce, order_id: str) -> None",
+      "path": "keywords/order/cancel.py",
+      "namespace": "order",
+      "status": "missing",
+      "origin": "generated",
+      "case_ids": ["TC-ORDER-002"],
+      "source_refs": []
+    },
+    {
+      "keyword_id": "KW-inventory-check",
+      "signature": "def check_stock(lingce, sku: str) -> int",
+      "path": "keywords/inventory/stock.py",
+      "namespace": "inventory",
+      "status": "implemented",
+      "origin": "existing",
+      "implementation_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "case_ids": ["TC-INV-001"],
+      "source_refs": [
+        { "artifact_type": "interface_ir", "path": "artifacts/interface-ir.json" }
+      ]
+    }
+  ]
+}

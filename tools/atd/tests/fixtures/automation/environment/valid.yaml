@@ -1,0 +1,32 @@
+artifact_type: environment_profile_ir
+env_types:
+  - order-test
+  - smoke
+default_env_type: order-test
+testbeds:
+  - name: tb-order-01
+    env_type: order-test
+    variables:
+      base_url: https://qa.example
+      tenant: qa-01
+    secret_refs:
+      - ORDER_API_TOKEN
+    capabilities:
+      - common
+      - mcp
+  - name: tb-smoke-01
+    env_type: smoke
+    variables:
+      base_url: https://smoke.example
+    secret_refs: []
+    capabilities:
+      - common
+executors:
+  - name: cs-01
+    http_base_url: http://localhost:8123
+    token_ref: CS_TOKEN
+    headless: true
+mcp_endpoints:
+  - http://localhost:9000
+redaction:
+  mode: secrets

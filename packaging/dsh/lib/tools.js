@@ -1577,6 +1577,147 @@ export const TOOL_SPECS = [
     },
   },
   {
+    name: 'atd_import_environment_profile',
+    description:
+      '读取 YAML/JSON 环境配置，规范化并写 environment-profile-ir；明文秘密、相对 URL 或未知能力会被拒绝。默认 apply，apply 为 false 时只计算不写盘。',
+    parameters: {
+      run_dir: { type: 'string', required: true, description: '运行目录' },
+      project_id: { type: 'string', required: true, description: '项目 ID' },
+      file: {
+        type: 'string',
+        required: true,
+        description: 'YAML 或 JSON 环境配置文件',
+      },
+      task_id: { type: 'string', description: '可选任务 ID' },
+      apply: {
+        type: 'boolean',
+        description: '是否写盘（默认 true）；false 等价于 --dry-run',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'import-environment-profile',
+        '--run-dir',
+        args.run_dir,
+        '--project',
+        args.project_id,
+        '--file',
+        args.file,
+      ]
+      pushOptional(argv, '--task', args.task_id)
+      if (args.apply === false) argv.push('--dry-run')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_create_case_set_manifest',
+    description:
+      '扫描用例集目录，声明唯一可写来源并写 case-set-manifest；同时存在 YAML 与 JSON 且未指定 source_format 时报 E_DUAL_SOURCE。默认 apply，apply 为 false 时只计算不写盘。',
+    parameters: {
+      source_root: { type: 'string', required: true, description: '用例集目录' },
+      source_format: {
+        type: 'string',
+        description: '显式声明 yaml 或 json；省略时按目录内容推断',
+      },
+      apply: {
+        type: 'boolean',
+        description: '是否写盘（默认 true）；false 等价于 --dry-run',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'create-case-set-manifest',
+        '--source-root',
+        args.source_root,
+      ]
+      pushOptional(argv, '--format', args.source_format)
+      if (args.apply === false) argv.push('--dry-run')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_validate_case_set_manifest',
+    description:
+      '校验 case-set-manifest 与用例源是否一致；清单缺失、case_count 不符或同时存在两种来源时退出码为 1。',
+    parameters: {
+      source_root: { type: 'string', required: true, description: '用例集目录' },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'validate-case-set-manifest',
+        '--source-root',
+        args.source_root,
+      ]
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_scaffold_keyword',
+    description:
+      '按 keyword-ir 的 path 与 signature 生成确定性 Python 关键字骨架，绝不覆盖已有实现；默认 apply，apply 为 false 时只计算不写文件。',
+    parameters: {
+      run_dir: { type: 'string', required: true, description: '运行目录' },
+      keyword_id: { type: 'string', required: true, description: '关键字 ID' },
+      keywords_root: {
+        type: 'string',
+        description: '可选关键字根目录；默认 <run_dir>/workspace',
+      },
+      apply: {
+        type: 'boolean',
+        description: '是否写盘（默认 true）；false 等价于 --dry-run',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'scaffold-keyword',
+        '--run-dir',
+        args.run_dir,
+        '--keyword-id',
+        args.keyword_id,
+      ]
+      pushOptional(argv, '--keywords-root', args.keywords_root)
+      if (args.apply === false) argv.push('--dry-run')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_verify_keyword',
+    description:
+      '静态校验 keyword-ir 中的关键字实现，回写 implemented/failed/missing 状态与哈希；任一结果为 failed 或 missing 时退出码为 1。默认 apply，apply 为 false 时只计算不写 keyword-ir。',
+    parameters: {
+      run_dir: { type: 'string', required: true, description: '运行目录' },
+      keyword_id: {
+        type: 'string',
+        description: '只校验该关键字；省略时校验全部条目',
+      },
+      keywords_root: {
+        type: 'string',
+        description: '可选关键字根目录；默认 <run_dir>/workspace',
+      },
+      apply: {
+        type: 'boolean',
+        description: '是否回写 keyword-ir（默认 true）；false 等价于 --dry-run',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = ['verify-keyword', '--run-dir', args.run_dir]
+      pushOptional(argv, '--keyword-id', args.keyword_id)
+      pushOptional(argv, '--keywords-root', args.keywords_root)
+      if (args.apply === false) argv.push('--dry-run')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
     name: 'atd_console',
     transport: 'node',
     description:

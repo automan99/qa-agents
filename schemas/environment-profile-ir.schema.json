@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "environment-profile-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": [
+        "artifact_type",
+        "env_fingerprint",
+        "env_types",
+        "default_env_type",
+        "testbeds",
+        "executors",
+        "mcp_endpoints",
+        "redaction"
+      ],
+      "properties": {
+        "artifact_type": { "const": "environment_profile_ir" },
+        "env_fingerprint": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "env_types": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "default_env_type": { "type": "string", "minLength": 1 },
+        "testbeds": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/testbed" }
+        },
+        "executors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/executor" }
+        },
+        "mcp_endpoints": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/http_url" }
+        },
+        "redaction": {
+          "type": "object",
+          "required": ["mode"],
+          "properties": {
+            "mode": { "enum": ["none", "secrets", "pii", "all"] }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "secret_name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^=:\\s]+$"
+    },
+    "http_url": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^https?://\\S+$"
+    },
+    "testbed": {
+      "type": "object",
+      "required": [
+        "name",
+        "env_type",
+        "variables",
+        "secret_refs",
+        "capabilities"
+      ],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "env_type": { "type": "string", "minLength": 1 },
+        "variables": {
+          "type": "object",
+          "additionalProperties": {
+            "type": ["string", "number", "boolean"]
+          }
+        },
+        "secret_refs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/secret_name" }
+        },
+        "capabilities": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["common", "browser", "mcp", "desktop"] }
+        }
+      },
+      "additionalProperties": false
+    },
+    "executor": {
+      "type": "object",
+      "required": ["name", "http_base_url", "token_ref", "headless"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "http_base_url": { "$ref": "#/$defs/http_url" },
+        "token_ref": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/secret_name" }
+          ]
+        },
+        "headless": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

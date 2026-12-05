@@ -18,7 +18,7 @@
 - Claude Code 打包统一入口 `/atd-test-design:run` 和用例命令 `/atd-test-design:cases`，
   并保留 `/atd-test-design:design` 与 `/atd-test-design:change` 作为显式别名。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
-  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 78 个工具、67 个技能、2 个 hook、7 个工作流工具（`atd_console`
+  `dsh-tools 0.0.1-rc.1` 验证；当前 registry 为 83 个工具、67 个技能、2 个 hook、7 个工作流工具（`atd_console`
   加入后宿主级 `apply()` 需重跑，见 `evaluation/dsh-live-verification.md`）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
 - 人在环评审（HITL）：项目级配置 `requirement` / `strategy` / `test_points` / `cases` 四个阶段，
@@ -110,6 +110,9 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 - `import-cases`：Case YAML v2 → run 内 `test-case-ir.json` + `import-report-ir.json`；存量 YAML 不改写，缺失字段进 `unresolved`，不编造。
 - `export-cases`：run 内 IR → Case YAML v2；符合 cospowers 机检口径（`case_type` 五枚举、`priority` BVT/Level1–3、ATD 字段进 `extension_fields`、不写顶层 `test_type`）。
 - `map-legacy-cases`：用显式映射补齐 legacy 用例的需求/测试点/设计方法/测试数据；全部完整后解除 `publish_eligible: false`。
+- `import-environment-profile`：把 YAML/JSON 环境配置规范化为 `environment-profile-ir.json`；本版本是可选环境输入，明文秘密被拒绝，只接受 `secret_refs` / `token_ref`。
+- `create-case-set-manifest` / `validate-case-set-manifest`：声明并校验用例集唯一可写来源（`case-set-manifest`，源码管理文件）；同时存在 YAML 与 JSON 时报 `E_DUAL_SOURCE`。
+- `scaffold-keyword` / `verify-keyword`：按 `keyword-ir` 生成关键字 Python 骨架并静态校验实现状态（`implemented` / `failed` / `missing`）；关键字不得内联。
 - `derive-automation-design`：从 `test-case-ir.json`、Interface IR 和可选关键字注册表推导 `automation-design-ir.json` 与 `keyword-ir.json`；默认写入，`--dry-run` 只计算。
 - `plan-automation`：把能力绑定映射为确定性的代码目标、场景、环境与分片，写 `automation-plan-ir.json`。
 - `scaffold-automation`：在 run-local staging workspace（默认 `<run>/workspace/code`）生成可导入的 pytest 骨架与 `code-manifest.json`；不写入目标仓库。
@@ -118,7 +121,7 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 - `validate-code`：静态校验生成代码（哈希、结构、危险调用、硬编码密钥、恒真断言），写 `code-validation-report.json`。
 - `publish-automation-code`：按 `code-manifest.json` 把 staging workspace 的代码发布到目标仓库；默认 dry-run，只有 `--apply` 才复制文件，目标冲突时拒绝且不覆盖，写 `publish-record-ir.json`。
 - `check-automation-gate`：运行 `E-G1`..`E-G4`、变更流水线的 `E-C-G1`..`E-C-G4` 或发布门禁 `E-G5`，写 `gates/<gate>.json` 并更新 `run.json.gates`。
-- 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`、`/atd-test-design:automate`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`、`atd_derive_automation_design`、`atd_plan_automation`、`atd_scaffold_automation`、`atd_plan_incremental_automation`、`atd_scaffold_incremental_automation`、`atd_validate_code`、`atd_publish_automation_code`、`atd_check_automation_gate`。
+- 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`、`/atd-test-design:automate`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`、`atd_import_environment_profile`、`atd_create_case_set_manifest`、`atd_validate_case_set_manifest`、`atd_scaffold_keyword`、`atd_verify_keyword`、`atd_derive_automation_design`、`atd_plan_automation`、`atd_scaffold_automation`、`atd_plan_incremental_automation`、`atd_scaffold_incremental_automation`、`atd_validate_code`、`atd_publish_automation_code`、`atd_check_automation_gate`。
 - **未实现**：pytest/lingce 执行，以及 `automation` / `automation-change` 子工作流的执行部分。代码生成止于静态校验；`/atd-test-design:automate` 会明确说明测试未运行，发布是 E-G4 之后的独立显式步骤（默认 dry-run，`--apply` 才写入目标仓库）。
 
 ```bash
@@ -126,6 +129,11 @@ node --import tsx tools/atd/cli.ts plan-workflow --project order --doc prd.md --
 node --import tsx tools/atd/cli.ts import-cases --source cases/order --run-dir <run> --project order --json
 node --import tsx tools/atd/cli.ts export-cases --ir <run>/artifacts/test-case-ir.json --out cases/order
 node --import tsx tools/atd/cli.ts map-legacy-cases --run-dir <run> --mapping mapping.json --apply
+node --import tsx tools/atd/cli.ts import-environment-profile --run-dir <run> --project order --file profile.yaml --json
+node --import tsx tools/atd/cli.ts create-case-set-manifest --source-root cases/order --json
+node --import tsx tools/atd/cli.ts validate-case-set-manifest --source-root cases/order --json
+node --import tsx tools/atd/cli.ts scaffold-keyword --run-dir <run> --keyword-id KW-order-checkout-create --json
+node --import tsx tools/atd/cli.ts verify-keyword --run-dir <run> --json
 node --import tsx tools/atd/cli.ts derive-automation-design --run-dir <run> --project order --json
 node --import tsx tools/atd/cli.ts plan-automation --run-dir <run> --project order --json
 node --import tsx tools/atd/cli.ts scaffold-automation --run-dir <run> --project order --json

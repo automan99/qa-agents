@@ -1,0 +1,11 @@
+[
+  {
+    "case_code": "TC_JSON_002",
+    "name": "JSON 来源用例二",
+    "case_type": "兼容性用例",
+    "priority": "Level2",
+    "content": {
+      "steps": [{ "step": "执行", "expected": "成功" }]
+    }
+  }
+]

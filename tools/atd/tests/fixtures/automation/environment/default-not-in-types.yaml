@@ -1,0 +1,4 @@
+env_types:
+  - order-test
+default_env_type: smoke
+testbeds: []
