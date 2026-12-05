@@ -65,6 +65,8 @@ export interface RunStatus {
     running_modules: string[];
   };
   pending_decisions: { source: string; message: string; id?: string }[];
+  decisions: DecisionRecord[];
+  decision_errors: string[];
   last_event_at: string | null;
 }
 
@@ -136,5 +138,190 @@ export async function selectRules(
     return { selected: [], conflicts };
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+}
+
+export interface DecisionOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface DecisionAnswer {
+  option_id: string | null;
+  text: string;
+  custom: string | null;
+}
+
+export interface DecisionRecord {
+  schema_version: '1.0';
+  decision_id: string;
+  run_id: string;
+  project_id: string;
+  phase: string;
+  agent: string | null;
+  kind: 'clarify' | 'choose' | 'confirm';
+  question: string;
+  context: string | null;
+  options: DecisionOption[];
+  allow_custom: boolean;
+  blocking: boolean;
+  dedupe_key: string | null;
+  source_refs: Array<Record<string, unknown>>;
+  status: 'open' | 'answered' | 'expired' | 'cancelled';
+  answer: DecisionAnswer | null;
+  answered_via: 'cli' | 'console' | null;
+  answered_by: string | null;
+  created_at: string;
+  answered_at: string | null;
+  expires_at: string | null;
+  consumed_at: string | null;
+}
+
+export interface ListDecisionsResult {
+  items: DecisionRecord[];
+  errors: string[];
+}
+
+export interface AnswerDecisionBody {
+  option_id?: string;
+  custom?: string;
+}
+
+export type AnswerDecisionResult =
+  | { ok: true; decision: DecisionRecord; notified?: boolean }
+  | {
+      ok: false;
+      error: string;
+      message: string;
+      decision?: DecisionRecord;
+    };
+
+function parseJsonOrNull(text: string | undefined): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+export async function listDecisions(
+  config: ConsoleConfig,
+  runDir: string,
+  status?: string,
+): Promise<ListDecisionsResult> {
+  const cli = cliInvocation(config);
+  const argv = [...cli.prefix, 'list-decisions', '--run-dir', runDir, '--json'];
+  if (status) argv.push('--status', status);
+  try {
+    const { stdout } = await execFileAsync(cli.command, argv, {
+      timeout: 10_000,
+    });
+    return parseJsonOrNull(stdout) as ListDecisionsResult;
+  } catch (error) {
+    const failure = error as {
+      stdout?: string;
+      stderr?: string;
+      message?: string;
+    };
+    const parsed = parseJsonOrNull(
+      failure.stdout === undefined ? undefined : String(failure.stdout),
+    ) as ListDecisionsResult | null;
+    if (parsed && Array.isArray(parsed.items)) {
+      return parsed;
+    }
+    throw new HttpError(
+      422,
+      'tool_failed',
+      (failure.stderr || failure.message || 'tool failed').trim(),
+    );
+  }
+}
+
+export async function getDecision(
+  config: ConsoleConfig,
+  runDir: string,
+  id: string,
+): Promise<DecisionRecord> {
+  const cli = cliInvocation(config);
+  try {
+    const { stdout } = await execFileAsync(
+      cli.command,
+      [...cli.prefix, 'get-decision', '--run-dir', runDir, '--id', id, '--json'],
+      { timeout: 10_000 },
+    );
+    return parseJsonOrNull(stdout) as DecisionRecord;
+  } catch (error) {
+    const failure = error as {
+      stdout?: string;
+      stderr?: string;
+      message?: string;
+    };
+    const parsed = parseJsonOrNull(
+      failure.stdout === undefined ? undefined : String(failure.stdout),
+    ) as { error?: string; message?: string } | null;
+    if (parsed?.error === 'unknown_decision') {
+      throw new HttpError(
+        404,
+        'unknown_decision',
+        parsed.message ?? 'unknown decision',
+      );
+    }
+    throw new HttpError(
+      422,
+      'tool_failed',
+      (failure.stderr || failure.message || 'tool failed').trim(),
+    );
+  }
+}
+
+export async function answerDecision(
+  config: ConsoleConfig,
+  runDir: string,
+  id: string,
+  body: AnswerDecisionBody,
+): Promise<AnswerDecisionResult> {
+  const cli = cliInvocation(config);
+  const argv = [
+    ...cli.prefix,
+    'answer-decision',
+    '--run-dir',
+    runDir,
+    '--id',
+    id,
+    '--via',
+    'console',
+    '--json',
+  ];
+  if (body.option_id !== undefined) {
+    argv.push('--option-id', body.option_id);
+  }
+  if (body.custom !== undefined) {
+    argv.push('--custom', body.custom);
+  }
+  try {
+    const { stdout } = await execFileAsync(cli.command, argv, {
+      timeout: 10_000,
+      env: { ...process.env, ATD_DECISION_NOTIFY: '1' },
+    });
+    return parseJsonOrNull(stdout) as AnswerDecisionResult;
+  } catch (error) {
+    const failure = error as {
+      stdout?: string;
+      stderr?: string;
+      message?: string;
+    };
+    const parsed = parseJsonOrNull(
+      failure.stdout === undefined ? undefined : String(failure.stdout),
+    ) as AnswerDecisionResult | null;
+    if (parsed && typeof parsed.ok === 'boolean') {
+      return parsed;
+    }
+    throw new HttpError(
+      422,
+      'tool_failed',
+      (failure.stderr || failure.message || 'tool failed').trim(),
+    );
   }
 }
