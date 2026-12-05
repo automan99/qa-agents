@@ -33,6 +33,8 @@ type Dict = Record<string, unknown>;
 export interface RecordExecutionOptions {
   runDir: string;
   raw: RawExecutionResult;
+  /** 为 true 时保留既有 runs[]，仅在 run_id 相同时替换；默认覆盖整个报告。 */
+  append?: boolean;
 }
 
 export interface RecordExecutionResult {
@@ -55,6 +57,8 @@ interface ReportResult extends ExecutionCaseResult {
 const REPORT_RELATIVE_PATH = join('artifacts', 'execution-report-ir.json');
 const PLAN_RELATIVE_PATH = join('artifacts', 'automation-plan-ir.json');
 const MANIFEST_RELATIVE_PATH = join('artifacts', 'code-manifest.json');
+const FLAKE_RELATIVE_PATH = join('artifacts', 'flake-report-ir.json');
+const TEST_CASE_RELATIVE_PATH = join('artifacts', 'test-case-ir.json');
 
 /** 明确的失败消息不可归类时只能落到 `other`，并由 E-G3 阻断。 */
 const ENVIRONMENT_FAILURE_RE =
@@ -215,6 +219,22 @@ function runIdContent(
   };
 }
 
+/** 追加模式合并：同一 run_id 视为同一次语义执行，原位替换而非重复。 */
+function mergeRun(priorRuns: Dict[], run: Dict): Dict[] {
+  const runId = nonEmptyString(run['run_id']);
+  if (runId !== null) {
+    const index = priorRuns.findIndex(
+      (candidate) => nonEmptyString(candidate['run_id']) === runId,
+    );
+    if (index >= 0) {
+      const merged = [...priorRuns];
+      merged[index] = run;
+      return merged;
+    }
+  }
+  return [...priorRuns, run];
+}
+
 export function recordExecution(
   options: RecordExecutionOptions,
 ): RecordExecutionResult {
@@ -230,6 +250,22 @@ export function recordExecution(
   const planItems = (plan['items'] as unknown[]).filter(isDict);
 
   const warnings: string[] = [];
+  const reportPath = join(runDir, REPORT_RELATIVE_PATH);
+
+  // 追加模式读取既有报告；语义相同的 run 稍后原位替换。
+  const priorRuns: Dict[] = [];
+  let priorWarnings: string[] = [];
+  if (options.append === true && isFile(reportPath)) {
+    const previous = loadJson(reportPath);
+    if (Array.isArray(previous['runs'])) {
+      priorRuns.push(...(previous['runs'] as unknown[]).filter(isDict));
+    }
+    if (Array.isArray(previous['warnings'])) {
+      priorWarnings = (previous['warnings'] as unknown[]).filter(
+        (item): item is string => typeof item === 'string',
+      );
+    }
+  }
 
   const rawList = Array.isArray(options.raw.results)
     ? (options.raw.results as unknown as unknown[]).filter(isDict)
@@ -326,6 +362,13 @@ export function recordExecution(
     });
   }
 
+  const runList =
+    options.append === true ? mergeRun(priorRuns, run) : [run];
+  const reportWarnings =
+    options.append === true
+      ? dedupe([...priorWarnings, ...warnings])
+      : warnings;
+
   const artifactDigest = sha256Text(canonicalJson(idContent));
   const report: Dict = {
     artifact_id: `EXIR-${artifactDigest.slice('sha256:'.length, 'sha256:'.length + 12)}`,
@@ -342,12 +385,11 @@ export function recordExecution(
     quality_status: 'pending',
     lineage: [],
     supersedes: null,
-    runs: [run],
-    warnings,
+    runs: runList,
+    warnings: reportWarnings,
   };
   report['content_hash'] = deterministicHash(report);
 
-  const reportPath = join(runDir, REPORT_RELATIVE_PATH);
   writeJsonAtomic(reportPath, report);
 
   return { reportPath, report };
@@ -357,13 +399,91 @@ function dedupe(values: string[]): string[] {
   return [...new Set(values)];
 }
 
+export interface ExecutionGateOptions {
+  allowMock?: boolean;
+  /** conformance 场景：flaky 只作为告警，不阻断。 */
+  allowFlaky?: boolean;
+}
+
+/** 从 test-case-ir 读取高风险用例：P0/P1 或 risk_level HIGH/CRITICAL。 */
+function loadHighRiskCases(runDir: string): Map<string, boolean> {
+  const path = join(runDir, TEST_CASE_RELATIVE_PATH);
+  const risk = new Map<string, boolean>();
+  if (!isFile(path)) return risk;
+  try {
+    const document = loadJson(path);
+    const cases = Array.isArray(document['test_cases'])
+      ? (document['test_cases'] as unknown[]).filter(isDict)
+      : [];
+    for (const item of cases) {
+      const caseId = nonEmptyString(item['case_id']);
+      if (caseId === null) continue;
+      const priority = item['priority'];
+      const riskLevel = item['risk_level'];
+      risk.set(
+        caseId,
+        priority === 'P0' ||
+          priority === 'P1' ||
+          riskLevel === 'HIGH' ||
+          riskLevel === 'CRITICAL',
+      );
+    }
+  } catch {
+    /* 无效的 test-case-ir 不阻断，按 flake 报告里的 risk 兜底。 */
+  }
+  return risk;
+}
+
+/**
+ * flake 阻断：高风险 flaky 用例默认阻断；低风险仅告警。
+ * `allowFlaky: true` 时全部降级为告警（conformance）。
+ */
+function applyFlakeGate(
+  runDir: string,
+  allowFlaky: boolean,
+  blockers: string[],
+  warnings: string[],
+): void {
+  const flakePath = join(runDir, FLAKE_RELATIVE_PATH);
+  if (!isFile(flakePath)) return;
+
+  let document: Dict;
+  try {
+    document = loadJson(flakePath);
+  } catch (error) {
+    blockers.push(`invalid_flake_report: ${String(error)}`);
+    return;
+  }
+
+  const cases = Array.isArray(document['cases'])
+    ? (document['cases'] as unknown[]).filter(isDict)
+    : [];
+  if (cases.length === 0) return;
+
+  const highRisk = loadHighRiskCases(runDir);
+  for (const item of cases) {
+    if (item['flaky'] !== true) continue;
+    const caseId = nonEmptyString(item['case_id']);
+    if (caseId === null) continue;
+    const known = highRisk.get(caseId);
+    // test-case-ir 缺失该用例时，使用 flake 报告已计算出的 risk。
+    const isHigh = known ?? item['risk'] === 'high';
+    if (isHigh && !allowFlaky) {
+      blockers.push(`flaky_case: ${caseId}`);
+    } else {
+      warnings.push(`flaky_case: ${caseId}`);
+    }
+  }
+}
+
 /**
  * 计算 E-G3 门禁。环境失败只有警告，必须在真实通过前重试；`mock-*` 证据
  * 默认阻断，只有显式 `allowMock: true`（conformance 场景）才放行。
+ * 存在 flake 报告时，高风险 flaky 用例阻断，低风险仅告警。
  */
 export function checkExecutionGate(
   runDirInput: string,
-  options: { allowMock?: boolean } = {},
+  options: ExecutionGateOptions = {},
 ): ExecutionGateResult {
   const runDir = resolve(runDirInput);
   const blockers: string[] = [];
@@ -466,6 +586,8 @@ export function checkExecutionGate(
       }
     }
   }
+
+  applyFlakeGate(runDir, options.allowFlaky === true, blockers, warnings);
 
   const finalBlockers = dedupe(blockers);
   return {

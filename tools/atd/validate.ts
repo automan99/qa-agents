@@ -46,6 +46,9 @@ export const ARTIFACT_SCHEMAS: Record<string, string> = {
   code_validation_report: 'code-validation-report.schema.json',
   execution_report_ir: 'execution-report-ir.schema.json',
   preflight_report_ir: 'preflight-report-ir.schema.json',
+  automation_review_report: 'automation-review-report.schema.json',
+  flake_report_ir: 'flake-report-ir.schema.json',
+  automation_change_set: 'automation-change-set.schema.json',
   agent_envelope: 'agent-envelope.schema.json',
 };
 

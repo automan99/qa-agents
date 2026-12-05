@@ -1,0 +1,23 @@
+{
+  "artifact_id": "CM-flake-fixture",
+  "artifact_type": "code_manifest",
+  "schema_version": "1.0",
+  "project_id": "P-FLAKE",
+  "task_id": "T-FLAKE",
+  "source_refs": [
+    {
+      "artifact_type": "automation_plan_ir",
+      "path": "artifacts/automation-plan-ir.json"
+    }
+  ],
+  "created_by": "scaffold-automation",
+  "created_at": "2026-12-05T10:01:00Z",
+  "version": 1,
+  "content_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "code_root": "workspace/code",
+  "artifacts": []
+}

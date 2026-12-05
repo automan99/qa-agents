@@ -160,6 +160,21 @@ E-G2 通过后，若用户要求执行测试，改用 `/automation-run --run-dir
 在没有 pytest 的环境里，`--provider mock-pytest` 与 `--allow-mock` **只用于
 conformance/测试**，真实保障不得使用。本版本只执行本地 pytest 的 `common` 场景。
 
+## 9. 评审与变更闭环（E11 / E-C）
+
+执行完成后还有两道闭环，不要停在 E-G3：
+
+- **独立评审**：E-G3 通过后运行 `/automation-review --run-dir "<run_dir>"`。它先
+  `automation-review-input` 计算 `input_manifest_hash`，由独立评审员写
+  `automation-review-report.json`，再用 `check-automation-gate --gate E-G4` 判定。
+  E-G4 失败时报告阻断并停止，不得把评审标记为通过，也不得手工改门禁。
+- **多次执行与 flake**：用 `execute-automation --append` 保留多次运行，随后
+  `analyze-flakes` 写 `flake-report-ir.json`；高风险 flaky 会让 E-G3 阻断。
+- **变更集**：有已发布基线时，用
+  `automation-change-set --baseline-dir "<baseline>" --run-dir "<run_dir>"` 计算
+  新增/移除/变更/未变用例与受影响代码；未变资产的哈希必须与基线一致。
+  变更后只重新生成受影响代码，再跑静态校验、预检、执行与评审。
+
 ## 最终报告
 
 报告：
