@@ -14,6 +14,15 @@ const KIND_LABEL: Record<DecisionRecord['kind'], string> = {
   confirm: '确认',
 };
 
+function refLabel(ref: Record<string, unknown>): string {
+  const artifact = typeof ref.artifact === 'string' ? ref.artifact : '';
+  const value = typeof ref.ref === 'string' ? ref.ref : '';
+  if (artifact && value) {
+    return `${artifact}#${value}`;
+  }
+  return artifact || value || JSON.stringify(ref);
+}
+
 function OpenDecisionCard({
   decision,
   projectId,
@@ -28,6 +37,7 @@ function OpenDecisionCard({
   const [custom, setCustom] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [notified, setNotified] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function submit(): Promise<void> {
@@ -43,8 +53,14 @@ function OpenDecisionCard({
     setSubmitting(true);
     setError(null);
     try {
-      await answerDecision(projectId, runId, decision.decision_id, body);
+      const response = await answerDecision(
+        projectId,
+        runId,
+        decision.decision_id,
+        body,
+      );
       setSubmitted(true);
+      setNotified(response.notified === true);
       await queryClient.invalidateQueries({
         queryKey: ['run', projectId, runId],
       });
@@ -74,6 +90,11 @@ function OpenDecisionCard({
       {decision.context ? (
         <p className="mt-1 text-xs text-[var(--text-muted)]">
           {decision.context}
+        </p>
+      ) : null}
+      {decision.source_refs.length > 0 ? (
+        <p className="mt-1 text-xs text-[var(--text-muted)]">
+          来源：{decision.source_refs.map(refLabel).join('；')}
         </p>
       ) : null}
       {decision.options.length > 0 ? (
@@ -136,6 +157,13 @@ function OpenDecisionCard({
           也可以在会话中回答；两边先答先赢。
         </span>
       </div>
+      {submitted ? (
+        <p className="mt-2 text-xs text-[var(--text-muted)]">
+          {notified
+            ? '已提交，会话已收到继续提示。'
+            : '已提交；回到会话输入『继续』即可。'}
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="mt-2 text-sm text-[var(--danger)]">
           {error}
@@ -149,6 +177,11 @@ export function DecisionsPanel({ status }: { status: RunStatus }) {
   const decisions = status.decisions ?? [];
   const open = decisions.filter((decision) => decision.status === 'open');
   const answered = decisions.filter((decision) => decision.status === 'answered');
+  const expired = decisions.filter((decision) => decision.status === 'expired');
+  const cancelled = decisions.filter(
+    (decision) => decision.status === 'cancelled',
+  );
+  const errors = status.decision_errors ?? [];
   const legacy = status.pending_decisions ?? [];
 
   return (
@@ -160,10 +193,28 @@ export function DecisionsPanel({ status }: { status: RunStatus }) {
         </Badge>
       }
     >
-      {open.length === 0 && answered.length === 0 && legacy.length === 0 ? (
+      {open.length === 0 &&
+      answered.length === 0 &&
+      expired.length === 0 &&
+      cancelled.length === 0 &&
+      errors.length === 0 &&
+      legacy.length === 0 ? (
         <p className="text-sm text-[var(--text-muted)]">暂无待决策事项</p>
       ) : (
         <div className="space-y-4">
+          {errors.length > 0 ? (
+            <div
+              role="alert"
+              className="rounded-[var(--radius)] border border-[var(--danger)] bg-[var(--danger-soft)] px-3 py-2 text-sm text-[var(--danger)]"
+            >
+              <p className="font-medium">决策文件读取失败</p>
+              <ul role="list" className="mt-1 list-disc pl-5">
+                {errors.map((error) => (
+                  <li key={error}>{error}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           {open.length > 0 ? (
             <div className="space-y-3">
               {open.map((decision) => (
@@ -208,6 +259,37 @@ export function DecisionsPanel({ status }: { status: RunStatus }) {
                   </details>
                 ))}
               </div>
+            </div>
+          ) : null}
+          {expired.length + cancelled.length > 0 ? (
+            <div>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                已过期 / 已取消
+              </h3>
+              <ul
+                role="list"
+                aria-label="已过期或已取消的决策"
+                className="mt-2 space-y-2"
+              >
+                {expired.map((decision) => (
+                  <li
+                    key={decision.decision_id}
+                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2"
+                  >
+                    <Badge tone="neutral">已过期</Badge>
+                    <p className="mt-1 text-sm">{decision.question}</p>
+                  </li>
+                ))}
+                {cancelled.map((decision) => (
+                  <li
+                    key={decision.decision_id}
+                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2"
+                  >
+                    <Badge tone="neutral">已取消</Badge>
+                    <p className="mt-1 text-sm">{decision.question}</p>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : null}
           {legacy.length > 0 ? (

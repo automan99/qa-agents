@@ -268,12 +268,30 @@ v2 义务规则，保留原有覆盖率与可追溯性检查。显式 `schema_ve
 ```bash
 node --import tsx tools/atd/cli.ts update-phase --run-dir <run> --phase A1 --status running --agent requirement-analyzer
 node --import tsx tools/atd/cli.ts update-module --run-dir <run> --phase A6 --module order --status running
-node --import tsx tools/atd/cli.ts emit-event --run-dir <run> --event decision_required --phase A1 --message "..."
+node --import tsx tools/atd/cli.ts ask-decision --run-dir <run> --phase A1 --kind clarify --question "..." --allow-custom --json
 node --import tsx tools/atd/cli.ts run-status --run-dir <run> --json
 ```
 
 事件追加到 `<run>/logs/audit.jsonl`；模块进度写入
 `<run>/artifacts/module-progress.json`。`run-status` 是控制台与对话进度卡读取的确定性来源。
+
+## 人工决策
+
+需要人确认、澄清或选择时，编排层用 `ask-decision` 创建决策；答案可以来自会话或控制台，
+两边先答先赢：
+
+```bash
+node --import tsx tools/atd/cli.ts ask-decision --run-dir <run> --phase A1 --kind choose \
+  --question "退款时限？" --option "7d=7 天" --option "15d=15 天" --json
+node --import tsx tools/atd/cli.ts list-decisions --run-dir <run> --status open --json
+node --import tsx tools/atd/cli.ts answer-decision --run-dir <run> --id <decision_id> \
+  --option-id 7d --via cli --json
+```
+
+- `answer-decision` 只接受 `--via cli` 或 `--via console`；代理不得自答。
+- 决策记录写入 `<run>/decisions/<id>.json`；创建和回答都追加审计事件。
+- 回答不改变门禁结论；门禁仍由 `check-gate` 计算，waiver 仍由独立进程批准。
+- 控制台的“待决策事项”卡片可以回答同一条决策；两边先答先赢，冲突时返回获胜答案。
 
 ## 确定性
 

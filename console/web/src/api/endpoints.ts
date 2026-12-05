@@ -51,7 +51,7 @@ export function answerDecision(
   runId: string,
   decisionId: string,
   body: { option_id?: string; custom?: string },
-): Promise<{ ok: true; decision: DecisionRecord }> {
+): Promise<{ ok: true; decision: DecisionRecord; notified?: boolean }> {
   return apiPost(
     `${runPath(projectId, runId)}/decisions/${encodeURIComponent(
       decisionId,
