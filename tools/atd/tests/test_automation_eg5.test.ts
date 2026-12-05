@@ -163,6 +163,14 @@ function setAutomationScope(runDir: string, scope: string): void {
   writeJsonAtomic(path, run);
 }
 
+/** 模拟未声明 assurance_scope 的旧 run。 */
+function deleteAssuranceScope(runDir: string): void {
+  const path = join(runDir, 'run.json');
+  const run = readJson(path);
+  delete run['assurance_scope'];
+  writeJsonAtomic(path, run);
+}
+
 test('run.json assurance cannot be downgraded by --assurance-scope contract', async (t) => {
   const run = await buildDeliveryRun(t, {
     assuranceScope: 'assurance',
@@ -187,6 +195,34 @@ test('run.json assurance cannot be downgraded by --assurance-scope contract', as
   );
   assert.ok(
     (output['warnings'] as string[]).includes('assurance_scope_option_ignored'),
+  );
+});
+
+test('missing run.json assurance_scope cannot be set to contract by option', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });
+  deleteAssuranceScope(run.runDir);
+
+  const cli = await runCli([
+    'check-automation-gate',
+    '--gate',
+    'E-G5',
+    '--run-dir',
+    run.runDir,
+    '--assurance-scope',
+    'contract',
+    '--json',
+  ]);
+  assert.equal(cli.status, 1, cli.stderr);
+  const output = parseCliOutput(cli);
+  assert.equal(output['assurance_scope'], 'assurance');
+  assert.equal(output['assurance_open'], false);
+  assert.ok(
+    (output['blockers'] as string[]).includes('mock_evidence_requires_conformance'),
+  );
+  assert.ok(
+    (output['warnings'] as string[]).includes(
+      'assurance_scope_option_requires_run_declaration',
+    ),
   );
 });
 

@@ -29,8 +29,9 @@ export interface AutomationPublishGateOptions {
   /** E-C-G5：只要求这些受影响用例有结果；E-G5 忽略，始终检查全部计划用例。 */
   requiredCaseIds?: string[];
   /**
-   * 覆盖 assurance scope；仅当 run.json 未声明时生效。不能把 run.json 的
-   * `assurance` 降级为 `contract`。
+   * 覆盖 assurance scope；仅当 run.json **显式声明**了 `assurance_scope` 时
+   * 才被采纳，且不能把 `assurance` 降级为 `contract`。run.json 缺失该字段时
+   * 一律按 `assurance` 处理，选项被忽略并告警。
    */
   assuranceScope?: 'contract' | 'assurance';
 }
@@ -126,15 +127,14 @@ function gatePassed(runDir: string, run: Dict, gate: string): boolean {
 }
 
 /**
- * `run.json.assurance_scope` 是权威值。缺失返回 null；非法值 fail closed
- * 视为 `assurance`，避免被外部选项降级。
+ * `run.json.assurance_scope` 是权威值。缺失或非法返回 null（由调用方按
+ * `assurance` 处理）；只有显式声明 `contract` 才进入契约模式。
  */
 function declaredAssuranceScopeOf(run: Dict): 'contract' | 'assurance' | null {
   const value = run['assurance_scope'];
   if (value === 'contract') return 'contract';
   if (value === 'assurance') return 'assurance';
-  if (value === undefined || value === null) return null;
-  return 'assurance';
+  return null;
 }
 
 /** 读取计划中的用例 ID；计划缺失时返回 null。 */
@@ -176,18 +176,23 @@ export function checkAutomationPublishGate(
   if (publishGate === null) blockers.push('automation_not_enabled');
   const gate = options.gate ?? publishGate ?? 'E-G5';
 
-  // run.json 声明的 scope 是权威值；外部选项只能补缺，不能把 assurance
-  // 降级为 contract（否则会放行 mock 证据）。
-  const declaredScope =
-    run === null ? null : declaredAssuranceScopeOf(run);
-  const assuranceScope: 'contract' | 'assurance' =
-    declaredScope ?? options.assuranceScope ?? 'assurance';
-  if (
-    options.assuranceScope !== undefined &&
-    declaredScope !== null &&
-    options.assuranceScope !== declaredScope
-  ) {
-    warnings.push('assurance_scope_option_ignored');
+  // run.json 显式声明的 scope 是权威值。缺失时按 assurance 处理（fail closed）；
+  // 外部选项只在 run.json 显式声明后才被采纳，且只能补缺、不能降级。
+  const declaredScope = run === null ? null : declaredAssuranceScopeOf(run);
+  let assuranceScope: 'contract' | 'assurance';
+  if (declaredScope !== null) {
+    assuranceScope = declaredScope;
+    if (
+      options.assuranceScope !== undefined &&
+      options.assuranceScope !== declaredScope
+    ) {
+      warnings.push('assurance_scope_option_ignored');
+    }
+  } else {
+    assuranceScope = 'assurance';
+    if (options.assuranceScope !== undefined) {
+      warnings.push('assurance_scope_option_requires_run_declaration');
+    }
   }
   const assuranceOpen = assuranceScope === 'contract';
 
