@@ -9,6 +9,7 @@ import {
   writeJsonAtomic,
 } from './common.js';
 import { loadVersions } from './versions.js';
+import { ensureProjectHitlConfig } from './hitl_config.js';
 
 export const DEFAULT_PHASES = [
   'A1', 'A2', 'A3', 'A4', 'A4.5', 'A5', 'A5.5', 'A6', 'A7', 'A7.5',
@@ -81,6 +82,8 @@ export function initRun(
     phases[phase] = { status: 'pending' };
   }
 
+  const hitl = ensureProjectHitlConfig(root, validatedProjectId);
+
   const run = {
     run_id: validatedRunId,
     project_id: validatedProjectId,
@@ -91,6 +94,12 @@ export function initRun(
     schema_version: versions['core_schema_version'] ?? '1.0',
     tool_contract_version: versions['tool_contract_version'] ?? '1.0',
     coverage_profile: 'obligation-v1',
+    hitl: {
+      ...hitl.config,
+      source: 'project',
+      config_version: 1,
+      snapshot_at: utcNow(),
+    },
     inputs,
     phases,
     artifacts: [],
