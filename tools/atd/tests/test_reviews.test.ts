@@ -1,14 +1,23 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { readEvents } from '../audit.js';
+import { loadJson, utcNow, writeJsonAtomic } from '../common.js';
 import {
   ReviewError,
+  getReview,
+  listReviews,
+  openReview,
   reviewPath,
+  semanticItemHash,
   validateReviewId,
   validateReviewRecord,
 } from '../hitl.js';
-import { repoPath } from './helpers.js';
+import { initRun } from '../init_run.js';
+import { recordGate } from '../run_state.js';
+import { repoPath, tempDir } from './helpers.js';
 
 export function sampleReview(
   overrides: Record<string, unknown> = {},
@@ -99,3 +108,173 @@ test('review schema pins id/status/marks', () => {
 test('reviewPath rejects traversal ids', () => {
   assert.throws(() => reviewPath('/tmp/run', '../escape'), ReviewError);
 });
+
+/* ------------------------------------------------------------------ */
+/* Task 3: 打开/读取/列出评审与产物哈希                                  */
+/* ------------------------------------------------------------------ */
+
+async function hitlRun(
+  t: { after: (fn: () => void) => void },
+  dag: 'first-design' | 'change' = 'first-design',
+  hitl = { requirement: false, strategy: false, test_points: false, cases: true },
+): Promise<string> {
+  const dir = await tempDir(t as never);
+  const doc = join(dir.path, 'prd.md');
+  writeFileSync(doc, '# PRD', 'utf8');
+  const runDir = initRun(join(dir.path, '.atd'), 'P1', 'RUN-1', [doc], dag);
+  const run = loadJson(join(runDir, 'run.json'));
+  run.hitl = { ...hitl, source: 'project', config_version: 1, snapshot_at: utcNow() };
+  writeJsonAtomic(join(runDir, 'run.json'), run);
+  return runDir;
+}
+
+function writeTestCases(
+  runDir: string,
+  cases: Array<Record<string, unknown>>,
+): void {
+  writeJsonAtomic(join(runDir, 'artifacts', 'test-case-ir.json'), {
+    artifact_type: 'test_case_ir',
+    schema_version: '2.0',
+    test_cases: cases,
+  });
+}
+
+function writeRequirementArtifacts(runDir: string): void {
+  writeJsonAtomic(join(runDir, 'artifacts', 'requirement-ir.json'), {
+    artifact_type: 'requirement_ir',
+    requirements: [{ id: 'R-1', text: 'a' }],
+  });
+  writeJsonAtomic(join(runDir, 'artifacts', 'business-rule-ir.json'), {
+    artifact_type: 'business_rule_ir',
+    rules: [{ id: 'BR-1' }],
+  });
+}
+
+function runPhase(runDir: string, phase: string): string | undefined {
+  return (loadJson(join(runDir, 'run.json')).phases as any)?.[phase]?.status;
+}
+
+function lastEvent(runDir: string): Record<string, any> {
+  const events = readEvents(runDir);
+  return events[events.length - 1];
+}
+
+async function openCasesReview(
+  t: { after: (fn: () => void) => void },
+): Promise<{ runDir: string; id: string }> {
+  const runDir = await hitlRun(t, 'first-design');
+  writeTestCases(runDir, [
+    { case_id: 'TC-001', title: 'A' },
+    { case_id: 'TC-002', title: 'B' },
+  ]);
+  recordGate(runDir, 'G4', 'pass');
+  const id = openReview(runDir, { stage: 'cases' }).review.review_id;
+  return { runDir, id };
+}
+
+test('openReview creates round 1, hashes targets, and marks phase awaiting_review', async (t) => {
+  const runDir = await hitlRun(t, 'first-design');
+  writeTestCases(runDir, [
+    { case_id: 'TC-001', title: 'A' },
+    { case_id: 'TC-002', title: 'B' },
+  ]);
+  recordGate(runDir, 'G4', 'pass');
+  const { review, created } = openReview(runDir, { stage: 'cases' });
+  assert.equal(created, true);
+  assert.equal(review.round, 1);
+  assert.equal(review.status, 'open');
+  assert.deepEqual(Object.keys(review.item_hashes).sort(), ['TC-001', 'TC-002']);
+  assert.equal(runPhase(runDir, 'A8'), 'awaiting_review');
+  assert.equal(lastEvent(runDir).event, 'review_opened');
+});
+
+test('openReview is idempotent and requires reopen when artifact changed', async (t) => {
+  const runDir = await hitlRun(t, 'first-design');
+  writeTestCases(runDir, [{ case_id: 'TC-001', title: 'A' }]);
+  recordGate(runDir, 'G4', 'pass');
+  const first = openReview(runDir, { stage: 'cases' }).review;
+  assert.equal(openReview(runDir, { stage: 'cases' }).review.review_id, first.review_id);
+  writeTestCases(runDir, [{ case_id: 'TC-001', title: 'A changed' }]);
+  assert.throws(
+    () => openReview(runDir, { stage: 'cases' }),
+    (e) => e instanceof ReviewError && e.code === 'reopen_required',
+  );
+});
+
+test('openReview rejects disabled stages, failed gates, and another active review', async (t) => {
+  const runDir = await hitlRun(t, 'first-design', {
+    requirement: true,
+    strategy: false,
+    test_points: false,
+    cases: true,
+  });
+  writeRequirementArtifacts(runDir);
+  recordGate(runDir, 'G1', 'fail');
+  assert.throws(
+    () => openReview(runDir, { stage: 'requirement' }),
+    (e: any) => e.code === 'gate_not_passed',
+  );
+  recordGate(runDir, 'G1', 'pass');
+  openReview(runDir, { stage: 'requirement' });
+  writeTestCases(runDir, [{ case_id: 'TC-001', title: 'A' }]);
+  recordGate(runDir, 'G4', 'pass');
+  assert.throws(
+    () => openReview(runDir, { stage: 'cases' }),
+    (e: any) => e.code === 'another_review_open',
+  );
+});
+
+test('openReview rejects stages that are not applicable to the dag', async (t) => {
+  const runDir = await hitlRun(t, 'change', {
+    requirement: true,
+    strategy: true,
+    test_points: true,
+    cases: true,
+  });
+  assert.throws(
+    () => openReview(runDir, { stage: 'test_points' }),
+    (e: any) => e.code === 'invalid_stage',
+  );
+  assert.throws(
+    () => openReview(runDir, { stage: 'strategy' }),
+    (e: any) => e.code === 'invalid_stage',
+  );
+});
+
+test('item hash ignores bookkeeping fields', () => {
+  assert.equal(
+    semanticItemHash({ case_id: 'TC-1', title: 'A', version: 1, status: 'draft' }),
+    semanticItemHash({
+      case_id: 'TC-1',
+      title: 'A',
+      version: 9,
+      status: 'active',
+      change_status: 'modified',
+    }),
+  );
+  assert.notEqual(
+    semanticItemHash({ case_id: 'TC-1', title: 'A' }),
+    semanticItemHash({ case_id: 'TC-1', title: 'B' }),
+  );
+});
+
+test('listReviews skips corrupt review files without crashing', async (t) => {
+  const runDir = await hitlRun(t, 'first-design');
+  mkdirSync(join(runDir, 'reviews'), { recursive: true });
+  writeFileSync(join(runDir, 'reviews', 'REV-bad.json'), '{bad json');
+  const result = listReviews(runDir);
+  assert.equal(result.items.length, 0);
+  assert.match(result.errors[0], /REV-bad/);
+});
+
+test('getReview returns stale and active views', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  const byId = getReview(runDir, { id });
+  assert.equal(byId.active, true);
+  assert.equal(byId.stale, false);
+  assert.equal(getReview(runDir, { stage: 'cases' }).review_id, id);
+  writeTestCases(runDir, [{ case_id: 'TC-001', title: 'changed' }]);
+  assert.equal(getReview(runDir, { id }).stale, true);
+  assert.throws(() => getReview(runDir, { id: 'REV-missing' }), (e: any) => e.code === 'unknown_review');
+});
+

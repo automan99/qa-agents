@@ -1,8 +1,21 @@
 /** 阶段级人工评审记录：模型、校验与磁盘布局。 */
+import { randomBytes } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { isDict } from './common.js';
+import {
+  canonicalJson,
+  isDict,
+  loadJson,
+  sha256Text,
+  utcNow,
+  writeJsonAtomic,
+} from './common.js';
+import { emitEvent } from './events.js';
 import type { HitlStage } from './hitl_config.js';
+import { computeContentHash } from './lifecycle.js';
+import { LockTimeout, runLock } from './locking.js';
+import { updatePhase } from './run_state.js';
 
 export type ReviewStatus = 'open' | 'changes_requested' | 'approved' | 'cancelled';
 export type ReviewItemKind = 'artifact' | 'test_point' | 'test_case';
@@ -304,4 +317,461 @@ export function validateReviewRecord(value: unknown): ReviewRecord {
     cancelled_at: cancelledAt,
     cancel_reason: cancelReason,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* 阶段映射与评审目标                                                    */
+/* ------------------------------------------------------------------ */
+
+type JsonObject = Record<string, unknown>;
+
+interface StageMapping {
+  phase: string;
+  gate: string;
+}
+
+interface TargetSpec {
+  artifact: string;
+  itemKind: ReviewItemKind;
+}
+
+const STAGE_MAP: Record<string, Partial<Record<HitlStage, StageMapping>>> = {
+  'first-design': {
+    requirement: { phase: 'A1', gate: 'G1' },
+    strategy: { phase: 'A3', gate: 'G2' },
+    test_points: { phase: 'A5', gate: 'G3' },
+    cases: { phase: 'A8', gate: 'G4' },
+  },
+  change: {
+    requirement: { phase: 'C2', gate: 'C-G1' },
+    cases: { phase: 'C6', gate: 'C-G4' },
+  },
+};
+
+const TARGETS: Record<string, Partial<Record<HitlStage, readonly TargetSpec[]>>> = {
+  'first-design': {
+    requirement: [
+      { artifact: 'requirement-ir.json', itemKind: 'artifact' },
+      { artifact: 'business-rule-ir.json', itemKind: 'artifact' },
+    ],
+    strategy: [{ artifact: 'strategy-ir.json', itemKind: 'artifact' }],
+    test_points: [{ artifact: 'test-point-ir.json', itemKind: 'test_point' }],
+    cases: [{ artifact: 'test-case-ir.json', itemKind: 'test_case' }],
+  },
+  change: {
+    requirement: [{ artifact: 'change-ir.json', itemKind: 'artifact' }],
+    cases: [{ artifact: 'test-case-ir.json', itemKind: 'test_case' }],
+  },
+};
+
+function stageMapping(dag: string, stage: HitlStage): StageMapping | null {
+  return STAGE_MAP[dag]?.[stage] ?? null;
+}
+
+export function stageForPhase(dag: string, phase: string): HitlStage | null {
+  for (const stage of Object.keys(STAGE_MAP[dag] ?? {}) as HitlStage[]) {
+    if (STAGE_MAP[dag][stage]?.phase === phase) return stage;
+  }
+  return null;
+}
+
+function gatePassed(run: JsonObject, gate: string): boolean {
+  const gates = isDict(run['gates']) ? run['gates'] : {};
+  const value = gates[gate];
+  return value === 'pass' || value === 'passed';
+}
+
+function runHitl(run: JsonObject): Record<string, unknown> | null {
+  return isDict(run['hitl']) ? (run['hitl'] as Record<string, unknown>) : null;
+}
+
+export function artifactPayloadHash(runDir: string, artifact: string): string {
+  const path = join(runDir, 'artifacts', artifact);
+  if (!existsSync(path)) {
+    throw new ReviewError('artifact_missing', `缺少评审产物：${path}`);
+  }
+  let data: JsonObject;
+  try {
+    data = loadJson(path);
+  } catch (error) {
+    throw new ReviewError(
+      'io_error',
+      `评审产物不可读：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  return computeContentHash(data);
+}
+
+const BOOKKEEPING_FIELDS = ['version', 'status', 'change_status', 'lineage'];
+
+export function semanticItemHash(item: Record<string, unknown>): string {
+  const projected: JsonObject = { ...item };
+  for (const field of BOOKKEEPING_FIELDS) delete projected[field];
+  return sha256Text(canonicalJson(projected));
+}
+
+function itemId(item: JsonObject, kind: ReviewItemKind): string | null {
+  const raw = kind === 'test_point' ? item['id'] : item['case_id'];
+  return typeof raw === 'string' && raw.length > 0 ? raw : null;
+}
+
+function materializeTargets(
+  runDir: string,
+  dag: string,
+  stage: HitlStage,
+): { targets: ReviewTarget[]; itemHashes: Record<string, string> } {
+  const specs = TARGETS[dag]?.[stage];
+  if (!specs) {
+    throw new ReviewError('invalid_stage', `阶段 ${stage} 不适用于 ${dag}`);
+  }
+  const targets: ReviewTarget[] = [];
+  const itemHashes: Record<string, string> = {};
+  for (const spec of specs) {
+    const path = join(runDir, 'artifacts', spec.artifact);
+    if (!existsSync(path)) {
+      throw new ReviewError('artifact_missing', `缺少评审产物：${path}`);
+    }
+    let artifact: JsonObject;
+    try {
+      artifact = loadJson(path);
+    } catch (error) {
+      throw new ReviewError(
+        'io_error',
+        `评审产物不可读：${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    const contentHash = computeContentHash(artifact);
+    let itemCount = 1;
+    if (spec.itemKind === 'artifact') {
+      itemHashes[spec.artifact] = contentHash;
+    } else {
+      const listKey =
+        spec.itemKind === 'test_point' ? 'test_points' : 'test_cases';
+      const list = artifact[listKey];
+      if (!Array.isArray(list)) {
+        throw new ReviewError('io_error', `产物缺少 ${listKey} 数组：${path}`);
+      }
+      itemCount = list.length;
+      for (const item of list) {
+        if (!isDict(item)) continue;
+        const id = itemId(item, spec.itemKind);
+        if (id === null) continue;
+        itemHashes[id] = semanticItemHash(item);
+      }
+    }
+    targets.push({
+      artifact: spec.artifact,
+      path: `artifacts/${spec.artifact}`,
+      item_kind: spec.itemKind,
+      content_hash: contentHash,
+      item_count: itemCount,
+    });
+  }
+  return { targets, itemHashes };
+}
+
+/* ------------------------------------------------------------------ */
+/* 读取与轮次                                                            */
+/* ------------------------------------------------------------------ */
+
+function reviewsDir(runDir: string): string {
+  return join(runDir, 'reviews');
+}
+
+function readAllReviews(runDir: string): {
+  records: ReviewRecord[];
+  errors: string[];
+} {
+  const directory = reviewsDir(runDir);
+  const records: ReviewRecord[] = [];
+  const errors: string[] = [];
+  if (!existsSync(directory)) return { records, errors };
+  let names: string[];
+  try {
+    names = readdirSync(directory)
+      .filter((name) => name.endsWith('.json') && !name.startsWith('.'))
+      .sort();
+  } catch (error) {
+    errors.push(
+      `reviews/: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return { records, errors };
+  }
+  for (const name of names) {
+    try {
+      records.push(validateReviewRecord(loadJson(join(directory, name))));
+    } catch (error) {
+      errors.push(
+        `${name}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  return { records, errors };
+}
+
+function newer(a: ReviewRecord, b: ReviewRecord): boolean {
+  if (a.round !== b.round) return a.round > b.round;
+  const byTime = a.created_at.localeCompare(b.created_at);
+  if (byTime !== 0) return byTime > 0;
+  return a.review_id.localeCompare(b.review_id) > 0;
+}
+
+function latestMap(records: ReviewRecord[]): Map<HitlStage, ReviewRecord> {
+  const latest = new Map<HitlStage, ReviewRecord>();
+  for (const record of records) {
+    const current = latest.get(record.stage);
+    if (!current || newer(record, current)) latest.set(record.stage, record);
+  }
+  return latest;
+}
+
+function isStaleRecord(runDir: string, record: ReviewRecord): boolean {
+  for (const target of record.targets) {
+    try {
+      if (artifactPayloadHash(runDir, target.artifact) !== target.content_hash) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+function viewOf(
+  runDir: string,
+  record: ReviewRecord,
+  latest: Map<HitlStage, ReviewRecord>,
+  computeStale: boolean,
+): ReviewView {
+  return {
+    ...record,
+    stale: computeStale ? isStaleRecord(runDir, record) : false,
+    active: latest.get(record.stage)?.review_id === record.review_id,
+  };
+}
+
+function readReview(runDir: string, id: string): ReviewRecord {
+  const path = reviewPath(runDir, id);
+  if (!existsSync(path)) {
+    throw new ReviewError('unknown_review', `未知评审：${id}`);
+  }
+  try {
+    return validateReviewRecord(loadJson(path));
+  } catch (error) {
+    throw new ReviewError(
+      'io_error',
+      `评审记录不可读：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+function compactUtc(): string {
+  return utcNow().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+}
+
+function generateReviewId(stage: HitlStage): string {
+  return `REV-${stage}-${compactUtc()}-${randomBytes(2).toString('hex')}`;
+}
+
+function locked(runDir: string): never {
+  throw new ReviewError('locked', `等待运行锁超时：${runDir}`);
+}
+
+/* ------------------------------------------------------------------ */
+/* 打开 / 读取 / 列出                                                    */
+/* ------------------------------------------------------------------ */
+
+export interface OpenReviewResult {
+  review: ReviewRecord;
+  created: boolean;
+}
+
+export function openReview(
+  runDir: string,
+  input: { stage: HitlStage; phase?: string },
+): OpenReviewResult {
+  try {
+    return runLock(runDir, { timeout: 2 }, () => {
+      const run = loadJson(join(runDir, 'run.json'));
+      const dag = typeof run['dag'] === 'string' ? run['dag'] : 'first-design';
+      const mapping = stageMapping(dag, input.stage);
+      if (!mapping) {
+        throw new ReviewError(
+          'invalid_stage',
+          `阶段 ${input.stage} 不适用于 ${dag}`,
+        );
+      }
+      const hitl = runHitl(run);
+      if (!hitl || hitl[input.stage] !== true) {
+        throw new ReviewError(
+          'invalid_stage',
+          `阶段 ${input.stage} 未启用人工评审`,
+        );
+      }
+      if (input.phase !== undefined && input.phase !== mapping.phase) {
+        throw new ReviewError(
+          'invalid_request',
+          `阶段 ${input.stage} 的评审 phase 应为 ${mapping.phase}，得到 ${input.phase}`,
+        );
+      }
+      if (!gatePassed(run, mapping.gate)) {
+        throw new ReviewError(
+          'gate_not_passed',
+          `技术门禁 ${mapping.gate} 尚未通过`,
+        );
+      }
+
+      const { records } = readAllReviews(runDir);
+      const latest = latestMap(records);
+      const existing = latest.get(input.stage) ?? null;
+
+      if (existing && existing.status !== 'cancelled') {
+        const current = materializeTargets(runDir, dag, input.stage);
+        const recorded = new Map(
+          existing.targets.map((target) => [target.artifact, target.content_hash]),
+        );
+        const changed = current.targets.some(
+          (target) => recorded.get(target.artifact) !== target.content_hash,
+        );
+        if (changed) {
+          throw new ReviewError(
+            'reopen_required',
+            `评审 ${existing.review_id} 打开后产物已变化，请使用 reopen-review`,
+            existing,
+          );
+        }
+        return { review: existing, created: false };
+      }
+
+      for (const [stage, record] of latest) {
+        if (stage === input.stage) continue;
+        if (record.status === 'open' || record.status === 'changes_requested') {
+          throw new ReviewError(
+            'another_review_open',
+            `阶段 ${stage} 仍有未完成评审：${record.review_id}`,
+            record,
+          );
+        }
+      }
+
+      const { targets, itemHashes } = materializeTargets(
+        runDir,
+        dag,
+        input.stage,
+      );
+      const meta = {
+        run_id: String(run['run_id'] ?? ''),
+        project_id: String(run['project_id'] ?? ''),
+      };
+      if (!meta.run_id || !meta.project_id) {
+        throw new ReviewError('invalid_request', 'run.json 缺少 run_id/project_id');
+      }
+
+      let reviewId = generateReviewId(input.stage);
+      while (existsSync(reviewPath(runDir, reviewId))) {
+        reviewId = generateReviewId(input.stage);
+      }
+
+      const record: ReviewRecord = {
+        schema_version: '1.0',
+        review_id: reviewId,
+        run_id: meta.run_id,
+        project_id: meta.project_id,
+        dag,
+        stage: input.stage,
+        phase: mapping.phase,
+        round: existing ? existing.round + 1 : 1,
+        previous_review_id: existing ? existing.review_id : null,
+        status: 'open',
+        targets,
+        item_hashes: itemHashes,
+        marks: [],
+        changed_items: [],
+        created_at: utcNow(),
+        created_by: 'local:session',
+        submitted_at: null,
+        submitted_by: null,
+        approved_at: null,
+        approved_by: null,
+        cancelled_at: null,
+        cancel_reason: null,
+      };
+      validateReviewRecord(record);
+      writeJsonAtomic(reviewPath(runDir, reviewId), record);
+      updatePhase(runDir, mapping.phase, 'awaiting_review');
+      emitEvent(runDir, 'review_opened', {
+        phase: mapping.phase,
+        review_id: reviewId,
+        stage: input.stage,
+        status: 'open',
+        message: `评审已打开：${input.stage}`,
+      });
+      return { review: record, created: true };
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) locked(runDir);
+    throw error;
+  }
+}
+
+export function getReview(
+  runDir: string,
+  input: { id?: string; stage?: HitlStage },
+): ReviewView {
+  const hasId = input.id !== undefined;
+  const hasStage = input.stage !== undefined;
+  if (hasId === hasStage) {
+    throw new ReviewError('invalid_request', '必须且只能提供 id 或 stage');
+  }
+  if (hasId) {
+    const record = readReview(runDir, input.id as string);
+    const { records } = readAllReviews(runDir);
+    const latest = latestMap(records);
+    return viewOf(runDir, record, latest, true);
+  }
+  const { records } = readAllReviews(runDir);
+  const latest = latestMap(records);
+  const record = latest.get(input.stage as HitlStage);
+  if (!record) {
+    throw new ReviewError(
+      'unknown_review',
+      `阶段 ${String(input.stage)} 没有评审记录`,
+    );
+  }
+  return viewOf(runDir, record, latest, true);
+}
+
+export interface ListReviewsResult {
+  items: ReviewView[];
+  errors: string[];
+}
+
+export function listReviews(
+  runDir: string,
+  options: {
+    stage?: HitlStage;
+    status?: ReviewStatus | 'all';
+    allRounds?: boolean;
+  } = {},
+): ListReviewsResult {
+  const { records, errors } = readAllReviews(runDir);
+  const latest = latestMap(records);
+  let selected = options.allRounds
+    ? records
+    : Array.from(latest.values());
+  if (options.stage) {
+    selected = selected.filter((record) => record.stage === options.stage);
+  }
+  if (options.status && options.status !== 'all') {
+    selected = selected.filter((record) => record.status === options.status);
+  }
+  const items = selected
+    .map((record) => viewOf(runDir, record, latest, false))
+    .sort(
+      (a, b) =>
+        a.created_at.localeCompare(b.created_at) ||
+        a.review_id.localeCompare(b.review_id),
+    );
+  return { items, errors };
 }
