@@ -1,6 +1,8 @@
 const runDir = args.run_dir
 const prompts = args.prompts || {}
 const maxParallel = Math.max(1, Number(args.max_parallel) || 4)
+// 可选的受控 worker pool 分支；默认关闭，旧 run 行为完全不变。
+const envelopeMode = args.envelope_mode === true
 const gates = {}
 
 const common = `
@@ -185,15 +187,52 @@ const pass1Promise = (async () => {
   return await ask('A8-pass1', sanitizePrompt)
 })()
 
-for (const batch of chunk(chunks, cap)) {
-  phase('A6 分片用例')
-  const results = await parallel(
-    batch.map((item) => () => ask(`A6:${item.shard_id}`, chunkPrompt(item))),
+if (envelopeMode) {
+  phase('A6 信封用例')
+  const taskEnvelopes = chunks.map((item) => ({
+    envelope_id: `env-A6-${item.shard_id}`,
+    run_id: String(runDir).split(/[\\/]/).filter(Boolean).pop() || 'RUN',
+    stage: 'A6',
+    task_id: item.shard_id,
+    kind: 'task',
+    from_role: 'reducer',
+    to_topic: 'module-case-designer',
+    correlation_id: `A6:${item.shard_id}`,
+    idempotency_key: `A6:${item.shard_id}`,
+    attempt: 0,
+    created_at: new Date().toISOString(),
+    payload: {
+      shard_id: item.shard_id,
+      module: item.module || 'unassigned',
+      ids: item.ids || [],
+      case_id_prefix: item.case_id_prefix,
+    },
+  }))
+  const envelopeResult = parseJson(
+    await ask(
+      'A6-envelope',
+      `${common}\n调用 atd_run_case_workers 工具，参数 ` +
+        `run_dir=${runDir}、stage=A6、max_workers=${cap}；` +
+        `prompt 使用下面的角色说明，tasks 使用下面的信封数组。` +
+        `每个 worker 按信封 payload 把本分片用例写到 ` +
+        `artifacts/cases/<shard_id>.json。\n角色说明：\n${rolePrompt('a6')}\n` +
+        `信封：\n${JSON.stringify(taskEnvelopes)}\n` +
+        `全部成功返回 {"status":"pass","completed":[],"failed":[]}；` +
+        `任一失败返回 {"status":"fail","blockers":[...]}。`,
+    ),
   )
-  results.forEach((text, index) => {
-    requirePass(parseJson(text), `A6:${batch[index].shard_id}`)
-  })
-  log(`已完成 ${batch.length} 个用例分片`)
+  requirePass(envelopeResult, 'A6-envelope')
+} else {
+  for (const batch of chunk(chunks, cap)) {
+    phase('A6 分片用例')
+    const results = await parallel(
+      batch.map((item) => () => ask(`A6:${item.shard_id}`, chunkPrompt(item))),
+    )
+    results.forEach((text, index) => {
+      requirePass(parseJson(text), `A6:${batch[index].shard_id}`)
+    })
+    log(`已完成 ${batch.length} 个用例分片`)
+  }
 }
 
 requirePass(parseJson(await pass1Promise), 'A8-pass1')
