@@ -105,6 +105,8 @@ E-G3 通过后，不要直接宣布完成；改用 `/automation-review --run-dir
 - 由独立评审员写 `automation-review-report.json`；
 - 再运行 `check-automation-gate --gate E-G4` 判定评审是否成立。
 - E-G4 失败时报告阻断并停止，不得把评审标记为通过。
+- 发布（`publish-automation-code` + `E-G5`）是 E-G4 之后的**独立显式步骤**，不在本命令内
+  自动执行；本命令只负责预检、执行与 E-G3 证据。
 
 ## 关于 mock（仅 conformance）
 

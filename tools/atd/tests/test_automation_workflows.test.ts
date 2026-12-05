@@ -150,6 +150,7 @@ test('automation workflow file references the expected atd tools', () => {
     'atd_execute_automation',
     'atd_analyze_flakes',
     'atd_automation_review_input',
+    'atd_publish_automation_code',
   ]) {
     assert.ok(source.includes(name), name);
   }

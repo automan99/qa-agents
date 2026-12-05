@@ -174,6 +174,14 @@ export function apply(ctx) {
           type: 'boolean',
           description: '是否运行 E11 自动化评审与 E-G4，默认 true',
         },
+        publish: {
+          type: 'boolean',
+          description: '是否运行 E12 发布与 E-G5，默认 false',
+        },
+        target_root: {
+          type: 'string',
+          description: 'publish=true 时的目标仓库根目录',
+        },
         code_root: {
           type: 'string',
           description: '可选代码根目录，默认 <run_dir>/workspace/code',

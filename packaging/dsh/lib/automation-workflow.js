@@ -87,6 +87,8 @@ export async function runAutomationWorkflow(ctx, exec, args) {
       provider: args.provider ?? 'mock-pytest',
       automation: args.automation !== false,
       review: args.review !== false,
+      publish: args.publish === true,
+      target_root: args.target_root,
       code_root: args.code_root,
       max_parallel: args.max_parallel ?? 4,
       prompts,

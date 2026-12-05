@@ -27,7 +27,7 @@
    `ctx.hooks.register` 作为回退。注册已在 DSH `0.2.2-rc.5` 上验证
    （`apply()` 注册了 2 个 hook）；从 handler 抛出异常是拒绝执行还是仅记录日志仍未验证。
 7. 已在隔离 `DSH_HOME` 中使用 DSH `0.2.2-rc.5` 验证插件包组合
-   （`--dump-config` + 真实 `apply()`；当前 registry 为 77 个工具、67 个技能、2 个 hook、7 个工作流工具）。
+   （`--dump-config` + 真实 `apply()`；当前 registry 为 78 个工具、67 个技能、2 个 hook、7 个工作流工具）。
    `atd_console` 加入后需重跑一次宿主级 `apply()`。参见
    `evaluation/dsh-live-verification.md`。
 8. 当缺少 `ctx.tools`/`ctx.skills` 时，插件包现在采用默认拒绝（fail closed）策略

@@ -11,9 +11,11 @@ argument-hint: --run-dir <run> [--baseline-dir DIR] [--project NAME] [--task ID]
 它是 E1–E7 的工具等价物，但**不执行任何测试**：
 
 - 生成代码只写入 run-local staging workspace（默认 `<run_dir>/workspace/code`），
-  **不写入目标仓库**。
-- 发布（E-G5）不属于本命令；是否、何时把代码迁入目标仓库由后续阶段决定。
-- 本命令在静态校验和门禁后停止。**本地 pytest 执行已可通过 `/automation-run` 进行**
+  **默认不写入目标仓库**。
+- 发布（E-G5）是独立、显式的最后一步：`publish-automation-code` 默认 dry-run，
+  只有显式 `--apply` 才复制文件到目标仓库；是否发布由用户决定（见第 10 步）。
+- 本命令默认在静态校验和门禁后停止；只有用户明确要求发布时才继续第 10 步。
+  **本地 pytest 执行已可通过 `/automation-run` 进行**
   （需 Python + pytest 运行时）；`lingce` 与 browser/desktop/mcp 场景仍未接线。
   报告时不得在静态链里声称测试已运行或通过。
 
@@ -215,6 +217,42 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" scaffold-incremental-automation \
 - 报告时只能写“受影响文件已更新、未受影响文件保持不变、移除用例的文件已删除”；
   不得声称未受影响代码被重新生成或重新校验，也不得声称测试已运行。
 
+## 10. 发布到目标仓库（E12 / E-G5）
+
+E-G4 通过后，如果用户要求把代码迁入目标仓库，执行显式发布步骤：
+
+```bash
+# 1. 默认 dry-run：只计算发布记录，不写目标仓库
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" publish-automation-code \
+  --run-dir "<run_dir>" \
+  --target-root "<repo>" \
+  --json
+
+# 2. 用户确认后显式 apply
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" publish-automation-code \
+  --run-dir "<run_dir>" \
+  --target-root "<repo>" \
+  --apply \
+  --json
+
+# 3. 发布记录落盘后计算 E-G5
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
+  --gate E-G5 \
+  --run-dir "<run_dir>" \
+  --json
+```
+
+- 发布是**显式**步骤：默认 dry-run，只有 `--apply` 才复制文件；`--target-root`
+  缺省时沿用 `automation-plan-ir.target_root`。
+- 发布记录写 `artifacts/publish-record-ir.json`；输出包含 `record_path`、`applied`、
+  `copied` / `skipped` / `conflicts`。
+- 发布**拒绝冲突**：目标文件已存在且内容不同（哈希不一致）时不覆盖，命令退出码为 1，
+  既有文件保持原样。只有内容完全相同的文件会记为 `skipped`。
+- 源文件哈希与 `code-manifest.json` 不一致时拒绝发布；发布失败不改动目标仓库。
+- E-G5 要求 E-G1..E-G4 或 E-C-G1..E-C-G4 全部通过、评审通过、发布记录已 `apply`、
+  目标哈希未漂移；dry-run 记录会让 E-G5 失败。
+- 不要用 `cp` / `rsync` / 手工复制绕过 `publish-automation-code`，也不要手工改发布记录。
+
 ## 最终报告
 
 报告：
@@ -226,5 +264,6 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" scaffold-incremental-automation \
 - `sync-automation-code` 的更新/未变数量，以及 `code-manifest.json` 中已实现与仍为
   stub 的产物数量；
 - `validate-code` 的状态，E-G1 与 E-G2 的状态及阻断/警告；
-- 明确写出：代码只在 staging workspace，**没有发布到目标仓库**，本命令**没有执行任何测试**；
-  执行本地 pytest 请用 `/automation-run`（需 Python + pytest），发布（E-G5）仍未接线。
+- 明确写出：代码只在 staging workspace；**默认没有发布到目标仓库**。若执行了第 10 步，
+  写明 `publish-record-ir.json` 的路径、`applied` 状态与 E-G5 结论，并说明这是显式发布。
+  本命令**没有执行任何测试**；执行本地 pytest 请用 `/automation-run`（需 Python + pytest）。

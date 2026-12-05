@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.17",
+  "contract_version": "1.18",
   "tools": [
     {
       "name": "atd.init_run",
@@ -269,6 +269,8 @@
       "inputs": ["gate", "run_dir", "allow_mock?", "allow_flaky?"],
       "outputs": [
         "gates/E-G1.json or gates/E-G2.json or gates/E-G3.json or gates/E-G4.json",
+        "gates/E-C-G1.json or gates/E-C-G2.json or gates/E-C-G3.json or gates/E-C-G4.json",
+        "gates/E-G5.json",
         "gate result"
       ]
     },
@@ -373,6 +375,12 @@
       "argv": ["node", "tools/atd/cli.js", "build-automation-coverage"],
       "inputs": ["run_dir"],
       "outputs": ["automation-coverage-ir.json"]
+    },
+    {
+      "name": "atd.publish_automation_code",
+      "argv": ["node", "tools/atd/cli.js", "publish-automation-code"],
+      "inputs": ["run_dir", "target_root?", "apply?"],
+      "outputs": ["publish-record-ir.json"]
     }
   ]
 }

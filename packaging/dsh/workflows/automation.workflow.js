@@ -144,7 +144,36 @@ if (reviewEnabled) {
   notes.push('review=false，跳过 E11 评审与 E-G4 门禁。')
 }
 
-notes.push('E3.5 environment-profile 尚未接入工具平面；E-G5 与发布（E12）尚未实现。')
+const publishEnabled = args.publish === true
+const targetRoot = args.target_root
+if (publishEnabled) {
+  if (!targetRoot) {
+    gates.E_G5 = 'pending'
+    notes.push('publish=true 但缺少 target_root，跳过 E12 发布与 E-G5。')
+  } else {
+    phase('E12 封存与发布')
+    const e5 = requirePass(
+      parseJson(
+        await ask(
+          'E12',
+          `${common}\n先调用 atd_publish_automation_code --run-dir ${runDir} ` +
+            `--target-root ${targetRoot} --apply，` +
+            `然后调用 atd_check_automation_gate --gate E-G5 --run-dir ${runDir}。` +
+            `返回 {"gate":"E-G5","status":"pass|fail","blockers":[]}。`,
+        ),
+      ),
+      'E12',
+    )
+    gates.E_G5 = e5.gate || 'E-G5'
+  }
+} else {
+  gates.E_G5 = 'pending'
+  notes.push(
+    'publish=false，跳过 E12 发布与 E-G5；需要时显式运行 publish-automation-code。',
+  )
+}
+
+notes.push('E3.5 environment-profile 尚未接入工具平面。')
 
 return {
   status: 'completed',
