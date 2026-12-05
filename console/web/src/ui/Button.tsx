@@ -9,16 +9,17 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT: Record<ButtonVariant, string> = {
-  primary: 'bg-[var(--accent)] text-white hover:opacity-90',
+  primary:
+    'bg-[var(--accent)] text-white shadow-[0_1px_2px_rgba(0,0,0,0.12)] hover:brightness-110',
   secondary:
-    'border border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
+    'border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text)] hover:bg-[var(--surface-muted)]',
   ghost:
     'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]',
 };
 
 const SIZE: Record<ButtonSize, string> = {
-  sm: 'px-2.5 py-1 text-xs',
-  md: 'px-3.5 py-2 text-sm',
+  sm: 'h-8 px-3 text-[12px]',
+  md: 'h-10 px-4 text-[13px]',
 };
 
 export function Button({
@@ -32,7 +33,7 @@ export function Button({
     <button
       type={type}
       className={[
-        'inline-flex items-center justify-center gap-1.5 rounded-[var(--radius)] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-full font-medium tracking-[-0.005em] transition-[background-color,color,filter] disabled:cursor-not-allowed disabled:opacity-50',
         VARIANT[variant],
         SIZE[size],
         className,

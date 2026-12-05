@@ -14,6 +14,16 @@
 
 工具面调用优先使用 `cli.js` / `dist/cli.js` / `cli.ts`。
 
+## 主题
+
+- **默认深色**；右上角太阳/月亮按钮切换浅色。选择写入 `localStorage` 的 `atd-theme`。
+- 浅色是同一套 token 的可选映射，不是独立样式；所有页面共享同一组变量。
+- token 定义在 `console/web/src/styles.css`：`--canvas`、`--surface`、`--surface-2`、
+  `--border`、`--text`、`--text-muted`、`--accent`、`--accent-ink`、`--track` 等。
+- 字体为 Inter Variable 与 JetBrains Mono，随前端构建本地打包，不依赖外网。
+- 指引页的流水线是横向轨道：上方为阶段与门禁节点，轨道下方是「阶段职责」表和
+  「门禁检查」说明。
+
 ## 开发
 
 ```bash

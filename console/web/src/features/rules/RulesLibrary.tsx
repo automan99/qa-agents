@@ -121,8 +121,20 @@ export function RulesLibrary({ onEdit }: RulesLibraryProps) {
   }
 
   const columns: DataTableColumn<RuleView>[] = [
-    { key: 'id', header: 'ID' },
-    { key: 'name', header: '名称' },
+    {
+      key: 'id',
+      header: 'ID',
+      render: (rule) => (
+        <span className="whitespace-nowrap font-mono text-[11px]">
+          {rule.id}
+        </span>
+      ),
+    },
+    {
+      key: 'name',
+      header: '名称',
+      render: (rule) => <span className="text-[12.5px]">{rule.name}</span>,
+    },
     {
       key: 'scope',
       header: '范围',
@@ -133,9 +145,17 @@ export function RulesLibrary({ onEdit }: RulesLibraryProps) {
     {
       key: 'type',
       header: '类型',
-      render: (rule) => typeLabel(rule.type),
+      render: (rule) => (
+        <span className="whitespace-nowrap text-[12.5px]">
+          {typeLabel(rule.type)}
+        </span>
+      ),
     },
-    { key: 'priority', header: '优先级' },
+    {
+      key: 'priority',
+      header: '优先级',
+      render: (rule) => <span className="tabular-nums">{rule.priority}</span>,
+    },
     {
       key: 'enabled',
       header: '状态',
@@ -155,7 +175,15 @@ export function RulesLibrary({ onEdit }: RulesLibraryProps) {
         </Badge>
       ),
     },
-    { key: 'file', header: '文件' },
+    {
+      key: 'file',
+      header: '文件',
+      render: (rule) => (
+        <span className="whitespace-nowrap font-mono text-[10.5px] text-[var(--text-muted)]">
+          {rule.file}
+        </span>
+      ),
+    },
   ];
 
   if (onEdit) {

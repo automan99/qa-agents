@@ -10,11 +10,11 @@ export function EmptyState({ title, description, action }: EmptyStateProps) {
   return (
     <div
       role="status"
-      className="flex flex-col items-center justify-center gap-2 rounded-[var(--radius)] border border-dashed border-[var(--border)] bg-[var(--surface)] px-6 py-12 text-center"
+      className="flex flex-col items-center justify-center gap-2 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-6 py-14 text-center"
     >
-      <h3 className="text-base font-semibold">{title}</h3>
+      <h3 className="text-[15px] font-semibold tracking-[-0.01em]">{title}</h3>
       {description ? (
-        <p className="max-w-lg text-sm text-[var(--text-muted)]">
+        <p className="max-w-lg text-[13px] leading-relaxed text-[var(--text-muted)]">
           {description}
         </p>
       ) : null}

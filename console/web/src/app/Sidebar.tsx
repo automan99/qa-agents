@@ -1,8 +1,19 @@
+import {
+  BookOpen,
+  Compass,
+  Layers,
+  ListChecks,
+  Play,
+  Settings2,
+  Users,
+} from 'lucide-react';
+import type { ComponentType } from 'react';
 import { NavLink } from 'react-router-dom';
 
 interface NavItem {
   to: string;
   label: string;
+  icon: ComponentType<{ size?: number; strokeWidth?: number }>;
 }
 
 interface NavGroup {
@@ -13,64 +24,90 @@ interface NavGroup {
 const GROUPS: NavGroup[] = [
   {
     label: '概览',
-    items: [{ to: '/', label: '指引' }],
+    items: [{ to: '/', label: '指引', icon: Compass }],
   },
   {
     label: '运行',
-    items: [{ to: '/runs', label: '运行列表' }],
+    items: [{ to: '/runs', label: '运行列表', icon: Play }],
   },
   {
     label: '资产',
     items: [
-      { to: '/artifacts', label: '产物库' },
-      { to: '/agents', label: '代理' },
-      { to: '/skills', label: '技能' },
-      { to: '/rules', label: '规则' },
+      { to: '/artifacts', label: '产物库', icon: Layers },
+      { to: '/agents', label: '代理', icon: Users },
+      { to: '/skills', label: '技能', icon: BookOpen },
+      { to: '/rules', label: '规则', icon: ListChecks },
     ],
   },
 ];
 
 function linkClass({ isActive }: { isActive: boolean }): string {
   return [
-    'block rounded-[var(--radius)] px-3 py-2 text-sm transition-colors',
+    'inline-flex h-[34px] items-center gap-2.5 rounded-[9px] border px-2.5 text-[13px] transition-colors',
     isActive
-      ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
-      : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]',
+      ? 'border-[var(--border)] bg-[var(--surface)] font-medium text-[var(--text)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+      : 'border-transparent text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]',
   ].join(' ');
+}
+
+function NavRow({ item }: { item: NavItem }) {
+  const Icon = item.icon;
+  return (
+    <NavLink to={item.to} end={item.to === '/'} className={linkClass}>
+      <Icon aria-hidden="true" size={16} strokeWidth={1.6} />
+      <span className="truncate">{item.label}</span>
+    </NavLink>
+  );
 }
 
 export function Sidebar() {
   return (
-    <aside className="flex w-[var(--sidebar-width)] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)]">
-      <div className="px-4 py-4">
-        <p className="text-sm font-semibold">ATD Console</p>
-        <p className="text-xs text-[var(--text-muted)]">验收测试设计</p>
+    <aside className="sticky top-0 flex h-screen w-[var(--sidebar-width)] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] px-3 py-4">
+      <div className="flex items-center gap-2.5 px-2 pb-5">
+        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-[var(--accent)] text-[13px] font-semibold text-white">
+          A
+        </div>
+        <div className="min-w-0">
+          <p className="truncate text-[13px] font-semibold tracking-[-0.01em]">
+            ATD
+          </p>
+          <p className="truncate text-[10.5px] text-[var(--text-muted)]">
+            本地实例
+          </p>
+        </div>
       </div>
-      <nav aria-label="主导航" className="flex flex-1 flex-col gap-6 p-4">
+
+      <nav aria-label="主导航" className="flex flex-1 flex-col gap-5">
         {GROUPS.map((group) => (
           <div key={group.label}>
-            <p className="px-3 text-xs font-semibold tracking-wide text-[var(--text-muted)]">
+            <p className="px-2.5 pb-1.5 text-[10px] font-medium tracking-[0.04em] text-[var(--text-faint)]">
               {group.label}
             </p>
-            <ul className="mt-2 space-y-1">
+            <ul className="flex flex-col gap-0.5">
               {group.items.map((item) => (
                 <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    end={item.to === '/'}
-                    className={linkClass}
-                  >
-                    {item.label}
-                  </NavLink>
+                  <NavRow item={item} />
                 </li>
               ))}
             </ul>
           </div>
         ))}
-        <div className="mt-auto border-t border-[var(--border)] pt-4">
-          <NavLink to="/settings" className={linkClass}>
-            设置
+        <div className="mt-auto border-t border-[var(--border)] pt-3">
+          <NavLink
+            to="/settings"
+            className={linkClass}
+            aria-label="设置"
+          >
+            <Settings2 aria-hidden="true" size={16} strokeWidth={1.6} />
+            <span className="truncate">设置</span>
           </NavLink>
+          <div className="mt-2 flex items-center gap-2 px-2.5 py-1 text-[10.5px] text-[var(--text-muted)]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />
+            <span>本地实例</span>
+            <span className="ml-auto grid h-6 w-6 place-items-center rounded-full bg-[var(--text)] text-[9px] font-semibold text-[var(--bg)]">
+              AT
+            </span>
+          </div>
         </div>
       </nav>
     </aside>

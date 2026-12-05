@@ -14,7 +14,7 @@ export function Tabs({ tabs, value, onChange }: TabsProps) {
     <div
       role="tablist"
       aria-label="选项卡"
-      className="flex flex-wrap gap-1 border-b border-[var(--border)] pb-1"
+      className="inline-flex flex-wrap gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] p-1"
     >
       {tabs.map((tab) => {
         const active = tab.id === value;
@@ -26,10 +26,10 @@ export function Tabs({ tabs, value, onChange }: TabsProps) {
             aria-selected={active}
             onClick={() => onChange(tab.id)}
             className={[
-              'rounded-[var(--radius)] px-3 py-1.5 text-sm transition-colors',
+              'rounded-full px-3.5 py-1.5 text-[12.5px] transition-colors',
               active
-                ? 'bg-[var(--accent-soft)] font-medium text-[var(--accent)]'
-                : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]',
+                ? 'bg-[var(--surface)] font-medium text-[var(--text)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text)]',
             ].join(' ')}
           >
             {tab.label}

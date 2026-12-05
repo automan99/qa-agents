@@ -48,7 +48,15 @@ function artifactHref(run: RunListItem): string {
 }
 
 const COLUMNS = [
-  { key: 'runId', header: '运行' },
+  {
+    key: 'runId',
+    header: '运行',
+    render: (run: RunListItem) => (
+      <span className="whitespace-nowrap font-mono text-[11.5px]">
+        {run.runId}
+      </span>
+    ),
+  },
   { key: 'projectId', header: '项目' },
   { key: 'dag', header: 'DAG' },
   {

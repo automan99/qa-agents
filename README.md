@@ -91,6 +91,8 @@ node console/dist/main.js --root .atd --rules-root ./rules
 
 运行数据只读；决策回答是受控例外：控制台通过工具面 `answer-decision` 写入人工回答，不写门禁、生命周期或产物。
 
+界面默认深色，右上角可切换浅色；主题 token 与字体在 `console/web/src/styles.css`。
+
 开发模式：`npm --prefix console run dev` 和 `npm --prefix console/web run dev`（Vite 代理 `/api` 到 `127.0.0.1:5174`）。实例信息写入 `.atd/console.json`（权限 0600），正常退出时删除。
 
 ## 测试
