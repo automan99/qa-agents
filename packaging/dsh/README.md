@@ -33,7 +33,7 @@ dsh plugin --profile desktop add ./dist/dsh
 ## 验证状态
 
 Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
-`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 57 个工具、59 个技能、
+`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 60 个工具、59 个技能、
 2 个 pre-tool-use hook（`atd_console` 加入后需重跑宿主级 `apply()`）。由模型驱动的工作流运行和 hook
 拒绝行为仍未验证。完整复现步骤见 `evaluation/dsh-live-verification.md`。
 

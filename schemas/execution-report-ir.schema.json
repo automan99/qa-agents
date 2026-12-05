@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "execution-report-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": ["artifact_type", "runs"],
+      "properties": {
+        "artifact_type": { "const": "execution_report_ir" },
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "run_id",
+              "adapter",
+              "adapter_version",
+              "engine",
+              "engine_version",
+              "env_fingerprint",
+              "code_manifest_hash",
+              "started_at",
+              "finished_at",
+              "results",
+              "artifacts",
+              "metadata"
+            ],
+            "properties": {
+              "run_id": { "type": "string", "pattern": "^RUN-[A-Za-z0-9._-]+$" },
+              "adapter": { "type": "string", "minLength": 1 },
+              "adapter_version": { "type": "string", "minLength": 1 },
+              "engine": { "const": "pytest" },
+              "engine_version": { "type": ["string", "null"] },
+              "env_fingerprint": { "type": ["string", "null"] },
+              "code_manifest_hash": {
+                "type": ["string", "null"],
+                "pattern": "^sha256:[a-f0-9]{64}$"
+              },
+              "started_at": { "type": "string", "minLength": 1 },
+              "finished_at": { "type": "string", "minLength": 1 },
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "case_id",
+                    "code_artifact",
+                    "status",
+                    "duration_ms",
+                    "failure_category",
+                    "skip_reason",
+                    "message",
+                    "evidence",
+                    "retry_of"
+                  ],
+                  "properties": {
+                    "case_id": { "type": "string", "minLength": 1 },
+                    "code_artifact": { "type": "string" },
+                    "status": {
+                      "enum": ["passed", "failed", "skipped", "error", "blocked"]
+                    },
+                    "duration_ms": { "type": "number", "minimum": 0 },
+                    "failure_category": {
+                      "enum": [
+                        "environment",
+                        "case_defect",
+                        "sut_bug",
+                        "capability_missing",
+                        "code_defect",
+                        "other",
+                        null
+                      ]
+                    },
+                    "skip_reason": { "type": ["string", "null"] },
+                    "message": { "type": ["string", "null"] },
+                    "evidence": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["kind", "path", "hash"],
+                        "properties": {
+                          "kind": { "type": "string" },
+                          "path": { "type": "string" },
+                          "hash": { "type": ["string", "null"] }
+                        },
+                        "additionalProperties": true
+                      }
+                    },
+                    "retry_of": { "type": ["string", "null"] },
+                    "classified_by": { "const": "tool_plane" }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "artifacts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["kind", "path", "hash"],
+                  "properties": {
+                    "kind": { "type": "string" },
+                    "path": { "type": "string" },
+                    "hash": { "type": ["string", "null"] }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "metadata": { "type": "object" }
+            },
+            "additionalProperties": true
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  ]
+}

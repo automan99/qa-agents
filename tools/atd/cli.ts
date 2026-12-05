@@ -58,6 +58,16 @@ import {
 import { buildDocumentDiffIr } from './doc_diff.js';
 import { buildDocumentIr, buildInterfaceIr, extractText } from './documents.js';
 import { evaluate_run } from './evaluate.js';
+import { MockExecutionAdapter } from './execution_mock.js';
+import { preflightExecution } from './execution_preflight.js';
+import { PytestLocalAdapter } from './execution_pytest.js';
+import { checkExecutionGate, recordExecution } from './execution_record.js';
+import type {
+  ExecutionAdapter,
+  ExecutionCaseResult,
+  ExecutionPlanItem,
+  RawExecutionResult,
+} from './execution_types.js';
 import { EVENT_KINDS, emitEvent } from './events.js';
 import { checkGate } from './gate.js';
 import { buildImpactIr } from './impact.js';
@@ -2063,13 +2073,262 @@ function _cmd_validate_code(args: Args): number {
   return result.status === 'pass' ? 0 : 1;
 }
 
+const EXECUTION_PLAN_PATH = join('artifacts', 'automation-plan-ir.json');
+
+type MockResultEntry = {
+  case_id: string;
+  status: ExecutionCaseResult['status'];
+  failure_category?: ExecutionCaseResult['failure_category'];
+  skip_reason?: string | null;
+  message?: string | null;
+  duration_ms?: number;
+};
+
+function _buildExecutionAdapter(provider: string): ExecutionAdapter {
+  if (provider === 'mock-pytest') return new MockExecutionAdapter();
+  if (provider === 'pytest-local') return new PytestLocalAdapter();
+  throw new ValueError(`未知的执行 provider：${provider}`);
+}
+
+/** 读取任意 JSON（对象或数组）；`loadJson` 只接受对象，原始结果可能是数组。 */
+function _readJsonAny(path: string): unknown {
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    throw new ValueError(`无法读取 ${path}：${errText(error)}`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new ValueError(`${path}：JSON 无效（${errText(error)}）`);
+  }
+}
+
+/** codeRoot：显式参数 > automation-plan-ir.code_root > <runDir>/workspace/code。 */
+function _resolveExecutionCodeRoot(runDir: string, value: unknown): string {
+  const explicit = _optionalCodeRoot(value);
+  if (explicit !== undefined) return explicit;
+  const planPath = join(runDir, EXECUTION_PLAN_PATH);
+  if (isFile(planPath)) {
+    const plan = loadJson(planPath);
+    const codeRoot = plan['code_root'];
+    if (typeof codeRoot === 'string' && codeRoot.trim() !== '') {
+      return resolve(runDir, codeRoot);
+    }
+  }
+  return join(runDir, 'workspace', 'code');
+}
+
+function _loadExecutionPlan(runDir: string): Obj {
+  const planPath = join(runDir, EXECUTION_PLAN_PATH);
+  if (!isFile(planPath)) {
+    throw new ValueError(`缺少 automation-plan-ir：${planPath}`);
+  }
+  const plan = loadJson(planPath);
+  if (!Array.isArray(plan['items'])) {
+    throw new ValueError(`automation-plan-ir 缺少 items 数组：${planPath}`);
+  }
+  return plan;
+}
+
+function _parseMockResults(path: string): MockResultEntry[] {
+  const data = _readJsonAny(path);
+  let list: unknown[];
+  if (Array.isArray(data)) {
+    list = data;
+  } else if (isDict(data) && Array.isArray(data['results'])) {
+    list = data['results'] as unknown[];
+  } else {
+    throw new ValueError(
+      `mock-results 必须是 JSON 数组或 {results:[...]}：${path}`,
+    );
+  }
+  return list.filter(isDict) as unknown as MockResultEntry[];
+}
+
+function _statusCounts(results: unknown[]): Record<string, number> {
+  const counts: Record<string, number> = {
+    passed: 0,
+    failed: 0,
+    skipped: 0,
+    error: 0,
+    blocked: 0,
+  };
+  for (const result of results) {
+    if (!isDict(result)) continue;
+    const status = String(result['status'] ?? '');
+    if (status in counts) counts[status] += 1;
+  }
+  return counts;
+}
+
+function _cmd_preflight_execution(args: Args): number {
+  const runDir = String(args.run_dir);
+  const provider = String(args.provider ?? 'pytest-local');
+  try {
+    const adapter = _buildExecutionAdapter(provider);
+    const codeRoot = _resolveExecutionCodeRoot(runDir, args.code_root);
+    const { reportPath, result } = preflightExecution({
+      runDir,
+      codeRoot,
+      adapter,
+    });
+
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          {
+            report_path: reportPath,
+            provider: result.provider,
+            status: result.status,
+            blocking: result.blocking,
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`预检：provider=${result.provider} status=${result.status}`);
+      if (result.blocking.length > 0) {
+        console.log(`阻断：${result.blocking.join(', ')}`);
+      }
+      console.log(reportPath);
+    }
+    return result.status === 'pass' ? 0 : 1;
+  } catch (error) {
+    console.error(`preflight-execution：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_execute_automation(args: Args): number {
+  const runDir = String(args.run_dir);
+  // 默认 mock-pytest 只用于契约/门禁演示；真实执行必须显式 --provider pytest-local。
+  const provider = String(args.provider ?? 'mock-pytest');
+  try {
+    const plan = _loadExecutionPlan(runDir);
+    const adapter = _buildExecutionAdapter(provider);
+    const codeRoot = _resolveExecutionCodeRoot(runDir, args.code_root);
+
+    // 预检失败时 fail closed：不写执行报告，也不声称已执行。
+    const preflight = preflightExecution({ runDir, codeRoot, adapter });
+    if (preflight.result.status !== 'pass') {
+      console.error('执行预检未通过，已停止（未写入执行报告）：');
+      for (const blocker of preflight.result.blocking) {
+        console.error(`  阻断：${blocker}`);
+      }
+      return 1;
+    }
+
+    let mockResults: MockResultEntry[] | undefined;
+    if (provider === 'mock-pytest' && args.mock_results) {
+      mockResults = _parseMockResults(String(args.mock_results));
+    }
+    const timeoutMs =
+      args.timeout_ms === undefined ? undefined : Number(args.timeout_ms);
+    const items = (plan['items'] as unknown[]).filter(
+      isDict,
+    ) as unknown as ExecutionPlanItem[];
+    const planInput: { code_root?: string; items: ExecutionPlanItem[] } = {
+      items,
+    };
+    if (typeof plan['code_root'] === 'string') {
+      planInput.code_root = plan['code_root'];
+    }
+
+    const raw = adapter.execute({
+      runDir,
+      codeRoot,
+      plan: planInput,
+      ...(mockResults !== undefined ? { mockResults } : {}),
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    });
+    const { reportPath, report } = recordExecution({ runDir, raw });
+
+    const runs = Array.isArray(report['runs'])
+      ? (report['runs'] as unknown[])
+      : [];
+    const firstRun =
+      runs.length > 0 && isDict(runs[0]) ? (runs[0] as Obj) : {};
+    const results = Array.isArray(firstRun['results'])
+      ? (firstRun['results'] as unknown[])
+      : [];
+    const counts = _statusCounts(results);
+
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          {
+            report_path: reportPath,
+            preflight_report: preflight.reportPath,
+            counts,
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`执行已记录：${reportPath}`);
+      console.log(
+        `通过 ${counts['passed']}，失败 ${counts['failed']}，` +
+          `跳过 ${counts['skipped']}，错误 ${counts['error']}，` +
+          `阻断 ${counts['blocked']}`,
+      );
+      console.log(`预检报告：${preflight.reportPath}`);
+    }
+    return 0;
+  } catch (error) {
+    console.error(`execute-automation：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_record_execution(args: Args): number {
+  const runDir = String(args.run_dir);
+  try {
+    const data = _readJsonAny(String(args.raw));
+    if (!isDict(data)) {
+      throw new ValueError(`原始执行结果必须是 JSON 对象：${args.raw}`);
+    }
+    const { reportPath, report } = recordExecution({
+      runDir,
+      raw: data as unknown as RawExecutionResult,
+    });
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          {
+            report_path: reportPath,
+            warnings: report['warnings'] ?? [],
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(reportPath);
+    }
+    return 0;
+  } catch (error) {
+    console.error(`record-execution：${errText(error)}`);
+    return 1;
+  }
+}
+
 function _cmd_check_automation_gate(args: Args): number {
   const runDir = String(args.run_dir);
   const gate = String(args.gate);
-  const result =
-    gate === 'E-G1'
-      ? checkAutomationDesignGate(runDir)
-      : checkAutomationCodeGate(runDir);
+  let result: { status: string; blockers: string[]; warnings: string[] };
+  if (gate === 'E-G1') {
+    result = checkAutomationDesignGate(runDir);
+  } else if (gate === 'E-G2') {
+    result = checkAutomationCodeGate(runDir);
+  } else if (gate === 'E-G3') {
+    result = checkExecutionGate(runDir, {
+      allowMock: args.allow_mock === true,
+    });
+  } else {
+    console.error(`check-automation-gate：未知门禁 ${gate}`);
+    return 2;
+  }
 
   writeJsonAtomic(join(runDir, 'gates', `${gate}.json`), result);
   // 只有存在 run.json 时才登记门禁状态；最小运行目录仍可独立计算门禁。
@@ -2907,12 +3166,53 @@ const COMMANDS: CliCommand[] = [
     ],
   },
   {
+    name: 'preflight-execution',
+    help: '执行环境预检并写 preflight-report-ir',
+    run: _cmd_preflight_execution,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('provider', {
+        choices: ['mock-pytest', 'pytest-local'],
+        default: 'pytest-local',
+      }),
+      opt('code-root'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'execute-automation',
+    help: '执行计划内自动化测试并记录 execution-report-ir（默认 mock-pytest）',
+    run: _cmd_execute_automation,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('provider', {
+        choices: ['mock-pytest', 'pytest-local'],
+        default: 'mock-pytest',
+      }),
+      opt('code-root'),
+      opt('mock-results'),
+      opt('timeout-ms', { kind: 'int' }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'record-execution',
+    help: '把原始执行结果规范化并写 execution-report-ir',
+    run: _cmd_record_execution,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('raw', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
     name: 'check-automation-gate',
-    help: '运行自动化门禁 E-G1（设计）或 E-G2（代码）',
+    help: '运行自动化门禁 E-G1（设计）、E-G2（代码）或 E-G3（执行）',
     run: _cmd_check_automation_gate,
     options: [
-      opt('gate', { required: true, choices: ['E-G1', 'E-G2'] }),
+      opt('gate', { required: true, choices: ['E-G1', 'E-G2', 'E-G3'] }),
       opt('run-dir', { required: true }),
+      opt('allow-mock', { kind: 'flag' }),
       opt('json', { kind: 'flag' }),
     ],
   },

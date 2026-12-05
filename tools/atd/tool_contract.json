@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.13",
+  "contract_version": "1.14",
   "tools": [
     {
       "name": "atd.init_run",
@@ -246,10 +246,28 @@
       "outputs": ["code-validation-report.json"]
     },
     {
+      "name": "atd.preflight_execution",
+      "argv": ["node", "tools/atd/cli.js", "preflight-execution"],
+      "inputs": ["run_dir", "provider?", "code_root?"],
+      "outputs": ["preflight-report-ir.json"]
+    },
+    {
+      "name": "atd.execute_automation",
+      "argv": ["node", "tools/atd/cli.js", "execute-automation"],
+      "inputs": ["run_dir", "provider?", "code_root?", "mock_results?", "timeout_ms?"],
+      "outputs": ["execution-report-ir.json", "preflight-report-ir.json"]
+    },
+    {
+      "name": "atd.record_execution",
+      "argv": ["node", "tools/atd/cli.js", "record-execution"],
+      "inputs": ["run_dir", "raw"],
+      "outputs": ["execution-report-ir.json"]
+    },
+    {
       "name": "atd.check_automation_gate",
       "argv": ["node", "tools/atd/cli.js", "check-automation-gate"],
-      "inputs": ["gate", "run_dir"],
-      "outputs": ["gates/E-G1.json or gates/E-G2.json", "gate result"]
+      "inputs": ["gate", "run_dir", "allow_mock?"],
+      "outputs": ["gates/E-G1.json or gates/E-G2.json or gates/E-G3.json", "gate result"]
     }
   ]
 }

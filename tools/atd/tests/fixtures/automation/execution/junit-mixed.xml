@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" tests="5" failures="1" errors="1" skipped="1">
+    <testcase classname="tests.test_tc_a1" name="test_tc_a1" file="tests/test_tc_a1.py" time="0.01"/>
+    <testcase classname="tests.test_tc_b2" name="test_tc_b2" file="tests/test_tc_b2.py" time="0.02">
+      <failure message="assert 1 == 2">assert 1 == 2</failure>
+    </testcase>
+    <testcase classname="tests.test_tc_c3" name="test_tc_c3" file="tests/test_tc_c3.py" time="0.0">
+      <skipped message="not supported" type="pytest.skip"/>
+    </testcase>
+    <testcase classname="tests.test_tc_d4" name="test_tc_d4" file="tests/test_tc_d4.py" time="0.03">
+      <error message="fixture failed">ValueError: fixture failed</error>
+    </testcase>
+    <testcase classname="tests.test_extra" name="test_extra" file="tests/test_extra.py" time="0.0"/>
+  </testsuite>
+</testsuites>

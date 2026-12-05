@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuite name="pytest">
+  <testcase classname="tests.test_tc_f" name="test_tc_f_custom" file="tests/test_tc_f.py" time="0.04"/>
+</testsuite>

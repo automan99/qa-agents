@@ -6,7 +6,7 @@
 - `run_eval.ts` 为运行目录写出 `final/eval-report.json`。
 - 同样的评估也可以通过 `tools/atd/cli.ts eval` 执行。
 - `model-fixtures/` 包含合成的录制模型响应，以及一次实时 Claude CLI 冒烟响应（`live/`）；`run_model_contract.ts` 会把它们作为草稿产物校验。只有实时冒烟 manifest 的 `live_model_verified` 为 true，其验证范围是 JSON 交接结构。
-- `dsh-live-verification.md` 记录了 DSH `0.2.2-rc.5` 的组合与真实 `apply()` 验证（当前 registry 为 57 个工具、59 个技能、2 个 hook、2 个工作流工具；apply 记录早于 `atd_console`）。`dsh_apply_smoke.mjs` 是可复用的 apply 检查。
+- `dsh-live-verification.md` 记录了 DSH `0.2.2-rc.5` 的组合与真实 `apply()` 验证（当前 registry 为 60 个工具、59 个技能、2 个 hook、2 个工作流工具；apply 记录早于 `atd_console`）。`dsh_apply_smoke.mjs` 是可复用的 apply 检查。
 - `thresholds.json` 是默认的设计质量阈值集合。
 
 ```bash

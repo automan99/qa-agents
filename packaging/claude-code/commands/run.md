@@ -81,8 +81,11 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" plan-workflow \
 4. 自动化（`automation` / `automation-change`）：如果计划包含自动化 step，改用
    `/atd-test-design:automate --run-dir "<run_dir>" --project "<project>"` 执行其静态部分：
    设计 → 规划 → 骨架 → 静态校验 → E-G1/E-G2。该命令只把代码写到 run-local staging
-   workspace，不发布、也不执行测试。执行（pytest/lingce）仍未接线，必须如实说明，
-   不要声称测试已运行，也不要用设计/变更 step 冒充自动化。
+   workspace，不发布、也不执行测试。静态链通过后，如用户要求执行测试，再用
+   `/automation-run --run-dir "<run_dir>"`：先 `preflight-execution` 预检，通过后
+   `execute-automation` 执行本地 pytest 的 `common` 场景，最后用 E-G3 判定。执行需要
+   Python + pytest 运行时；`lingce` 与 browser/desktop/mcp 场景仍未接线。预检失败时
+   必须停止并如实说明，不要声称测试已运行，也不要用设计/变更 step 冒充自动化。
 5. 用例来源：如果项目已有 Case YAML（例如 `cases/**/*.yaml`），或用户指定了用例源，
    在创建运行后先运行 `import-cases --source "<cases>" --run-dir "<run_dir>" --project "<project>"`
    （见 `/atd-test-design:cases`），导入的 `test-case-ir.json` 与 `import-report-ir.json`
@@ -104,4 +107,5 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" plan-workflow \
 ## 最终报告
 
 报告计划 ID、`intent`、实际执行的 step 及其门禁状态、运行目录、产物路径、未解决的
-决策和阻塞项。自动化 step 只执行了静态链（或未执行）时，必须明确写出测试尚未运行。
+决策和阻塞项。自动化 step 只执行了静态链时，必须明确写出测试尚未运行；若执行了
+`/automation-run`，报告预检结果、E-G3 状态与测试是否真实运行。
