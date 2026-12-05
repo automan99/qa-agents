@@ -2,7 +2,7 @@
 
 这是一个跑在 **Claude Code** 和 **DeepSeek Harness (DSH)** 上的 AI 原生测试设计与变更保障插件。
 
-它负责产出验收测试设计文档、结构化 IR、可追溯性、质量门禁证据和增量变更集；也能把文档解析成 Document/Interface IR、选择并检查规则、计算设计与变更指标、按黄金阈值评估运行结果，以及检索或挖掘经验。它还提供可选的自动化保障入口：把已批准的用例导出为 Case YAML v2、导入存量 YAML、生成统一的工作流计划，并能从用例推导自动化设计、生成可导入的 pytest 骨架并做静态校验；本期仍不执行测试代码。
+它负责产出验收测试设计文档、结构化 IR、可追溯性、质量门禁证据和增量变更集；也能把文档解析成 Document/Interface IR、选择并检查规则、计算设计与变更指标、按黄金阈值评估运行结果，以及检索或挖掘经验。它还提供可选的自动化保障入口：把已批准的用例导出为 Case YAML v2、导入存量 YAML、生成统一的工作流计划，并能从用例推导自动化设计、生成可导入的 pytest 骨架并做静态校验；支持 `pytest-local` 真实执行与 `mock-pytest` 契约执行，并计算 E-G1–E-G5（含增量 E-C-G1–E-C-G5）。
 
 ## 状态
 
@@ -15,6 +15,7 @@
 - M5：分层 Domain/Project/User 规则加载，带作用域目录校验和结构化的强制冲突报告；用标准库解析 PDF/DOCX/XLSX 并生成 Document IR；`ATD_ALLOWED_ROOTS` 路径允许列表、解析阶段对 secrets/PII 脱敏，以及 Claude Code/DSH 的 pre-tool-use 防护；强制产物按 `draft → validating → review_pending → approved → published` 流转，包含哈希封存和已发布产物不可变；28 篇文档的黄金语料及 CLI 端到端测试；以及录制的模型 prompt/JSON 契约测试。
 - M6：深度 OpenAPI Interface IR（components、本地 `$ref`、循环、请求体、响应 schema、operation 元数据）；黄金语料期望，外加 ORD-001 参考运行和 `run_golden_eval.ts`；带文件锁、日志恢复和 `migrate-run` 的生命周期事务；对评审/回归报告做批准证据检查；自定义脱敏模式与 `--block-on-redactions`；显式拒绝旧式 `.doc/.xls`；DSH 能力检查则采用默认拒绝（fail closed）策略。
 - v2 覆盖义务与质量：受治理的覆盖项目录、确定性义务台账、处置/豁免、双推导独立评审、ISO/IEC/IEEE 29119-3 字段与 ISTQB 九项质量标准、风险分层出闸，以及供旧运行继续校验的 legacy profile。
+- 自动化保障（批次 A）：自动化设计 → 规划 → 骨架 → 代码同步 → 静态校验 → 预检 → 执行 → 归因 → 独立评审（门禁 E-G1–E-G5）；`pytest-local` 与 `mock-pytest` 执行 provider（仅 `common` 场景）；增量门禁 E-C-G1–E-C-G5；发布为显式 `publish-automation-code`。命令与门禁语义见 [`docs/automation-commands.md`](docs/automation-commands.md)，路线图见 [ROADMAP.md](ROADMAP.md)。
 - Claude Code 打包统一入口 `/atd-test-design:run` 和用例命令 `/atd-test-design:cases`，
   并保留 `/atd-test-design:design` 与 `/atd-test-design:change` 作为显式别名。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
@@ -104,7 +105,7 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 
 ## Case YAML 与统一入口（预览）
 
-本期新增可选的自动化保障入口；它不执行测试代码，把设计产物转成可交付的 Case YAML、生成统一的运行计划，并生成静态校验通过的 pytest 骨架。
+本期新增可选的自动化保障入口：把设计产物转成可交付的 Case YAML、生成统一的运行计划、生成静态校验通过的 pytest 骨架，并支持 `pytest-local` 真实执行与 `mock-pytest` 契约执行。批次 A 的自动化命令与门禁语义见 [`docs/automation-commands.md`](docs/automation-commands.md)。
 
 - `plan-workflow`：确定性 Run Router，输出 `workflow-plan-ir`，区分首次设计/变更/自动化；有歧义时先确认，确认前不建 run、不执行。
 - `import-cases`：Case YAML v2 → run 内 `test-case-ir.json` + `import-report-ir.json`；存量 YAML 不改写，缺失字段进 `unresolved`，不编造。
@@ -116,9 +117,12 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 - `plan-incremental-automation`：基于 `automation-change-set` 计算增量计划（`automation-plan-incremental-ir.json`），只带出受影响用例，未变用例保留基线哈希，移除用例的代码进入 `removed_code`。
 - `scaffold-incremental-automation`：按增量计划只重写受影响文件、保留未受影响文件及其哈希，并删除已移除用例的生成代码；必须有基线。
 - `validate-code`：静态校验生成代码（哈希、结构、危险调用、硬编码密钥、恒真断言），写 `code-validation-report.json`。
-- `check-automation-gate`：运行 `E-G1`（设计侧）或 `E-G2`（代码侧），写 `gates/<gate>.json` 并更新 `run.json.gates`。
+- `check-automation-gate`：运行 `E-G1`–`E-G5` 或增量 `E-C-G1`–`E-C-G5`，写 `gates/<gate>.json` 并更新 `run.json.gates`。增量门禁需要 `--baseline-dir`（`E-G5` 可选，增量可选 `--change-set`）；`E-G3`/`E-C-G3` 支持 `--allow-mock`/`--allow-flaky`。
+- `set-automation-profile`：设置/更新 `run.json` 的 `capability_profile.automation`（`--enabled`、`--scope full|incremental`、`--scenes`、`--execution-adapter`）。
+- `seal-automation-baseline`：封存自动化基线（要求 `E-G5` 或 `E-C-G5` 已通过，`--gate` 可显式指定），写 `automation-baseline-manifest.json`。
+- `publish-automation-code`：按封存基线把自动化代码复制到 `--target-root`；`--dry-run` 只预演，`--force` 覆盖漂移；仅复制，不做 git 提交。
 - 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`、`/atd-test-design:automate`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`、`atd_derive_automation_design`、`atd_plan_automation`、`atd_scaffold_automation`、`atd_plan_incremental_automation`、`atd_scaffold_incremental_automation`、`atd_validate_code`、`atd_check_automation_gate`。
-- **未实现**：pytest/lingce 执行，以及 `automation` / `automation-change` 子工作流的执行部分。代码生成止于静态校验；`/atd-test-design:automate` 会明确说明测试未运行，发布（E-G5）也不在该命令内。
+- **仍未实现**：`environment-profile-ir`（E3.5，环境/测试床/凭据建模）、`lingce` 执行适配器与 browser/mcp/desktop 场景（需要真实执行环境与 `automation-session`）。发布不会自动写入目标仓库，需显式执行 `publish-automation-code`；门禁（含 E-G5/E-C-G5）只做计算与封存。
 
 ```bash
 node --import tsx tools/atd/cli.ts plan-workflow --project order --doc prd.md --automation full --json
@@ -133,6 +137,13 @@ node --import tsx tools/atd/cli.ts scaffold-incremental-automation --run-dir <ru
 node --import tsx tools/atd/cli.ts validate-code --run-dir <run> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G1 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G2 --run-dir <run> --json
+node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G3 --run-dir <run> --json
+node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G4 --run-dir <run> --json
+node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G5 --run-dir <run> --baseline-dir <baseline> --json
+node --import tsx tools/atd/cli.ts check-automation-gate --gate E-C-G1 --run-dir <run> --baseline-dir <baseline> --json
+node --import tsx tools/atd/cli.ts set-automation-profile --run-dir <run> --enabled true --scope full --execution-adapter pytest-local
+node --import tsx tools/atd/cli.ts seal-automation-baseline --run-dir <run> --baseline-dir <baseline> --gate E-G5 --json
+node --import tsx tools/atd/cli.ts publish-automation-code --run-dir <run> --baseline-dir <baseline> --target-root <repo> --dry-run --json
 ```
 
 ## 构建
@@ -189,8 +200,9 @@ npm --prefix console/web test
 `run` 是统一入口：`plan-workflow` 生成计划并等待确认，再按 step 执行首次设计或变更；
 用户不需要自己选择 first-design / change / automation。`design` 和 `change` 保留为显式别名。
 `cases` 把仓库 Case YAML 导入运行的 `test-case-ir.json`（同时写 `import-report-ir.json`），
-或把运行 IR 导出为 Case YAML。`automate` 在已有运行上执行自动化静态链：设计 → 规划 →
-骨架 → 校验 → E-G1/E-G2；它只生成到 run-local staging workspace，不发布、也不执行测试。
+或把运行 IR 导出为 Case YAML。`automate` 在已有运行上执行自动化链：设计 → 规划 →
+骨架 → 校验 → E-G1/E-G2；真实执行与 E-G3、独立评审 E-G4、封存 E-G5 通过 CLI/工作流
+完成；发布需显式 `publish-automation-code`，`automate` 不会自动写目标仓库。
 `design` 跑完 A1–A9 和 G1–G5，最多修复两轮。`change` 跑
 C1–C7：文档差异 → 语义变更 → 影响分析 → 变更集 → 增量设计 → 回归评审（C-G4）→ 新基线。
 
