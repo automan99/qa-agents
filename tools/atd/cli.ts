@@ -2391,6 +2391,7 @@ function _cmd_transition_artifact(args: Args): number {
       String(args.artifact),
       String(args.to),
       args.quality_status === undefined ? null : String(args.quality_status),
+      args.gate === undefined ? null : String(args.gate),
     );
   } catch (error) {
     console.error(`transition-artifact：${errText(error)}`);
@@ -4411,6 +4412,7 @@ const COMMANDS: CliCommand[] = [
       opt('artifact', { required: true }),
       opt('to', { required: true, choices: [...STATUSES] }),
       opt('quality-status', { choices: ['pending', 'passed', 'failed'] }),
+      opt('gate'),
     ],
   },
   {

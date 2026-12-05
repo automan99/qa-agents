@@ -22,6 +22,10 @@ import {
   ValueError,
   writeJsonAtomic,
 } from './common.js';
+import {
+  automationGateFor,
+  readAutomationProfile,
+} from './automation_profile.js';
 import { runLock } from './locking.js';
 import { schemaForArtifact, validateArtifact } from './validate.js';
 
@@ -227,16 +231,22 @@ export function transitionArtifact(
   return result;
 }
 
-function gateForRun(run: Dict): string {
+/** 发布门禁：自动化 profile 优先，否则 change → C-G4，其他 → G5。 */
+export function publishGateForRun(run: Dict): string {
+  const automation = automationGateFor(readAutomationProfile(run), 'publish');
+  if (automation !== null) return automation;
   return run['dag'] === 'change' ? 'C-G4' : 'G5';
 }
 
-function approvalGateForRun(run: Dict): string {
+/** 批准门禁：自动化 profile 优先，否则 change → C-G4，其他 → G4。 */
+export function approvalGateForRun(run: Dict): string {
+  const automation = automationGateFor(readAutomationProfile(run), 'approval');
+  if (automation !== null) return automation;
   return run['dag'] === 'change' ? 'C-G4' : 'G4';
 }
 
 function gatePassed(runDir: string, run: Dict, gate?: string): boolean {
-  const targetGate = gate || gateForRun(run);
+  const targetGate = gate || publishGateForRun(run);
   const gates = valueOr(run, 'gates', null);
   const recorded = isDict(gates) ? gates[targetGate] : undefined;
   if (recorded === 'pass') return true;
@@ -268,8 +278,14 @@ function reviewEvidenceErrors(
 ): string[] {
   const artifactsDir = join(runDir, 'artifacts');
   const errors: string[] = [];
+  const automationProfile = readAutomationProfile(run);
+  const automationEnabled = automationProfile !== null && automationProfile.enabled;
   const changeRun = run['dag'] === 'change';
-  const expectedType = changeRun ? 'regression_report' : 'review_report';
+  const expectedType = automationEnabled
+    ? 'automation_review_report'
+    : changeRun
+      ? 'regression_report'
+      : 'review_report';
   let reports: Array<{ path: string; data: Dict }> = [];
 
   for (const path of jsonFiles(artifactsDir)) {
@@ -284,7 +300,7 @@ function reviewEvidenceErrors(
     }
   }
 
-  if (!changeRun && artifactId) {
+  if ((automationEnabled || !changeRun) && artifactId) {
     const targeted = reports.filter(({ data }) =>
       containsItem(valueOr(data, 'target_artifacts', []), artifactId),
     );
@@ -298,7 +314,15 @@ function reviewEvidenceErrors(
     if (data['verdict'] !== 'pass') {
       errors.push(`${name}：结论为 ${pyRepr(valueOr(data, 'verdict', null))}，不是 'pass'`);
     }
-    if (changeRun) {
+    if (automationEnabled) {
+      const findings = valueOr(data, 'findings', []);
+      const hasBlocker =
+        Array.isArray(findings) &&
+        findings.some((finding) => isDict(finding) && finding['severity'] === 'blocker');
+      if (hasBlocker) {
+        errors.push(`${name}：存在阻塞项`);
+      }
+    } else if (changeRun) {
       if (data['review_status'] !== 'COMPLETE') {
         errors.push(`${name}：review_status 不是 COMPLETE`);
       }
@@ -322,6 +346,7 @@ function reviewEvidenceErrors(
     const labels: Record<string, string> = {
       review_report: '评审报告',
       regression_report: '回归报告',
+      automation_review_report: '自动化评审报告',
     };
     const label = labels[expectedType] ?? expectedType;
     errors.push(`批准缺少${label}`);
@@ -409,11 +434,18 @@ export function recoverLifecycle(runDir: string): string[] {
   return runLock(runDir, () => recoverLifecycleLocked(runDir));
 }
 
+function gateOverrideOf(value?: string | null): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
 export function transitionArtifactInRun(
   runDir: string,
   artifactPath: string,
   target: string,
   qualityStatus?: string | null,
+  gateOverride?: string | null,
 ): Dict {
   const resolvedRunDir = resolve(runDir);
   const resolvedArtifact = resolve(artifactPath);
@@ -429,10 +461,12 @@ export function transitionArtifactInRun(
     recoverLifecycleLocked(resolvedRunDir);
     const run = loadJson(join(resolvedRunDir, 'run.json'));
     const artifact = loadJson(resolvedArtifact);
+    const override = gateOverrideOf(gateOverride);
 
-    if (target === 'approved' && !gatePassed(resolvedRunDir, run, approvalGateForRun(run))) {
+    const approvalGate = override ?? approvalGateForRun(run);
+    if (target === 'approved' && !gatePassed(resolvedRunDir, run, approvalGate)) {
       throw new ValueError(
-        '无法批准：评审门禁 ' + `${approvalGateForRun(run)} 尚未通过`,
+        '无法批准：评审门禁 ' + `${approvalGate} 尚未通过`,
       );
     }
     if (target === 'approved') {
@@ -449,9 +483,10 @@ export function transitionArtifactInRun(
       }
     }
 
-    if (target === 'published' && !gatePassed(resolvedRunDir, run)) {
+    const publishGate = override ?? publishGateForRun(run);
+    if (target === 'published' && !gatePassed(resolvedRunDir, run, publishGate)) {
       throw new ValueError(
-        `无法发布：必需的门禁 ${gateForRun(run)} 尚未通过`,
+        `无法发布：必需的门禁 ${publishGate} 尚未通过`,
       );
     }
 
