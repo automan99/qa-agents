@@ -1068,6 +1068,26 @@ function _cmd_build_traceability(args: Args): number {
   return 0;
 }
 
+/**
+ * 门禁通过后应写入的阶段状态；返回 null 表示保持原状态不变。
+ *
+ * HITL 安全不变量：已启用人工评审的触发阶段不能在评审通过前变成 passed。
+ * 这里选择“保持原状态不变”，由随后的 open-review 置为 awaiting_review；
+ * 只有评审 approved 后的 update-phase --status passed 才能推进阶段。
+ */
+function _gatePhaseStatus(
+  runDir: string,
+  phase: string,
+  gateStatus: string,
+): string | null {
+  if (gateStatus !== 'pass') return 'failed';
+  const check = checkReviewForPhase(runDir, phase);
+  if (check !== null && check.required && !check.ok) {
+    return null;
+  }
+  return 'passed';
+}
+
 function _cmd_check_gate(args: Args): number {
   const runDir = String(args.run_dir);
   const [artifacts, runError] = _artifacts_with_run_metadata(runDir);
@@ -1085,13 +1105,19 @@ function _cmd_check_gate(args: Args): number {
   });
   const phase = GATE_PHASES[String(result['gate'])];
   if (phase) {
-    const phaseStatus = result['status'] === 'pass' ? 'passed' : 'failed';
-    updatePhase(runDir, phase, phaseStatus);
-    emitEvent(runDir, 'phase_finished', {
+    const phaseStatus = _gatePhaseStatus(
+      runDir,
       phase,
-      status: phaseStatus,
-      message: `${result['gate']} ${result['status']}`,
-    });
+      String(result['status']),
+    );
+    if (phaseStatus !== null) {
+      updatePhase(runDir, phase, phaseStatus);
+      emitEvent(runDir, 'phase_finished', {
+        phase,
+        status: phaseStatus,
+        message: `${result['gate']} ${result['status']}`,
+      });
+    }
   }
   console.log(pyJsonDumps(result, { indent: 2 }));
   return result['status'] === 'pass' ? 0 : 1;
