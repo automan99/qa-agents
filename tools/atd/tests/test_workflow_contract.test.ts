@@ -22,3 +22,16 @@ test('A4.5 and A6 planning are folded into A5', () => {
     ),
   );
 });
+
+test('omission hunt derivation starts after A7 and overlaps module case design', () => {
+  const text = WORKFLOW();
+  const pass1Index = text.indexOf("ask('A8-pass1'");
+  const loopIndex = text.indexOf('for (const batch of chunk(modules, cap))');
+  const awaitIndex = text.indexOf('await pass1Promise');
+  assert.ok(pass1Index > -1 && pass1Index < loopIndex);
+  assert.ok(awaitIndex > loopIndex);
+  assert.ok(!text.slice(pass1Index, loopIndex).includes('atd_review_obligations'));
+  const mergeSection = text.slice(text.indexOf("phase('A6 合并')"));
+  assert.ok(mergeSection.includes('atd_merge_risk_obligations'));
+  assert.ok(mergeSection.includes('atd_review_obligations'));
+});
