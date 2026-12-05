@@ -1,16 +1,22 @@
 /**
  * 增量自动化发布门禁（E-C-G1–E-C-G5）。
  *
- * 本切片只实现 E-C-G1：证明封存基线可复核、变更集存在且与基线 + 新
- * `test-case-ir` 一致、增量计划覆盖新增/变更/移除用例，并且未受影响代码
- * 的当前哈希仍等于基线哈希。后续切片（E-C-G2–E-C-G5）在同一模块扩展。
+ * 本切片实现 E-C-G1–E-C-G2：
+ * - E-C-G1：证明封存基线可复核、变更集存在且与基线 + 新 `test-case-ir`
+ *   一致、增量计划覆盖新增/变更/移除用例，并且未受影响代码的当前哈希仍
+ *   等于基线哈希。
+ * - E-C-G2：受影响代码通过 `validateCode`、`preserved[]` 逐字节等于基线
+ *   哈希、`removed_code[]` 已删除、受影响文件仍然存在。
  *
- * 门禁只读取 run 目录、基线目录与既有工具平面，不执行 Python，也不修改代码。
+ * 后续切片（E-C-G3–E-C-G5）在同一模块扩展。门禁只读取 run 目录、基线目录
+ * 与既有工具平面，不执行 Python，也不修改代码；门禁结果不落盘，由 CLI 写
+ * `gates/<gate>.json` 并 `recordGate`。
  */
 import { existsSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { buildAutomationChangeSet } from './automation_change.js';
+import { validateCode } from './code_validate.js';
 import { isDict, loadJson, sha256File, utcNow } from './common.js';
 
 type Dict = Record<string, unknown>;
@@ -159,6 +165,79 @@ function verifyBaselineManifest(
 }
 
 /**
+ * 计算 E-C-G2：增量 scaffold / validate 之后的代码门禁。
+ *
+ * 不信任增量计划自报的通过状态，而是以磁盘现值重新取证：
+ * - 复用 `validateCode` 的全量静态校验（危险调用、空测试、恒真断言等）；
+ * - `preserved[]` 的磁盘 sha256 必须等于计划记录的 `content_hash`；
+ * - `removed_code[]` 不得仍存在于磁盘；
+ * - `items[].code_artifact` 必须存在。
+ */
+function checkIncrementalCodeGate(
+  runDir: string,
+  blockers: string[],
+  warnings: string[],
+): void {
+  /* 1. 全量静态校验：任何 blocker 都上抛 -------------------------- */
+  const validation = validateCode({ runDir });
+  for (const blocker of validation.blockers) {
+    blockers.push(`code_validation: ${blocker}`);
+  }
+  for (const warning of validation.warnings) {
+    warnings.push(warning);
+  }
+
+  /* 2. 增量计划 ---------------------------------------------------- */
+  const incrementalPlanPath = join(runDir, ARTIFACTS_DIR, INCREMENTAL_PLAN);
+  if (!isFile(incrementalPlanPath)) {
+    blockers.push('missing_incremental_plan');
+    return;
+  }
+  let plan: Dict;
+  try {
+    plan = loadJson(incrementalPlanPath);
+  } catch {
+    blockers.push('invalid_incremental_plan');
+    return;
+  }
+
+  const codeRoot = resolve(
+    runDir,
+    nonEmptyString(plan['code_root']) ?? DEFAULT_CODE_ROOT,
+  );
+
+  /* 3. preserved：必须逐字节等于基线哈希 --------------------------- */
+  for (const entry of asDictArray(plan['preserved'])) {
+    const artifact = nonEmptyString(entry['code_artifact']);
+    if (artifact === null) continue;
+    const expected = nonEmptyString(entry['content_hash']);
+    const target = join(codeRoot, artifact);
+    // 文件缺失同样视为哈希不符：preserved 证明的是字节一致，不是“没改”。
+    const actual = isFile(target) ? sha256File(target) : null;
+    if (expected === null || actual === null || actual !== expected) {
+      blockers.push(`preserved_hash_mismatch: ${artifact}`);
+    }
+  }
+
+  /* 4. removed_code：不得仍存在 ------------------------------------ */
+  for (const artifact of asStringArray(plan['removed_code'])) {
+    if (artifact.trim() === '') continue;
+    if (existsSync(join(codeRoot, artifact))) {
+      blockers.push(`removed_code_present: ${artifact}`);
+    }
+  }
+
+  /* 5. 受影响文件必须存在 ------------------------------------------ */
+  for (const item of asDictArray(plan['items'])) {
+    const artifact = nonEmptyString(item['code_artifact']);
+    if (artifact === null) continue;
+    if (!isFile(join(codeRoot, artifact))) {
+      blockers.push(`missing_affected_code: ${artifact}`);
+    }
+  }
+}
+
+/**
  * 计算 E-C-G1。结果不落盘；由 CLI 写 `gates/<gate>.json` 并 `recordGate`。
  */
 export function checkAutomationChangeGate(
@@ -167,6 +246,20 @@ export function checkAutomationChangeGate(
 ): AutomationChangeGateResult {
   const runDir = resolve(options.runDir);
   const baselineDir = resolve(options.baselineDir);
+
+  if (gate === 'E-C-G2') {
+    const blockers: string[] = [];
+    const warnings: string[] = [];
+    checkIncrementalCodeGate(runDir, blockers, warnings);
+    const finalBlockers = dedupe(blockers);
+    return {
+      gate,
+      status: finalBlockers.length === 0 ? 'pass' : 'fail',
+      blockers: finalBlockers,
+      warnings: dedupe(warnings),
+      checked_at: utcNow(),
+    };
+  }
 
   if (gate !== 'E-C-G1') {
     return {

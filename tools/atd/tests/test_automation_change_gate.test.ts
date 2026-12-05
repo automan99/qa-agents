@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  appendFileSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 import { checkAutomationChangeGate } from '../automation_change_gate.js';
@@ -106,6 +112,92 @@ test('E-C-G1 blocks missing incremental plan', async (t) => {
   });
   assert.ok(
     result.blockers.includes('missing_incremental_plan'),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G2 passes when affected code validates and preserved hashes match', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t);
+  const result = checkAutomationChangeGate('E-C-G2', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.equal(result.status, 'pass', result.blockers.join('; '));
+});
+
+test('E-C-G2 blocks a tampered preserved file', async (t) => {
+  const { run, baseline, preservedPaths } = await buildIncrementalRun(t);
+  const tampered = preservedPaths[0];
+  assert.ok(tampered, 'fixture must preserve at least one code file');
+
+  appendFileSync(
+    join(run.codeRoot, tampered),
+    '\n# tampered after sync\n',
+    'utf8',
+  );
+
+  const result = checkAutomationChangeGate('E-C-G2', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes(`preserved_hash_mismatch: ${tampered}`),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G2 blocks removed_code still present', async (t) => {
+  const { run, baseline, removedPaths } = await buildIncrementalRun(t);
+  const restored = removedPaths[0];
+  assert.ok(restored, 'fixture must remove at least one code file');
+
+  const target = join(run.codeRoot, restored);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, '# restored removed file\n', 'utf8');
+
+  const result = checkAutomationChangeGate('E-C-G2', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes(`removed_code_present: ${restored}`),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G2 blocks code validation blockers', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t);
+
+  const planPath = join(
+    run.runDir,
+    'artifacts',
+    'automation-plan-incremental-ir.json',
+  );
+  const plan = loadJson(planPath) as Dict;
+  const artifact = String(
+    (plan['items'] as Dict[])[0]?.['code_artifact'] ?? '',
+  );
+  assert.ok(artifact, 'fixture must contain at least one affected item');
+
+  const target = join(run.codeRoot, artifact);
+  const source = readFileSync(target, 'utf8');
+  writeFileSync(
+    target,
+    source.replace(
+      '    pytest.skip("stub: not implemented")',
+      '    assert True',
+    ),
+    'utf8',
+  );
+
+  const result = checkAutomationChangeGate('E-C-G2', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.some((blocker) =>
+      blocker.startsWith('code_validation: trivial_assert:'),
+    ),
     result.blockers.join('; '),
   );
 });
