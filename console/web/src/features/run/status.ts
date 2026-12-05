@@ -16,6 +16,7 @@ const STATUS_LABELS: Record<string, string> = {
   pending: '待定',
   queued: '待定',
   waiting: '待定',
+  awaiting_review: '待评审',
   blocked: '已阻塞',
   failed: '失败',
   failure: '失败',
@@ -67,7 +68,8 @@ export function statusTone(status: string | null | undefined): BadgeTone {
   if (
     normalized === 'pending' ||
     normalized === 'queued' ||
-    normalized === 'waiting'
+    normalized === 'waiting' ||
+    normalized === 'awaiting_review'
   ) {
     return 'warning';
   }
