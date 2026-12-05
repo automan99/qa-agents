@@ -1,7 +1,7 @@
 /**
  * 增量自动化发布门禁（E-C-G1–E-C-G5）。
  *
- * 本切片实现 E-C-G1–E-C-G4：
+ * 本切片实现 E-C-G1–E-C-G5：
  * - E-C-G1：证明封存基线可复核、变更集存在且与基线 + 新 `test-case-ir`
  *   一致、增量计划覆盖新增/变更/移除用例，并且未受影响代码的当前哈希仍
  *   等于基线哈希。
@@ -14,15 +14,18 @@
  * - E-C-G4：复用 E-G4 评审门禁（结论、findings、输入哈希、静态校验、flake、
  *   覆盖义务），只把 `case_not_passed` 收窄为受影响用例；评审报告
  *   `target_artifacts` 必须覆盖增量计划中的每个受影响代码产物。
+ * - E-C-G5：复用 E-G5 共享发布门禁（E-C-G4 pass、评审哈希、执行证据、代码
+ *   静态校验、覆盖义务、产物批准、无未决决策），把必测集合与覆盖义务收窄到
+ *   受影响用例；只允许封存新基线，不自动发布到目标仓库。
  *
- * 后续切片（E-C-G5）在同一模块扩展。门禁只读取 run 目录、基线目录
- * 与既有工具平面，不执行 Python，也不修改代码；门禁结果不落盘，由 CLI 写
- * `gates/<gate>.json` 并 `recordGate`。
+ * 门禁只读取 run 目录、基线目录与既有工具平面，不执行 Python，也不修改
+ * 代码；门禁结果不落盘，由 CLI 写 `gates/<gate>.json` 并 `recordGate`。
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { buildAutomationChangeSet } from './automation_change.js';
+import { checkAutomationPublishGate } from './automation_publish_gate.js';
 import { checkAutomationReviewGate } from './automation_review.js';
 import { isHighRiskCase, isStubSource, validateCode } from './code_validate.js';
 import { isDict, loadJson, sha256File, utcNow } from './common.js';
@@ -625,6 +628,55 @@ function checkIncrementalReviewGate(
 }
 
 /**
+ * 计算 E-C-G5：增量封存门禁。
+ *
+ * E-C-G5 是 E-G5 的增量变体：复用共享发布门禁的评审、执行、代码与产物
+ * 检查，但把必测集合收窄为变更集推导出的受影响用例（added ∪ changed），
+ * 覆盖义务也只重新核实与受影响用例关联的 HIGH/CRITICAL 义务；未受影响
+ * 义务沿用已封存基线的状态。门禁只到「允许封存」，绝不发布到目标仓库——
+ * 发布仍是显式 `publish-automation-code`。
+ */
+function checkIncrementalSealGate(
+  runDir: string,
+  baselineDir: string,
+  options: AutomationChangeGateOptions,
+  blockers: string[],
+  warnings: string[],
+): void {
+  /* 1. E-C-G4 必须是已产出的 pass 结果（fail closed） -------------- */
+  // 门禁产物才是权威凭据；run.json.gates 里残留的旧登记不能替代它。
+  const reviewGatePath = join(runDir, 'gates', 'E-C-G4.json');
+  if (!isFile(reviewGatePath)) {
+    blockers.push('missing_gate: E-C-G4');
+  } else {
+    const reviewGate = readJsonIfFile(reviewGatePath);
+    if (reviewGate === null) {
+      blockers.push('invalid_gate: E-C-G4');
+    } else if (reviewGate['status'] !== 'pass') {
+      blockers.push('gate_not_pass: E-C-G4');
+    }
+  }
+
+  /* 2. 必测集合：变更集 added ∪ changed（不信任计划自报清单） ------ */
+  const { affectedCaseIds } = resolveIncrementalCases(
+    runDir,
+    baselineDir,
+    options,
+    blockers,
+  );
+
+  /* 3. 复用共享发布门禁，收窄到受影响用例 ------------------------ */
+  const publish = checkAutomationPublishGate({
+    runDir,
+    gate: 'E-C-G5',
+    baselineDir,
+    requiredCaseIds: affectedCaseIds,
+  });
+  for (const blocker of publish.blockers) blockers.push(blocker);
+  for (const warning of publish.warnings) warnings.push(warning);
+}
+
+/**
  * 计算 E-C-G1。结果不落盘；由 CLI 写 `gates/<gate>.json` 并 `recordGate`。
  */
 export function checkAutomationChangeGate(
@@ -672,6 +724,26 @@ export function checkAutomationChangeGate(
     const blockers: string[] = [];
     const warnings: string[] = [];
     checkIncrementalReviewGate(
+      runDir,
+      baselineDir,
+      options,
+      blockers,
+      warnings,
+    );
+    const finalBlockers = dedupe(blockers);
+    return {
+      gate,
+      status: finalBlockers.length === 0 ? 'pass' : 'fail',
+      blockers: finalBlockers,
+      warnings: dedupe(warnings),
+      checked_at: utcNow(),
+    };
+  }
+
+  if (gate === 'E-C-G5') {
+    const blockers: string[] = [];
+    const warnings: string[] = [];
+    checkIncrementalSealGate(
       runDir,
       baselineDir,
       options,

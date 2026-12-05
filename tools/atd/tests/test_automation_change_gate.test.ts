@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
@@ -9,8 +10,10 @@ import {
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
+import { sealAutomationBaseline } from '../automation_baseline.js';
 import { checkAutomationChangeGate } from '../automation_change_gate.js';
-import { loadJson, writeJsonAtomic } from '../common.js';
+import { loadJson, sha256File, writeJsonAtomic } from '../common.js';
+import { recordGate } from '../run_state.js';
 import { buildIncrementalRun } from './automation_change_helpers.js';
 
 type Dict = Record<string, any>;
@@ -622,4 +625,131 @@ test('E-C-G4 passes when only an unaffected case fails', async (t) => {
     baselineDir: baseline,
   });
   assert.equal(result.status, 'pass', result.blockers.join('; '));
+});
+
+/* ------------------------------------------------------------------ */
+/* E-C-G5：增量封存门禁                                                */
+/* ------------------------------------------------------------------ */
+
+test('E-C-G5 passes after E-C-G4 and affected execution evidence', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+  const result = checkAutomationChangeGate('E-C-G5', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.equal(result.status, 'pass', result.blockers.join('; '));
+});
+
+test('E-C-G5 blocks when the E-C-G4 gate result is missing', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+
+  // E-C-G5 只依赖 E-C-G4 的门禁产物；产物缺失即视为未通过（fail closed），
+  // 不能因为 run.json.gates 里仍有旧登记就放行。
+  rmSync(join(run.runDir, 'gates', 'E-C-G4.json'));
+
+  const result = checkAutomationChangeGate('E-C-G5', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.equal(result.status, 'fail');
+  assert.ok(
+    result.blockers.includes('missing_gate: E-C-G4'),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G5 only requires affected HIGH/CRITICAL obligations to be verified', async (t) => {
+  const { run, baseline, changedCaseIds } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+  const affectedCaseId = changedCaseIds[0];
+  assert.ok(affectedCaseId, 'fixture must change at least one case');
+  // 未受影响用例的保障沿用基线状态，不要求本次重新核实。
+  const unaffectedCaseId = 'TC-ORDER-002';
+
+  const runJsonPath = join(run.runDir, 'run.json');
+  const runJson = loadJson(runJsonPath) as Dict;
+  runJson['assurance_scope'] = 'assurance';
+  writeJsonAtomic(runJsonPath, runJson);
+
+  const coveragePath = join(
+    run.runDir,
+    'artifacts',
+    'automation-coverage-ir.json',
+  );
+  const coverage = loadJson(coveragePath) as Dict;
+  const obligations = coverage['obligations'] as Dict[];
+  const obligationFor = (caseId: string): Dict => {
+    const found = obligations.find(
+      (entry) =>
+        Array.isArray(entry['case_ids']) && entry['case_ids'].includes(caseId),
+    );
+    assert.ok(found, `coverage fixture must contain an obligation for ${caseId}`);
+    return found;
+  };
+  const affected = obligationFor(affectedCaseId);
+  const unaffected = obligationFor(unaffectedCaseId);
+  for (const obligation of [affected, unaffected]) {
+    obligation['risk_level'] = 'HIGH';
+    obligation['verified'] = false;
+    obligation['disposition'] = 'pending';
+  }
+  writeJsonAtomic(coveragePath, coverage);
+
+  const result = checkAutomationChangeGate('E-C-G5', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.equal(result.status, 'fail');
+  assert.ok(
+    result.blockers.includes(
+      `coverage_unverified: ${String(affected['obligation_id'])}`,
+    ),
+    result.blockers.join('; '),
+  );
+  assert.equal(
+    result.blockers.includes(
+      `coverage_unverified: ${String(unaffected['obligation_id'])}`,
+    ),
+    false,
+    'unaffected obligations inherit the baseline and must not be re-verified',
+  );
+});
+
+test('incremental seal writes parent_baseline_id and change_set_hash', async (t) => {
+  const { run, baselineDir } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+
+  const gate = checkAutomationChangeGate('E-C-G5', {
+    runDir: run.runDir,
+    baselineDir,
+  });
+  assert.equal(gate.status, 'pass', gate.blockers.join('; '));
+  writeJsonAtomic(join(run.runDir, 'gates', 'E-C-G5.json'), gate);
+  recordGate(run.runDir, 'E-C-G5', gate.status);
+
+  const sealed = sealAutomationBaseline({
+    runDir: run.runDir,
+    baselineDir: join(run.runDir, 'baseline-incremental'),
+    gate: 'E-C-G5',
+  });
+  assert.equal(sealed.manifest['parent_baseline_id'], baselineDir);
+  assert.equal(
+    sealed.manifest['change_set_hash'],
+    sha256File(join(run.runDir, 'artifacts', 'automation-change-set.json')),
+  );
+  // 封存不得顺带发布：目标仓库只在显式 publish-automation-code 时写入。
+  assert.equal(
+    existsSync(join(run.runDir, 'artifacts', 'publish-record.json')),
+    false,
+  );
 });

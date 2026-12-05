@@ -118,6 +118,22 @@ function hasDispositionEvidence(obligation: Dict): boolean {
   return false;
 }
 
+/**
+ * E-C-G5 只重新核实与受影响用例关联的覆盖义务；未受影响义务沿用已封存
+ * 基线的状态。义务未声明 `case_ids` 时无法证明它属于“未受影响”，按受影响
+ * 处理（fail closed），防止删除字段绕过核实。
+ */
+function obligationAffectsCases(
+  obligation: Dict,
+  affectedCaseIds: Set<string>,
+): boolean {
+  const declared = obligation['case_ids'];
+  if (!Array.isArray(declared) || declared.length === 0) return true;
+  return declared.some(
+    (caseId) => typeof caseId === 'string' && affectedCaseIds.has(caseId),
+  );
+}
+
 /** 门禁通过：run.json 已登记 pass，或 `gates/<gate>.json` 的 status 为 pass。 */
 function gatePassed(runDir: string, run: Dict, gate: string): boolean {
   const gates = run['gates'];
@@ -282,7 +298,19 @@ export function checkAutomationPublishGate(
   if (coverage === null) {
     blockers.push('missing_automation_coverage_ir');
   } else if (assuranceScope === 'assurance') {
+    // E-C-G5：只有与受影响用例关联的义务需要在本次增量中重新核实；
+    // 未受影响义务的保障由已封存基线承担，不要求重跑。
+    const affectedCases =
+      gate === 'E-C-G5' && requiredCaseIds !== undefined
+        ? new Set(requiredCaseIds)
+        : null;
     for (const obligation of dictArray(coverage['obligations'])) {
+      if (
+        affectedCases !== null &&
+        !obligationAffectsCases(obligation, affectedCases)
+      ) {
+        continue;
+      }
       const risk = String(
         obligation['risk_level'] ?? obligation['risk'] ?? '',
       ).toUpperCase();
