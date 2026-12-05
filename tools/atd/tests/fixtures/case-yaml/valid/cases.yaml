@@ -1,0 +1,61 @@
+- case_code: TC_ORDER_001
+  name: 订单金额最小值校验
+  path: 订单/下单/金额校验
+  case_type: 功能用例
+  priority: Level1
+  content:
+    preconditions:
+      - 用户已登录
+      - 购物车非空
+    steps:
+      - step: 输入金额 199.99
+        expected: 提示最小金额为 200
+      - step: 输入金额 200
+        expected: 下单成功
+    postconditions:
+      - 订单状态为已创建
+  x-auto-keyword:
+    ops:
+      - keyword: order.create
+        args: [amount]
+    chk:
+      - keyword: order.assert_status
+        args: [created]
+    data:
+      - keyword: order.data.min_amount
+  extension_fields:
+    owner: qa-team
+    custom_tag: smoke
+  tags:
+    - smoke
+    - order
+  demand_id: RQ-2026-001
+  design_method: boundary-value
+  test_point_ids:
+    - TP-ORDER-001
+  requirement_ids:
+    - REQ-ORDER-001
+  test_data:
+    - amount: 199.99
+    - amount: 200
+  status: draft
+  ref: https://example.test/ref/1
+- case_code: TC_PAY_002
+  name: 支付超时时间
+  path: 支付/超时
+  case_type: 性能用例
+  priority: Level2
+  content:
+    preconditions:
+      - 网关可访问
+    steps:
+      - step: 发起支付并等待 30 秒
+        expected: 返回超时错误
+    postconditions: []
+  design_method: equivalence-partition
+  test_point_ids:
+    - TP-PAY-002
+  requirement_ids:
+    - REQ-PAY-002
+  test_data:
+    - timeout_seconds: 30

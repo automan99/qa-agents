@@ -246,3 +246,104 @@ export interface TreeResponse {
   type: 'test_points' | 'test_cases';
   roots: TreeNode[];
 }
+
+export interface WorkflowPlanBaseline {
+  id: string;
+  path: string;
+}
+
+export interface WorkflowPlanDetected {
+  baseline: WorkflowPlanBaseline | null;
+  doc_changes: string[];
+  automation_profile: string;
+  existing_run: string | null;
+}
+
+export interface WorkflowPlanStep {
+  step_id: string;
+  kind: string;
+  dag: string;
+  enabled: boolean;
+  reason: string;
+  status?: string;
+}
+
+export interface WorkflowPlanIr {
+  plan_id: string;
+  intent: string;
+  detected: WorkflowPlanDetected;
+  steps: WorkflowPlanStep[];
+  confirmation: { required: boolean; decision_id: string | null };
+  current_step?: string;
+  reason?: string;
+}
+
+export interface ImportSummary {
+  total: number;
+  mapped: number;
+  defaulted: number;
+  unresolved: number;
+  ambiguous: number;
+  skipped: number;
+}
+
+export interface ImportUnresolvedEntry {
+  case_id: string | null;
+  field: string;
+  reason: string;
+}
+
+export interface ImportFileEntry {
+  source_path: string;
+  case_id: string | null;
+  status: string;
+  mapped_fields?: string[];
+  defaulted_fields?: string[];
+  unresolved_fields: string[];
+  skipped_fields?: string[];
+  warnings?: string[];
+}
+
+export interface ImportLegacyMappingRef {
+  status: string;
+  mapping_file?: string;
+  mapping_hash?: string;
+  applied_at?: string;
+}
+
+export interface ImportReportIr {
+  import_id: string;
+  source_format: string;
+  source_root?: string;
+  profile: string;
+  publish_eligible?: boolean;
+  summary: ImportSummary;
+  unresolved: ImportUnresolvedEntry[];
+  legacy_mapping?: ImportLegacyMappingRef | null;
+  files: ImportFileEntry[];
+  warnings?: string[];
+}
+
+export interface LegacyMappingSummary {
+  total_cases: number;
+  mapped: number;
+  partial: number;
+  unknown: number;
+}
+
+export interface LegacyMappingCase {
+  case_id: string;
+  applied_fields: string[];
+  skipped_fields: string[];
+  remaining_unresolved: string[];
+}
+
+export interface LegacyMappingIr {
+  mapping_id: string;
+  applied: boolean;
+  summary: LegacyMappingSummary;
+  cases: LegacyMappingCase[];
+  publish_eligible: boolean;
+  mapping_file?: string;
+  mapping_hash?: string;
+}

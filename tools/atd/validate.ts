@@ -15,6 +15,8 @@ export const ARTIFACT_SCHEMAS: Record<string, string> = {
   business_rule_ir: 'business-rule-ir.schema.json',
   test_point_ir: 'test-point-ir.schema.json',
   test_case_ir: 'test-case-ir.schema.json',
+  import_report_ir: 'import-report-ir.schema.json',
+  legacy_mapping_ir: 'legacy-mapping-ir.schema.json',
   review_report: 'review-report.schema.json',
   conflict_ir: 'conflict-ir.schema.json',
   requirement_quality_report: 'requirement-quality-report.schema.json',

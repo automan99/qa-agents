@@ -5,7 +5,10 @@ export type ArtifactRenderKind =
   | 'test_points'
   | 'test_cases'
   | 'risks'
-  | 'review';
+  | 'review'
+  | 'workflow_plan'
+  | 'import_report'
+  | 'legacy_mapping';
 
 export interface ArtifactKindDef {
   kind: ArtifactRenderKind;
@@ -61,6 +64,24 @@ export const ARTIFACT_KINDS: ArtifactKindDef[] = [
     artifactType: 'review_report',
     label: '评审',
     canonicalFile: 'review-report.json',
+  },
+  {
+    kind: 'workflow_plan',
+    artifactType: 'workflow_plan_ir',
+    label: '运行计划',
+    canonicalFile: 'workflow-plan-ir.json',
+  },
+  {
+    kind: 'import_report',
+    artifactType: 'import_report_ir',
+    label: '用例导入',
+    canonicalFile: 'import-report-ir.json',
+  },
+  {
+    kind: 'legacy_mapping',
+    artifactType: 'legacy_mapping_ir',
+    label: 'Legacy 映射',
+    canonicalFile: 'legacy-mapping-ir.json',
   },
 ];
 

@@ -8,6 +8,8 @@ import { loadRunArtifacts } from './artifacts.js';
 import { appendEvent } from './audit.js';
 import { compareBaselines, publishBaseline } from './baseline.js';
 import { buildRunCard, loadConsoleInfo, renderRunCard } from './card.js';
+import { exportCases } from './case_export.js';
+import { importCases } from './case_import.js';
 import { buildChangePlan } from './change_plan.js';
 import { buildChangeSet, buildChangeSetFromCases } from './change_set.js';
 import {
@@ -64,6 +66,7 @@ import {
   transitionArtifactInRun,
   verifyLifecycle,
 } from './lifecycle.js';
+import { mapLegacyCases } from './legacy_map.js';
 import { merge_case_irs } from './merge.js';
 import {
   buildMethodSelection,
@@ -91,6 +94,7 @@ import { buildRunStatus } from './status.js';
 import { build_traceability } from './traceability.js';
 import { schemaForArtifact, validateArtifact } from './validate.js';
 import { collect_waivers, create_waiver, verify_waiver } from './waiver.js';
+import { planWorkflow } from './workflow_router.js';
 
 type Obj = Record<string, any>;
 type Args = Record<string, any>;
@@ -786,6 +790,137 @@ function _cmd_init_run(args: Args): number {
   );
   console.log(runDir);
   return 0;
+}
+
+function _cmd_plan_workflow(args: Args): number {
+  try {
+    const docs = Array.isArray(args.doc)
+      ? (args.doc as string[]).map((doc) => String(doc))
+      : [];
+    const plan = planWorkflow({
+      projectId: String(args.project),
+      docs,
+      root: String(args.root),
+      baselineDir: args.baseline_dir === undefined ? undefined : String(args.baseline_dir),
+      existingRunDir: args.existing_run === undefined ? undefined : String(args.existing_run),
+      automation: (args.automation ?? 'auto') as 'off' | 'auto' | 'full',
+      intent: (args.intent ?? 'auto') as 'auto' | 'design' | 'change' | 'automation',
+    });
+    if (args.out) {
+      writeJsonAtomic(String(args.out), plan);
+    }
+    if (args.json) {
+      console.log(pyJsonDumps(plan, { indent: 2 }));
+      return 0;
+    }
+    console.log(`plan: ${String(plan.plan_id)}`);
+    console.log(`intent: ${String(plan.intent)}`);
+    console.log(
+      `steps: ${
+        plan.steps.length === 0
+          ? '(none)'
+          : plan.steps
+              .map((step) => `${step.step_id}:${step.kind}${step.enabled ? '' : '(disabled)'}`)
+              .join(', ')
+      }`,
+    );
+    console.log(`confirmation.required: ${plan.confirmation.required ? 'true' : 'false'}`);
+    if (plan.reason) console.log(`reason: ${plan.reason}`);
+    return 0;
+  } catch (error) {
+    console.error(`plan-workflow：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_import_cases(args: Args): number {
+  try {
+    const result = importCases({
+      sourceRoot: String(args.source),
+      runDir: String(args.run_dir),
+      projectId: String(args.project),
+      taskId: args.task === undefined ? undefined : String(args.task),
+      dryRun: Boolean(args.dry_run),
+    });
+    const report = result.importReport as Obj;
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          {
+            case_ir: result.caseIrPath,
+            import_report: result.importReportPath,
+            summary: report['summary'] ?? null,
+            unresolved: report['unresolved'] ?? [],
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`cases: ${result.caseIrPath}`);
+      console.log(`report: ${result.importReportPath}`);
+    }
+    return 0;
+  } catch (error) {
+    console.error(`import-cases：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_export_cases(args: Args): number {
+  try {
+    const result = exportCases({
+      irPath: String(args.ir),
+      outDir: String(args.out),
+      format: 'yaml',
+    });
+    console.log(
+      pyJsonDumps({ files: result.files, report: result.report }, { indent: 2 }),
+    );
+    return 0;
+  } catch (error) {
+    console.error(`export-cases：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_map_legacy_cases(args: Args): number {
+  try {
+    const result = mapLegacyCases({
+      runDir: String(args.run_dir),
+      mappingPath: String(args.mapping),
+      apply: Boolean(args.apply),
+    });
+    const report = result.mappingReport as Obj;
+    const summary = (report['summary'] ?? {}) as Obj;
+    if (args.json) {
+      console.log(
+        pyJsonDumps(
+          {
+            mapping_report: result.mappingReportPath,
+            publish_eligible: result.publishEligible,
+            applied: result.applied,
+            summary,
+            cases: report['cases'] ?? [],
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(`mapping report: ${result.mappingReportPath}`);
+      console.log(
+        `publish_eligible: ${result.publishEligible ? 'true' : 'false'}`,
+      );
+      console.log(
+        `cases: total=${String(summary['total_cases'])} ` +
+          `mapped=${String(summary['mapped'])} ` +
+          `partial=${String(summary['partial'])}`,
+      );
+    }
+    return 0;
+  } catch (error) {
+    console.error(`map-legacy-cases：${errText(error)}`);
+    return 1;
+  }
 }
 
 function _cmd_validate(args: Args): number {
@@ -2024,6 +2159,55 @@ const COMMANDS: CliCommand[] = [
       opt('run-id'),
       opt('doc', { append: true, required: true }),
       opt('dag', { choices: ['first-design', 'change'], default: 'first-design' }),
+    ],
+  },
+  {
+    name: 'plan-workflow',
+    help: '生成统一入口的工作流计划',
+    run: _cmd_plan_workflow,
+    options: [
+      opt('project', { required: true }),
+      opt('doc', { append: true }),
+      opt('root', { default: '.atd' }),
+      opt('baseline-dir'),
+      opt('existing-run'),
+      opt('automation', { choices: ['off', 'auto', 'full'], default: 'auto' }),
+      opt('intent', { choices: ['auto', 'design', 'change', 'automation'], default: 'auto' }),
+      opt('out'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'import-cases',
+    help: '把 Case YAML v2 导入为 test-case-ir',
+    run: _cmd_import_cases,
+    options: [
+      opt('source', { required: true }),
+      opt('run-dir', { required: true }),
+      opt('project', { required: true }),
+      opt('task'),
+      opt('dry-run', { kind: 'flag' }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'export-cases',
+    help: '把 test-case-ir 导出为 Case YAML v2',
+    run: _cmd_export_cases,
+    options: [
+      opt('ir', { required: true }),
+      opt('out', { required: true }),
+    ],
+  },
+  {
+    name: 'map-legacy-cases',
+    help: '用显式映射文件补全 legacy 用例的追溯字段',
+    run: _cmd_map_legacy_cases,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('mapping', { required: true }),
+      opt('apply', { kind: 'flag' }),
+      opt('json', { kind: 'flag' }),
     ],
   },
   {

@@ -45,6 +45,110 @@ export const TOOL_SPECS = [
     },
   },
   {
+    name: 'atd_plan_workflow',
+    description:
+      '统一入口的确定性 Run Router：检测项目状态并返回 workflow-plan-ir（意图、步骤与是否需要用户确认）。',
+    parameters: {
+      project: { type: 'string', required: true, description: '项目 ID（字母、数字、. _ -）' },
+      docs: {
+        type: 'string',
+        description: '换行分隔的绝对文档路径；只做自动化时可省略',
+      },
+      root: { type: 'string', description: '运行根目录，默认 .atd' },
+      baseline_dir: { type: 'string', description: '可选显式基线目录' },
+      existing_run: { type: 'string', description: '可选显式进行中的运行目录' },
+      automation: {
+        type: 'string',
+        description: 'off、auto（默认）或 full',
+      },
+      intent: {
+        type: 'string',
+        description: 'auto（默认）、design、change 或 automation',
+      },
+      out: { type: 'string', description: '可选计划输出路径' },
+    },
+    buildArgs(args) {
+      const argv = ['plan-workflow', '--project', args.project]
+      for (const doc of lines(args.docs)) argv.push('--doc', doc)
+      pushOptional(argv, '--root', args.root)
+      pushOptional(argv, '--baseline-dir', args.baseline_dir)
+      pushOptional(argv, '--existing-run', args.existing_run)
+      pushOptional(argv, '--automation', args.automation)
+      pushOptional(argv, '--intent', args.intent)
+      pushOptional(argv, '--out', args.out)
+      argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_import_cases',
+    description:
+      '把仓库中的 Case YAML v2 导入为运行的 test-case-ir.json 与 import-report-ir.json。',
+    parameters: {
+      source: { type: 'string', required: true, description: 'Case YAML 文件或目录' },
+      run_dir: { type: 'string', required: true },
+      project: { type: 'string', required: true },
+      task: { type: 'string', description: '可选任务 ID' },
+      dry_run: { type: 'boolean', description: '只报告不写入产物' },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'import-cases',
+        '--source',
+        args.source,
+        '--run-dir',
+        args.run_dir,
+        '--project',
+        args.project,
+      ]
+      pushOptional(argv, '--task', args.task)
+      if (args.dry_run === true) argv.push('--dry-run')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_export_cases',
+    description:
+      '把 test-case-ir.json 导出为 Case YAML v2 文件（新增或更新的文件列表以 JSON 返回）。',
+    parameters: {
+      ir: { type: 'string', required: true, description: 'test-case-ir.json 路径' },
+      out: { type: 'string', required: true, description: '输出目录' },
+    },
+    buildArgs: (args) => ['export-cases', '--ir', args.ir, '--out', args.out],
+  },
+  {
+    name: 'atd_map_legacy_cases',
+    description:
+      '用显式 JSON/YAML 映射文件补全 legacy 用例的 requirement_ids、test_point_ids、design_method 与 test_data；只有所有用例完整时才允许发布 v2 基线。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      mapping: {
+        type: 'string',
+        required: true,
+        description: 'JSON 或 YAML 映射文件路径',
+      },
+      apply: {
+        type: 'boolean',
+        description: '实际写入产物；默认 false（dry-run）',
+      },
+      json: { type: 'boolean', description: '输出 JSON（默认 true）' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'map-legacy-cases',
+        '--run-dir',
+        args.run_dir,
+        '--mapping',
+        args.mapping,
+      ]
+      if (args.apply === true) argv.push('--apply')
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
     name: 'atd_parse_docs',
     description:
       '在运行目录中把一份文档（Markdown/文本、OpenAPI、PDF、DOCX、XLSX）解析为 Document IR 或 Interface IR。',

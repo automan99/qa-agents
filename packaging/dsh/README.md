@@ -33,7 +33,7 @@ dsh plugin --profile desktop add ./dist/dsh
 ## 验证状态
 
 Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
-`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 47 个工具、59 个技能、
+`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 51 个工具、59 个技能、
 2 个 pre-tool-use hook（`atd_console` 加入后需重跑宿主级 `apply()`）。由模型驱动的工作流运行和 hook
 拒绝行为仍未验证。完整复现步骤见 `evaluation/dsh-live-verification.md`。
 
@@ -53,7 +53,8 @@ Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
 
 ## 注册内容
 
-- 工具：`atd_init_run`、`atd_parse_docs`、`atd_validate`、
+- 工具：`atd_init_run`、`atd_plan_workflow`、`atd_import_cases`、`atd_map_legacy_cases`、`atd_export_cases`、
+  `atd_parse_docs`、`atd_validate`、
   `atd_build_traceability`、`atd_check_gate`、`atd_check_rules`、
   `atd_select_rules`、`atd_select_methods`、`atd_plan`、`atd_group_modules`、
   `atd_merge_cases`、`atd_render_doc`、`atd_update_phase`、`atd_doc_diff`、
@@ -96,6 +97,19 @@ token 的本地 URL；`stop` 发送 SIGTERM 并清理实例文件；`status` 只
 ## 用法
 
 让代理加载 `atd-pipeline` 技能，然后提供文档和项目。该技能会说明 A1–A9 设计流程、C1–C7 变更顺序，以及应调用哪些 `atd_*` 工具。
+
+统一入口与用例转换：
+
+```
+atd_plan_workflow { project: "order", docs: "/abs/prd.md" }
+atd_import_cases { source: "cases/order", run_dir: ".atd/.../runs/RUN-1", project: "order" }
+atd_export_cases { ir: ".atd/.../runs/RUN-1/artifacts/test-case-ir.json", out: "cases/order-export" }
+```
+
+`atd_plan_workflow` 返回 `workflow-plan-ir`（`intent`、`steps`、`confirmation.required`），
+只做规划，不写门禁；用户确认后由代理按计划调用 `atd_init_run` 并执行对应子工作流。
+`atd_import_cases` 写出 `test-case-ir.json` 与 `import-report-ir.json`，`atd_export_cases`
+把运行 IR 导出为 Case YAML v2。`import_profile: legacy-yaml` 的运行 `publish_eligible: false`。
 
 控制台：
 
