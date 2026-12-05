@@ -61,11 +61,15 @@ function buildRails(items: ArtifactEntry[]): Rail[] {
     const entries = items.filter(
       (item) => item.artifactType === def.artifactType,
     );
+    const canonical = entries.find(
+      (item) =>
+        item.file === def.canonicalFile || item.key === def.canonicalFile,
+    );
     return {
       kind: def.kind,
       label: def.label,
       count: entries.length,
-      entry: entries[0],
+      entry: canonical ?? entries[0],
     };
   }).filter((rail) => rail.count > 0);
 }

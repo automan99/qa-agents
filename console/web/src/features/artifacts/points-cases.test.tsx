@@ -230,4 +230,50 @@ describe('ArtifactsPanel view routing', () => {
       screen.getByRole('columnheader', { name: '测试点' }),
     ).toBeInTheDocument();
   });
+
+  it('uses the canonical aggregate file for raw JSON mode', async () => {
+    server.use(
+      http.get(`${RUN}/artifacts`, () =>
+        HttpResponse.json({
+          items: [
+            {
+              key: 'cases/TC-1.json',
+              file: 'cases/TC-1.json',
+              artifactType: 'test_case_ir',
+              size: 10,
+              modifiedAt: '2026-12-04T00:00:00.000Z',
+            },
+            {
+              key: 'test-case-ir.json',
+              file: 'test-case-ir.json',
+              artifactType: 'test_case_ir',
+              size: 20,
+              modifiedAt: '2026-12-04T00:00:00.000Z',
+            },
+          ],
+        }),
+      ),
+      http.get(`${RUN}/views/test-cases`, () =>
+        HttpResponse.json(TEST_CASES),
+      ),
+      http.get(`${RUN}/artifacts/test-case-ir.json`, () =>
+        HttpResponse.json({
+          key: 'test-case-ir.json',
+          artifactType: 'test_case_ir',
+          data: { rawMarker: 'aggregate-cases' },
+        }),
+      ),
+    );
+
+    renderWithProviders(
+      <ArtifactsPanel projectId="P1" runId="RUN-1" initialType="test_cases" />,
+    );
+    await screen.findByText('TC-1');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }));
+
+    expect(
+      await screen.findByText(/aggregate-cases/),
+    ).toBeInTheDocument();
+  });
 });
