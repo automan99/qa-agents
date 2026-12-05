@@ -556,8 +556,8 @@ function checkIncrementalExecutionGate(
  * 复用 E-G4 评审门禁的全部机器可验证证据（结论、findings、输入哈希、静态
  * 校验、flake、覆盖义务），只通过 `requiredCaseIds` 把 `case_not_passed`
  * 收窄到受影响用例：未受影响用例由基线哈希证明，不要求重新评审通过。
- * 另外要求评审报告 `target_artifacts` 覆盖增量计划中的每个受影响
- * `code_artifact`，否则视为未评审。
+ * 另外要求评审报告 `target_artifacts` 覆盖每个受影响用例解析出的
+ * `code_artifact` 与变更集自报的受影响代码，否则视为未评审。
  */
 function checkIncrementalReviewGate(
   runDir: string,
@@ -566,7 +566,7 @@ function checkIncrementalReviewGate(
   blockers: string[],
   warnings: string[],
 ): void {
-  const { plan, affectedCaseIds } = resolveIncrementalCases(
+  const { plan, changeSet, affectedCaseIds } = resolveIncrementalCases(
     runDir,
     baselineDir,
     options,
@@ -582,23 +582,42 @@ function checkIncrementalReviewGate(
 
   /* 2. 评审覆盖清单必须包含每个受影响代码产物 ------------------- */
   if (plan === null) return;
+
+  // 每个受影响用例都必须解析到非空 `code_artifact`；计划项缺失、case_id
+  // 未映射或产物被清空时都显式阻断，不能静默跳过（否则评审可漏文件）。
+  const planItemsByCase = new Map<string, Dict>();
+  for (const item of asDictArray(plan['items'])) {
+    const caseId = nonEmptyString(item['case_id']);
+    if (caseId !== null) planItemsByCase.set(caseId, item);
+  }
+
+  const requiredArtifacts = new Set<string>();
+  for (const caseId of affectedCaseIds) {
+    const artifact = nonEmptyString(
+      planItemsByCase.get(caseId)?.['code_artifact'],
+    );
+    if (artifact === null) {
+      blockers.push(`missing_affected_code: ${caseId}`);
+    } else {
+      requiredArtifacts.add(artifact);
+    }
+  }
+
+  // 变更集自报的受影响代码同样必须在评审覆盖清单中；即便增量计划把某个
+  // 文件挪到未受影响用例或清空计划项，也无法绕过这一交叉校验。
+  const code = changeSet !== null && isDict(changeSet['code'])
+    ? changeSet['code']
+    : {};
+  for (const path of asStringArray(code['affected'])) {
+    if (path.trim() !== '') requiredArtifacts.add(path);
+  }
+
   const report = readJsonIfFile(join(runDir, ARTIFACTS_DIR, REVIEW_REPORT));
   // 报告缺失或不可解析时评审门禁已阻断，这里不再重复报缺失。
   if (report === null) return;
 
   const targets = new Set(asStringArray(report['target_artifacts']));
-  const affectedSet = new Set(affectedCaseIds);
-  const affectedArtifacts = new Set<string>();
-  for (const item of asDictArray(plan['items'])) {
-    const caseId = nonEmptyString(item['case_id']);
-    // 计划项应全部属于受影响用例；集合可用时只取受影响项。
-    if (caseId !== null && affectedSet.size > 0 && !affectedSet.has(caseId)) {
-      continue;
-    }
-    const artifact = nonEmptyString(item['code_artifact']);
-    if (artifact !== null) affectedArtifacts.add(artifact);
-  }
-  for (const artifact of affectedArtifacts) {
+  for (const artifact of requiredArtifacts) {
     if (!targets.has(artifact)) {
       blockers.push(`review_target_missing: ${artifact}`);
     }

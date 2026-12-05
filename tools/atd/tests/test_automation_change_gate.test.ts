@@ -518,3 +518,108 @@ test('E-C-G4 blocks when review target does not include an affected code file', 
     result.blockers.join('; '),
   );
 });
+
+test('E-C-G4 blocks an affected plan item with a blank code_artifact', async (t) => {
+  const { run, baseline, affectedCaseIds } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+  const caseId = affectedCaseIds[0];
+  assert.ok(caseId, 'fixture must affect at least one case');
+
+  // 清空受影响计划项的代码目标：评审覆盖检查不得静默跳过该用例。
+  const planPath = join(
+    run.runDir,
+    'artifacts',
+    'automation-plan-incremental-ir.json',
+  );
+  const plan = loadJson(planPath) as Dict;
+  const item = (plan['items'] as Dict[]).find(
+    (entry) => entry['case_id'] === caseId,
+  );
+  assert.ok(item, 'affected case must exist in the incremental plan');
+  item['code_artifact'] = '';
+  writeJsonAtomic(planPath, plan);
+
+  const result = checkAutomationChangeGate('E-C-G4', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.equal(result.status, 'fail');
+  assert.ok(
+    result.blockers.includes(`missing_affected_code: ${caseId}`),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G4 blocks when an affected case has no passed result', async (t) => {
+  const { run, baseline, affectedCaseIds } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+  const caseId = affectedCaseIds[0];
+  assert.ok(caseId, 'fixture must affect at least one case');
+
+  // 受影响用例（即使不是 P0/P1）也必须有 passed 结果；删掉结果必须阻断。
+  const reportPath = join(
+    run.runDir,
+    'artifacts',
+    'execution-report-ir.json',
+  );
+  const report = loadJson(reportPath) as Dict;
+  for (const runEntry of report['runs'] as Dict[]) {
+    runEntry['results'] = (runEntry['results'] as Dict[]).filter(
+      (entry) => entry['case_id'] !== caseId,
+    );
+  }
+  writeJsonAtomic(reportPath, report);
+
+  const result = checkAutomationChangeGate('E-C-G4', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes(`case_not_passed: ${caseId}`),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G4 passes when only an unaffected case fails', async (t) => {
+  const { run, baseline, affectedCaseIds } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+
+  const caseIr = loadJson(
+    join(run.runDir, 'artifacts', 'test-case-ir.json'),
+  ) as Dict;
+  const affected = new Set(affectedCaseIds);
+  const unaffectedCase = (caseIr['test_cases'] as Dict[]).find(
+    (testCase) => !affected.has(String(testCase['case_id'])),
+  );
+  assert.ok(unaffectedCase, 'fixture must keep at least one unaffected case');
+  const unaffectedCaseId = String(unaffectedCase['case_id']);
+
+  // 未受影响用例失败不要求重新评审通过：其证明来自基线哈希（E-C-G3）。
+  const reportPath = join(
+    run.runDir,
+    'artifacts',
+    'execution-report-ir.json',
+  );
+  const report = loadJson(reportPath) as Dict;
+  for (const runEntry of report['runs'] as Dict[]) {
+    for (const entry of runEntry['results'] as Dict[]) {
+      if (entry['case_id'] === unaffectedCaseId) {
+        entry['status'] = 'failed';
+        entry['failure_category'] = 'case_defect';
+      }
+    }
+  }
+  writeJsonAtomic(reportPath, report);
+
+  const result = checkAutomationChangeGate('E-C-G4', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.equal(result.status, 'pass', result.blockers.join('; '));
+});
