@@ -15,6 +15,7 @@ import type { TestContext } from 'node:test';
 import { deriveAutomationDesign } from '../automation_design.js';
 import { buildAutomationCoverage } from '../automation_coverage.js';
 import { planAutomation } from '../automation_plan.js';
+import { checkAutomationPublishGate } from '../automation_publish_gate.js';
 import {
   automationReviewInputHash,
   checkAutomationReviewGate,
@@ -204,6 +205,11 @@ export async function buildDeliveryRun(
     artifact['quality_status'] = 'passed';
     writeJsonAtomic(path, artifact);
   }
+
+  // E-G5：完成后写入发布门禁，供封存/发布切片直接读取（失败时如实记录）。
+  const eg5 = checkAutomationPublishGate({ runDir, gate: 'E-G5' });
+  writeJsonAtomic(join(runDir, 'gates', 'E-G5.json'), eg5);
+  recordGate(runDir, 'E-G5', eg5.status);
 
   return { runDir, codeRoot, reviewHash };
 }

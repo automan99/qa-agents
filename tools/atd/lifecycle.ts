@@ -594,7 +594,20 @@ export function verifyLifecycle(
 
   if (options.baselineDir !== undefined && options.baselineDir !== null) {
     const baselineRoot = options.baselineDir;
-    const manifestPath = join(baselineRoot, 'manifest.json');
+    // 自动化基线优先使用 automation-baseline-manifest.json；不存在时才回退
+    // 设计/变更基线的 manifest.json。
+    const automationManifestPath = join(
+      baselineRoot,
+      'automation-baseline-manifest.json',
+    );
+    const legacyManifestPath = join(baselineRoot, 'manifest.json');
+    let manifestPath = legacyManifestPath;
+    if (
+      existsSync(automationManifestPath) &&
+      statSync(automationManifestPath).isFile()
+    ) {
+      manifestPath = automationManifestPath;
+    }
     if (!existsSync(manifestPath) || !statSync(manifestPath).isFile()) {
       errors.push(`缺少基线 manifest.json：${baselineRoot}`);
     } else {
@@ -617,6 +630,7 @@ export function verifyLifecycle(
       for (const path of walkFiles(baselineRoot)) {
         const name = path.slice(path.lastIndexOf(sep) + 1);
         if (name === 'manifest.json') continue;
+        if (name === 'automation-baseline-manifest.json') continue;
         const relative = relativePosix(baselineRoot, path);
         if (!listed.has(relative)) {
           errors.push(`基线包含未列出的文件：${relative}`);

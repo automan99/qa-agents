@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { loadRunArtifacts } from './artifacts.js';
 import { appendEvent } from './audit.js';
 import { buildAutomationChangeSet } from './automation_change.js';
+import { sealAutomationBaseline } from './automation_baseline.js';
 import { buildAutomationCoverage } from './automation_coverage.js';
 import { deriveAutomationDesign, checkAutomationDesignGate } from './automation_design.js';
 import { planIncrementalAutomation } from './automation_incremental.js';
@@ -1998,6 +1999,47 @@ function _cmd_publish_baseline(args: Args): number {
   }
   console.log(result);
   return 0;
+}
+
+function _cmd_seal_automation_baseline(args: Args): number {
+  const json = args.json === true;
+  try {
+    const result = sealAutomationBaseline({
+      runDir: String(args.run_dir),
+      baselineDir: String(args.baseline_dir),
+      ...(args.gate !== undefined
+        ? { gate: String(args.gate) as 'E-G5' | 'E-C-G5' }
+        : {}),
+    });
+    if (json) {
+      console.log(
+        pyJsonDumps(
+          {
+            baseline_dir: result.baselineDir,
+            manifest_path: result.manifestPath,
+            manifest: result.manifest,
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(result.manifestPath);
+    }
+    return 0;
+  } catch (error) {
+    const message = errText(error);
+    if (json) {
+      console.log(
+        pyJsonDumps(
+          { ok: false, error: 'seal_automation_baseline', message },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.error(`seal-automation-baseline：${message}`);
+    }
+    return 1;
+  }
 }
 
 function _cmd_compare_baseline(args: Args): number {
@@ -4382,6 +4424,17 @@ const COMMANDS: CliCommand[] = [
     options: [
       opt('run-dir', { required: true }),
       opt('baseline-dir', { required: true }),
+    ],
+  },
+  {
+    name: 'seal-automation-baseline',
+    help: '封存自动化基线（要求 E-G5 或 E-C-G5 通过）',
+    run: _cmd_seal_automation_baseline,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('baseline-dir', { required: true }),
+      opt('gate', { choices: ['E-G5', 'E-C-G5'] }),
+      opt('json', { kind: 'flag' }),
     ],
   },
   {
