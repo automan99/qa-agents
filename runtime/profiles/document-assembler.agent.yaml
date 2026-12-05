@@ -38,5 +38,5 @@ agent:
     schema: acceptance-test-design.md
     format: markdown
   limits:
-    timeout_seconds: 600
-    retry: 2
+    timeout_seconds: 300
+    retry: 1

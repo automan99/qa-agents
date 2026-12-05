@@ -21,6 +21,32 @@
   加入后宿主级 `apply()` 需重跑，见 `evaluation/dsh-live-verification.md`）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。一次真实的 Claude CLI JSON 冒烟响应已录制在 `evaluation/model-fixtures/live/` 下。
 
+## 效率架构（M0–M2）
+
+首次设计在保持 G1–G5、覆盖台账与评审独立性不变的前提下，把 79 条用例的 A1–A9 从约
+60 分钟降到 20–35 分钟。已落地的机制：
+
+- **先量再改**：`node --import tsx tools/atd/cli.ts run-timing --run-dir <run> --json`
+  从 `run.json` 与 `module-progress.json` 汇总阶段和模块耗时，用 `sum_phase_ms` 做前后对比基线。
+- **DAG 骨架与工具节点直连**：控制面仍由确定性工具平面和 DAG 门禁负责；工具节点直接调用
+  `atd_*` 命令，不再额外包一层代理往返。
+- **A3+A4 合并**：`test-strategist` 在一次代理往返内完成 A3 策略（G2）与 A4 建模，少一次串行往返。
+- **A4.5/A6 规划折叠进 A5**：A5 内直接调用 `derive-obligations` 与 `group-modules`，不再有独立的
+  `A4.5` / `A6-plan` 代理。
+- **A5 按覆盖义务分片**：`partition-obligations --max-shards <max_parallel>` 把义务切成完备、
+  互斥的分片，各分片并行产出测试点；`merge-test-points` 合并后再统一 `check-coverage` / G3。
+- **A6 按测试点分块**：`partition-test-points --max-shards <max_parallel> --chunk-size 12`
+  按模块和测试点切块，每块带唯一 `case_id_prefix` 并行写 `artifacts/cases/<shard_id>.json`，
+  最后由 `merge-cases` 合并。
+- **评审第一遍与 A6 重叠**：A7 风险探索后立即 `sanitize-review-input` 并启动评审第一遍
+  （只读 `review-input/`，产出 `review-obligations.json`），与剩余 A6 分块并行；台账写入
+  （`review-obligations` 合并、`merge-cases` 等）仍在全部分块完成后串行执行，保证独立性。
+- **可配置 `max_parallel`**：分片数、批大小和并发都由 `max_parallel` 驱动，默认 4，可由
+  CLI 或工作流参数覆盖，不再写死并发数。
+
+信封任务总线与受控 worker pool（`envelope_mode`、`atd_run_case_workers`）属于可选后续阶段，
+当前未实现；默认路径是上述确定性分片加并行代理。
+
 ## 目录布局
 
 ```
