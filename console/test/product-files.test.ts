@@ -100,3 +100,15 @@ test('flags binary and truncated previews, and reports missing files', async () 
       error.code === 'not_found',
   );
 });
+
+test('rejects a directory as the file path', async () => {
+  const fixture = await createProductFixture();
+  await assert.rejects(
+    () => readProductFile(fixture.config, 'design', 'specs'),
+    isInvalidPath,
+  );
+  await assert.rejects(
+    () => readProductFile(fixture.config, 'design', 'specs/交易'),
+    isInvalidPath,
+  );
+});

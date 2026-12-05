@@ -1,4 +1,5 @@
 import { open, stat } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
 import type { ConsoleConfig } from '../config.js';
 import { HttpError } from '../errors.js';
 import { resolveProductFile } from './paths.js';
@@ -15,6 +16,14 @@ export interface Preview {
   text: string | null;
   binary: boolean;
   truncated: boolean;
+}
+
+export async function assertRegularFile(absolute: string): Promise<Stats> {
+  const info = await stat(absolute);
+  if (!info.isFile()) {
+    throw new HttpError(400, 'invalid_path', 'path is not a file');
+  }
+  return info;
 }
 
 export async function readPreview(
@@ -94,7 +103,7 @@ export async function readProductFile(
     throw new HttpError(400, 'invalid_path', 'file is outside its product dir');
   }
   const absolute = await resolveProductFile(config.productRoot, path);
-  const info = await stat(absolute);
+  const info = await assertRegularFile(absolute);
   const preview = await readPreview(absolute, info.size);
   return {
     path,

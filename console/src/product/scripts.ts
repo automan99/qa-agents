@@ -1,8 +1,7 @@
-import { stat } from 'node:fs/promises';
 import type { ConsoleConfig } from '../config.js';
 import { HttpError } from '../errors.js';
 import { listCases, normalizeCaseKey } from './cases.js';
-import { readPreview } from './files.js';
+import { assertRegularFile, readPreview } from './files.js';
 import { resolveProductFile } from './paths.js';
 import type {
   ProductScriptLink,
@@ -65,7 +64,7 @@ export async function readScript(
     throw new HttpError(400, 'invalid_path', 'invalid script path');
   }
   const absolute = await resolveProductFile(config.productRoot, file);
-  const info = await stat(absolute);
+  const info = await assertRegularFile(absolute);
   const preview = await readPreview(absolute, info.size);
   const scripts = await listScripts(config, requirement);
   const summary = scripts.find((item) => item.path === file);

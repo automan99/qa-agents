@@ -173,7 +173,10 @@ export async function productOverview(
     warnings.push(`git 不可用：${branch.error ?? 'unknown'}`);
   }
   const lastCommit = await gitLastCommit(config.productRoot, []);
-  const changed = await gitChangedFiles(config.productRoot, existing);
+  const changed = await gitChangedFiles(
+    config.productRoot,
+    Object.values(config.productDirs),
+  );
 
   const listed = await listRequirements(config, changed.paths);
   warnings.push(...listed.warnings);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HttpError } from '../src/errors.js';
 import {
@@ -87,4 +87,20 @@ test('readScript flags binary and truncated files', async () => {
   assert.equal(bin.text, null);
   assert.equal(bin.truncated, false);
   assert.deepEqual(bin.linkedCaseIds, []);
+});
+
+test('readScript rejects a directory named like a script', async () => {
+  const fixture = await createProductFixture();
+  await mkdir(join(fixture.root, 'cases/交易/订单退款/test_dir.py'), {
+    recursive: true,
+  });
+  await assert.rejects(
+    () =>
+      readScript(
+        fixture.config,
+        '交易/订单退款',
+        'cases/交易/订单退款/test_dir.py',
+      ),
+    isInvalidPath,
+  );
 });

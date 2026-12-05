@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -89,5 +90,31 @@ test('unknown requirement is a 404', async () => {
     (error: unknown) =>
       error instanceof Error &&
       (error as { statusCode?: number }).statusCode === 404,
+  );
+});
+
+test('empty product root inside a git repo ignores unrelated changes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'atd-product-empty-git-'));
+  await writeFile(join(root, 'README.md'), 'one');
+  execFileSync('git', ['init', '-b', 'main'], { cwd: root });
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+    cwd: root,
+  });
+  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: root });
+  execFileSync('git', ['add', '.'], { cwd: root });
+  execFileSync('git', ['commit', '-m', 'init'], { cwd: root });
+  await writeFile(join(root, 'README.md'), 'two');
+  await writeFile(join(root, 'other.txt'), 'x');
+
+  const config = loadConfig({
+    productRoot: root,
+    root: join(root, '.atd'),
+    token: TOKEN,
+  });
+  const overview = await productOverview(config);
+  assert.deepEqual(overview.requirements, []);
+  assert.equal(overview.uncommittedCount, 0);
+  assert.ok(
+    overview.warnings.some((warning) => warning.includes('缺少产品目录')),
   );
 });

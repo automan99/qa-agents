@@ -129,6 +129,12 @@ test('traversal and kind/path mismatch are rejected', async () => {
   });
   assert.equal(mismatch.statusCode, 400);
 
+  const directory = await app.inject({
+    url: `/api/product/file?kind=design&path=${encodeURIComponent('specs')}`,
+    headers: auth,
+  });
+  assert.equal(directory.statusCode, 400);
+
   await app.close();
 });
 

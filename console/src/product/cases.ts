@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { parseAllDocuments } from 'yaml';
 import type { ConsoleConfig } from '../config.js';
 import { HttpError } from '../errors.js';
+import { assertRegularFile } from './files.js';
 import { resolveProductFile } from './paths.js';
 import type {
   ParsedCaseFile,
@@ -271,10 +272,9 @@ export async function readCase(
   }
   let raw: string;
   try {
-    raw = await readFile(
-      await resolveProductFile(config.productRoot, file),
-      'utf8',
-    );
+    const absolute = await resolveProductFile(config.productRoot, file);
+    await assertRegularFile(absolute);
+    raw = await readFile(absolute, 'utf8');
   } catch (error) {
     if (error instanceof HttpError && error.code === 'not_found') {
       throw new HttpError(404, 'case_file_not_found', `case file not found: ${file}`);

@@ -139,3 +139,26 @@ test('listCases and readCase resolve Chinese requirement paths', async () => {
     isInvalidPath,
   );
 });
+
+test('readCase rejects a directory named like a case file', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'atd-product-case-dir-'));
+  await mkdir(join(root, 'cases', '交易', '订单退款', 'dir.yaml'), {
+    recursive: true,
+  });
+  const config = loadConfig({
+    pluginRoot: repoRoot,
+    productRoot: root,
+    root: join(root, '.atd'),
+    token: TOKEN,
+  });
+  await assert.rejects(
+    () =>
+      readCase(
+        config,
+        '交易/订单退款',
+        'cases/交易/订单退款/dir.yaml',
+        'anything',
+      ),
+    isInvalidPath,
+  );
+});
