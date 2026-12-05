@@ -15,6 +15,7 @@ import { emitEvent } from './events.js';
 import type { HitlStage } from './hitl_config.js';
 import { computeContentHash } from './lifecycle.js';
 import { LockTimeout, runLock } from './locking.js';
+import { notifySession } from './notify.js';
 import { updatePhase } from './run_state.js';
 
 export type ReviewStatus = 'open' | 'changes_requested' | 'approved' | 'cancelled';
@@ -774,4 +775,265 @@ export function listReviews(
         a.review_id.localeCompare(b.review_id),
     );
   return { items, errors };
+}
+
+/* ------------------------------------------------------------------ */
+/* 标记 / 提交 / 取消                                                    */
+/* ------------------------------------------------------------------ */
+
+function markTargetFor(
+  record: ReviewRecord,
+  itemId: string,
+): { artifact: string; item_kind: ReviewItemKind } | null {
+  for (const target of record.targets) {
+    if (target.item_kind !== 'artifact' && itemId in record.item_hashes) {
+      return { artifact: target.artifact, item_kind: target.item_kind };
+    }
+  }
+  for (const target of record.targets) {
+    if (target.item_kind === 'artifact' && target.artifact === itemId) {
+      return { artifact: target.artifact, item_kind: 'artifact' };
+    }
+  }
+  return null;
+}
+
+function writeRecord(runDir: string, record: ReviewRecord): void {
+  validateReviewRecord(record);
+  writeJsonAtomic(reviewPath(runDir, record.review_id), record);
+}
+
+export interface MarkReviewInput {
+  itemId: string;
+  note: string;
+  suggestion?: string | null;
+  by?: string | null;
+}
+
+export function markReviewItem(
+  runDir: string,
+  id: string,
+  input: MarkReviewInput,
+): ReviewRecord {
+  try {
+    return runLock(runDir, { timeout: 2 }, () => {
+      const record = readReview(runDir, id);
+      if (record.status !== 'open') {
+        throw new ReviewError(
+          'review_not_open',
+          `评审 ${id} 当前状态为 ${record.status}，不能标记`,
+          record,
+        );
+      }
+      const note = typeof input.note === 'string' ? input.note : '';
+      if (!note.trim()) {
+        throw new ReviewError('invalid_request', '问题说明不能为空');
+      }
+      if (note.length > MAX_NOTE_LENGTH) {
+        throw new ReviewError('invalid_request', '问题说明超过长度上限');
+      }
+      if (!(input.itemId in record.item_hashes)) {
+        throw new ReviewError(
+          'invalid_item',
+          `评审 ${id} 不包含条目 ${input.itemId}`,
+          record,
+        );
+      }
+      const target = markTargetFor(record, input.itemId);
+      if (!target) {
+        throw new ReviewError('invalid_item', `无法定位条目 ${input.itemId}`, record);
+      }
+      const by =
+        input.by !== undefined && input.by !== null
+          ? String(input.by)
+          : 'local:session';
+      const suggestion =
+        input.suggestion === undefined || input.suggestion === null
+          ? null
+          : String(input.suggestion);
+      const marks = [...record.marks];
+      const index = marks.findIndex((mark) => mark.item_id === input.itemId);
+      const previous = index === -1 ? null : marks[index];
+      const mark: ReviewMark = {
+        item_id: input.itemId,
+        artifact: target.artifact,
+        item_kind: target.item_kind,
+        verdict: 'problem',
+        note,
+        suggestion,
+        content_hash: record.item_hashes[input.itemId],
+        created_at: utcNow(),
+        created_by: by,
+        carried_from: previous?.carried_from ?? null,
+      };
+      if (index === -1) marks.push(mark);
+      else marks[index] = mark;
+      const updated: ReviewRecord = { ...record, marks };
+      writeRecord(runDir, updated);
+      emitEvent(runDir, 'review_item_marked', {
+        phase: record.phase,
+        review_id: record.review_id,
+        stage: record.stage,
+        item_id: input.itemId,
+        status: record.status,
+        message: `标记问题：${input.itemId}`,
+      });
+      return updated;
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) locked(runDir);
+    throw error;
+  }
+}
+
+export function unmarkReviewItem(
+  runDir: string,
+  id: string,
+  itemId: string,
+): ReviewRecord {
+  try {
+    return runLock(runDir, { timeout: 2 }, () => {
+      const record = readReview(runDir, id);
+      if (record.status !== 'open') {
+        throw new ReviewError(
+          'review_not_open',
+          `评审 ${id} 当前状态为 ${record.status}，不能取消标记`,
+          record,
+        );
+      }
+      const marks = record.marks.filter((mark) => mark.item_id !== itemId);
+      if (marks.length === record.marks.length) {
+        return record;
+      }
+      const updated: ReviewRecord = { ...record, marks };
+      writeRecord(runDir, updated);
+      emitEvent(runDir, 'review_item_unmarked', {
+        phase: record.phase,
+        review_id: record.review_id,
+        stage: record.stage,
+        item_id: itemId,
+        status: record.status,
+        message: `取消标记：${itemId}`,
+      });
+      return updated;
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) locked(runDir);
+    throw error;
+  }
+}
+
+export function buildReviewNotification(record: ReviewRecord): string {
+  return (
+    `ATD review ${record.review_id} submitted: ${record.status} ` +
+    `(${record.marks.length} items). Run ${record.run_id} can continue; ` +
+    'use get-review.'
+  );
+}
+
+export interface SubmitReviewResult {
+  ok: boolean;
+  review: ReviewRecord;
+  notified?: boolean;
+}
+
+export function submitReview(
+  runDir: string,
+  id: string,
+  input: { by?: string | null; noNotify?: boolean } = {},
+): SubmitReviewResult {
+  let submitted: ReviewRecord;
+  try {
+    submitted = runLock(runDir, { timeout: 2 }, () => {
+      const record = readReview(runDir, id);
+      if (record.status !== 'open') {
+        throw new ReviewError(
+          'already_submitted',
+          `评审 ${id} 已提交，当前状态为 ${record.status}`,
+          record,
+        );
+      }
+      if (isStaleRecord(runDir, record)) {
+        throw new ReviewError(
+          'review_stale',
+          '评审打开后产物已变化，不能提交通过',
+          record,
+        );
+      }
+      const now = utcNow();
+      const by =
+        input.by !== undefined && input.by !== null
+          ? String(input.by)
+          : 'local:session';
+      const updated: ReviewRecord =
+        record.marks.length === 0
+          ? {
+              ...record,
+              status: 'approved',
+              approved_at: now,
+              approved_by: by,
+            }
+          : {
+              ...record,
+              status: 'changes_requested',
+              submitted_at: now,
+              submitted_by: by,
+            };
+      writeRecord(runDir, updated);
+      emitEvent(runDir, 'review_submitted', {
+        phase: record.phase,
+        review_id: record.review_id,
+        stage: record.stage,
+        status: updated.status,
+        message: `提交评审：${updated.status}（${updated.marks.length} 条问题）`,
+      });
+      return updated;
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) locked(runDir);
+    throw error;
+  }
+
+  let notified = false;
+  if (input.noNotify !== true) {
+    notified = notifySession(buildReviewNotification(submitted), 'ATD_REVIEW_NOTIFY');
+  }
+  return { ok: true, review: submitted, notified };
+}
+
+export function cancelReview(
+  runDir: string,
+  id: string,
+  reason: string | null = null,
+): ReviewRecord {
+  try {
+    return runLock(runDir, { timeout: 2 }, () => {
+      const record = readReview(runDir, id);
+      if (record.status !== 'open' && record.status !== 'changes_requested') {
+        throw new ReviewError(
+          'invalid_request',
+          `评审 ${id} 当前状态为 ${record.status}，不能取消`,
+          record,
+        );
+      }
+      const updated: ReviewRecord = {
+        ...record,
+        status: 'cancelled',
+        cancelled_at: utcNow(),
+        cancel_reason: reason,
+      };
+      writeRecord(runDir, updated);
+      emitEvent(runDir, 'review_cancelled', {
+        phase: record.phase,
+        review_id: record.review_id,
+        stage: record.stage,
+        status: 'cancelled',
+        message: reason ?? '已取消评审',
+      });
+      return updated;
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) locked(runDir);
+    throw error;
+  }
 }

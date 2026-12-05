@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 delete process.env.CLAUDE_CODE_MESSAGING_SOCKET;
 delete process.env.CLAUDE_CODE_MESSAGING_TOKEN;
 delete process.env.ATD_DECISION_NOTIFY;
+delete process.env.ATD_REVIEW_NOTIFY;
 
 const execFileAsync = promisify(execFile);
 

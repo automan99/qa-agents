@@ -7,11 +7,15 @@ import { readEvents } from '../audit.js';
 import { loadJson, utcNow, writeJsonAtomic } from '../common.js';
 import {
   ReviewError,
+  cancelReview,
   getReview,
   listReviews,
+  markReviewItem,
   openReview,
   reviewPath,
   semanticItemHash,
+  submitReview,
+  unmarkReviewItem,
   validateReviewId,
   validateReviewRecord,
 } from '../hitl.js';
@@ -278,3 +282,85 @@ test('getReview returns stale and active views', async (t) => {
   assert.throws(() => getReview(runDir, { id: 'REV-missing' }), (e: any) => e.code === 'unknown_review');
 });
 
+
+/* ------------------------------------------------------------------ */
+/* Task 4: 标记、提交、取消与通知                                        */
+/* ------------------------------------------------------------------ */
+
+test('mark requires a non-empty note and a known item', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  assert.throws(
+    () => markReviewItem(runDir, id, { itemId: 'TC-001', note: ' ' }),
+    (e: any) => e.code === 'invalid_request',
+  );
+  assert.throws(
+    () => markReviewItem(runDir, id, { itemId: 'TC-404', note: 'x' }),
+    (e: any) => e.code === 'invalid_item',
+  );
+  const marked = markReviewItem(runDir, id, { itemId: 'TC-001', note: '步骤不清' });
+  assert.equal(marked.marks.length, 1);
+  assert.equal(marked.marks[0].artifact, 'test-case-ir.json');
+  assert.equal(marked.marks[0].item_kind, 'test_case');
+  const cleared = unmarkReviewItem(runDir, id, 'TC-001');
+  assert.equal(cleared.marks.length, 0);
+});
+
+test('marking the same item twice updates it', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  markReviewItem(runDir, id, { itemId: 'TC-001', note: 'first' });
+  const again = markReviewItem(runDir, id, {
+    itemId: 'TC-001',
+    note: 'second',
+    suggestion: 'fix',
+  });
+  assert.equal(again.marks.length, 1);
+  assert.equal(again.marks[0].note, 'second');
+  assert.equal(again.marks[0].suggestion, 'fix');
+});
+
+test('submit with no marks approves; repeat is rejected', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  const approved = submitReview(runDir, id, { by: 'local:console' });
+  assert.equal(approved.review.status, 'approved');
+  assert.equal(approved.review.approved_by, 'local:console');
+  assert.equal(approved.notified, false);
+  assert.throws(
+    () => submitReview(runDir, id),
+    (e: any) => e.code === 'already_submitted',
+  );
+});
+
+test('submit with marks requests changes', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  markReviewItem(runDir, id, { itemId: 'TC-001', note: 'x' });
+  const submitted = submitReview(runDir, id);
+  assert.equal(submitted.review.status, 'changes_requested');
+  assert.equal(submitted.review.submitted_at !== null, true);
+});
+
+test('mark after submit is rejected', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  submitReview(runDir, id);
+  assert.throws(
+    () => markReviewItem(runDir, id, { itemId: 'TC-001', note: 'x' }),
+    (e: any) => e.code === 'review_not_open',
+  );
+});
+
+test('submit rejects a stale review', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  writeTestCases(runDir, [{ case_id: 'TC-001', title: 'changed after open' }]);
+  assert.throws(
+    () => submitReview(runDir, id),
+    (e: any) => e.code === 'review_stale',
+  );
+});
+
+test('cancel only works on open/changes_requested', async (t) => {
+  const { runDir, id } = await openCasesReview(t);
+  assert.equal(cancelReview(runDir, id, 'aborted').status, 'cancelled');
+  assert.throws(
+    () => cancelReview(runDir, id, 'twice'),
+    (e: any) => e.code === 'invalid_request',
+  );
+});
