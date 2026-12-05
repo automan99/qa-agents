@@ -114,6 +114,7 @@ import {
   verifyLifecycle,
 } from './lifecycle.js';
 import { mapLegacyCases } from './legacy_map.js';
+import { LockTimeout, runLock } from './locking.js';
 import { merge_case_irs, merge_test_point_irs } from './merge.js';
 import {
   buildMethodSelection,
@@ -179,6 +180,17 @@ const GATE_PHASES: Record<string, string> = {
 function errText(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+/** 运行锁超时的统一输出：--json 时写结构化错误，否则写 stderr。 */
+function lockedResult(runDir: string, json: boolean): number {
+  const message = `等待运行锁超时：${runDir}`;
+  if (json) {
+    console.log(pyJsonDumps({ ok: false, error: 'locked', message }, { indent: 2 }));
+  } else {
+    console.error(`locked：${message}`);
+  }
+  return 1;
 }
 
 function getOr<T>(record: Obj, key: string, fallback: T): any | T {
@@ -1096,37 +1108,47 @@ function _gatePhaseStatus(
 
 function _cmd_check_gate(args: Args): number {
   const runDir = String(args.run_dir);
-  const [artifacts, runError] = _artifacts_with_run_metadata(runDir);
-  if (runError !== null) {
-    console.error(runError);
-    return 1;
-  }
-  const result = checkGate(String(args.gate), artifacts as Obj);
-  writeJsonAtomic(join(runDir, 'gates', `${result['gate']}.json`), result);
-  recordGate(runDir, String(result['gate']), String(result['status']));
-  emitEvent(runDir, 'gate_evaluated', {
-    phase: GATE_PHASES[String(result['gate'])] ?? String(result['gate']),
-    status: String(result['status']),
-    message: `${result['gate']} ${result['status']}`,
-  });
-  const phase = GATE_PHASES[String(result['gate'])];
-  if (phase) {
-    const phaseStatus = _gatePhaseStatus(
-      runDir,
-      phase,
-      String(result['status']),
-    );
-    if (phaseStatus !== null) {
-      updatePhase(runDir, phase, phaseStatus);
-      emitEvent(runDir, 'phase_finished', {
-        phase,
-        status: phaseStatus,
+  try {
+    return runLock(runDir, { timeout: 2 }, () => {
+      const [artifacts, runError] = _artifacts_with_run_metadata(runDir);
+      if (runError !== null) {
+        console.error(runError);
+        return 1;
+      }
+      const result = checkGate(String(args.gate), artifacts as Obj);
+      writeJsonAtomic(join(runDir, 'gates', `${result['gate']}.json`), result);
+      recordGate(runDir, String(result['gate']), String(result['status']));
+      emitEvent(runDir, 'gate_evaluated', {
+        phase: GATE_PHASES[String(result['gate'])] ?? String(result['gate']),
+        status: String(result['status']),
         message: `${result['gate']} ${result['status']}`,
       });
+      const phase = GATE_PHASES[String(result['gate'])];
+      if (phase) {
+        const phaseStatus = _gatePhaseStatus(
+          runDir,
+          phase,
+          String(result['status']),
+        );
+        if (phaseStatus !== null) {
+          updatePhase(runDir, phase, phaseStatus);
+          emitEvent(runDir, 'phase_finished', {
+            phase,
+            status: phaseStatus,
+            message: `${result['gate']} ${result['status']}`,
+          });
+        }
+      }
+      console.log(pyJsonDumps(result, { indent: 2 }));
+      return result['status'] === 'pass' ? 0 : 1;
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) {
+      // check-gate 的成功输出本来就是 JSON，超时也保持 JSON。
+      return lockedResult(runDir, true);
     }
+    throw error;
   }
-  console.log(pyJsonDumps(result, { indent: 2 }));
-  return result['status'] === 'pass' ? 0 : 1;
 }
 
 function _cmd_emit_event(args: Args): number {
@@ -1144,47 +1166,56 @@ function _cmd_emit_event(args: Args): number {
 
 function _cmd_update_phase(args: Args): number {
   const runDir = String(args.run_dir);
-  const phase = String(args.phase);
-  const status = String(args.status);
-  if (status === 'passed') {
-    const check = checkReviewForPhase(runDir, phase);
-    if (check && !check.ok) {
-      const error = check.error ?? 'review_pending';
-      const message = check.blockers[0] ?? `阶段 ${phase} 尚未通过人工评审`;
-      if (args.json) {
-        console.log(
-          pyJsonDumps(
-            {
-              ok: false,
-              error,
-              message,
-              review_id: check.review_id,
-              status: check.status,
-            },
-            { indent: 2 },
-          ),
-        );
-      } else {
-        console.error(`${error}：${message}`);
+  try {
+    return runLock(runDir, { timeout: 2 }, () => {
+      const phase = String(args.phase);
+      const status = String(args.status);
+      if (status === 'passed') {
+        const check = checkReviewForPhase(runDir, phase);
+        if (check && !check.ok) {
+          const error = check.error ?? 'review_pending';
+          const message = check.blockers[0] ?? `阶段 ${phase} 尚未通过人工评审`;
+          if (args.json) {
+            console.log(
+              pyJsonDumps(
+                {
+                  ok: false,
+                  error,
+                  message,
+                  review_id: check.review_id,
+                  status: check.status,
+                },
+                { indent: 2 },
+              ),
+            );
+          } else {
+            console.error(`${error}：${message}`);
+          }
+          return 1;
+        }
       }
-      return 1;
+      const run = updatePhase(runDir, phase, status);
+      if (status === 'running') {
+        emitEvent(runDir, 'phase_started', {
+          phase,
+          agent: args.agent,
+        });
+      } else if (['passed', 'failed', 'skipped'].includes(status)) {
+        emitEvent(runDir, 'phase_finished', {
+          phase,
+          agent: args.agent,
+          status,
+        });
+      }
+      console.log(pyJsonDumps((run['phases'] as Obj)[phase], { indent: 2 }));
+      return 0;
+    });
+  } catch (error) {
+    if (error instanceof LockTimeout) {
+      return lockedResult(runDir, args.json === true);
     }
+    throw error;
   }
-  const run = updatePhase(runDir, phase, status);
-  if (status === 'running') {
-    emitEvent(runDir, 'phase_started', {
-      phase,
-      agent: args.agent,
-    });
-  } else if (['passed', 'failed', 'skipped'].includes(status)) {
-    emitEvent(runDir, 'phase_finished', {
-      phase,
-      agent: args.agent,
-      status,
-    });
-  }
-  console.log(pyJsonDumps((run['phases'] as Obj)[phase], { indent: 2 }));
-  return 0;
 }
 
 function _cmd_update_module(args: Args): number {

@@ -836,6 +836,7 @@ export function markReviewItem(
   try {
     return runLock(runDir, { timeout: 2 }, () => {
       const record = readReview(runDir, id);
+      assertActiveReview(runDir, record);
       if (record.status !== 'open') {
         throw new ReviewError(
           'review_not_open',
@@ -912,6 +913,7 @@ export function unmarkReviewItem(
   try {
     return runLock(runDir, { timeout: 2 }, () => {
       const record = readReview(runDir, id);
+      assertActiveReview(runDir, record);
       if (record.status !== 'open') {
         throw new ReviewError(
           'review_not_open',
