@@ -1,6 +1,6 @@
 ---
 description: ATD 自动化静态链：设计 → 规划 → 骨架 → 填充/同步 → 静态校验 → E-G1/E-G2
-argument-hint: --run-dir <run> [--project NAME] [--task ID] [--code-root DIR] [--interface FILE] [--keyword-registry FILE] [--env-type NAME] [--testbed NAME]
+argument-hint: --run-dir <run> [--baseline-dir DIR] [--project NAME] [--task ID] [--code-root DIR] [--interface FILE] [--keyword-registry FILE] [--env-type NAME] [--testbed NAME]
 ---
 
 # ATD Automate —— 自动化静态链（E1–E7 等价）
@@ -174,6 +174,46 @@ conformance/测试**，真实保障不得使用。本版本只执行本地 pytes
   `automation-change-set --baseline-dir "<baseline>" --run-dir "<run_dir>"` 计算
   新增/移除/变更/未变用例与受影响代码；未变资产的哈希必须与基线一致。
   变更后只重新生成受影响代码，再跑静态校验、预检、执行与评审。
+
+### 变更重跑（有基线）
+
+首次或全量运行仍然只用第 3 步的 `scaffold-automation`。只有**已存在基线**时，才按下面的
+增量路径重跑；没有基线时不得使用增量命令，也不得假装增量：
+
+```bash
+# 1. 计算变更集（已有步骤）
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" automation-change-set \
+  --baseline-dir "<baseline>" \
+  --run-dir "<run_dir>" \
+  --json
+
+# 2. 计算增量计划
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" plan-incremental-automation \
+  --run-dir "<run_dir>" \
+  --baseline-dir "<baseline>" \
+  --json
+
+# 3. 只更新受影响代码
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" scaffold-incremental-automation \
+  --run-dir "<run_dir>" \
+  --baseline-dir "<baseline>" \
+  --json
+
+# 4. 回到本命令第 4–7 步：填充/同步 → 静态校验 → E-G1/E-G2
+```
+
+- `plan-incremental-automation` 写 `artifacts/automation-plan-incremental-ir.json`：
+  `items` 只含受影响用例，`preserved` 记录未变用例及其基线 `content_hash`，
+  `removed_code` 列出已移除用例的生成文件。
+- `scaffold-incremental-automation` 只重写受影响文件；**未受影响文件及其哈希保持不变**，
+  已移除用例的生成文件会被删除，`code-manifest.json` 同步去掉对应条目。
+  它不重写未受影响的代码，也不重新生成整个骨架。
+- 两个命令都要求 `--run-dir` 与 `--baseline-dir`；`code_root` 默认沿用运行内
+  `automation-plan-ir` / 增量计划的 `code_root`，显式给出 `--code-root` 时两者必须一致。
+- 保留项的哈希与计划不一致、或缺少基线 `code-manifest.json` 时命令退出码为 1：
+  先查明为什么未变代码发生漂移，不要手工改哈希或跳过增量。
+- 报告时只能写“受影响文件已更新、未受影响文件保持不变、移除用例的文件已删除”；
+  不得声称未受影响代码被重新生成或重新校验，也不得声称测试已运行。
 
 ## 最终报告
 

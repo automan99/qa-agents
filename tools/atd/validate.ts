@@ -42,6 +42,8 @@ export const ARTIFACT_SCHEMAS: Record<string, string> = {
   automation_design_ir: 'automation-design-ir.schema.json',
   keyword_ir: 'keyword-ir.schema.json',
   automation_plan_ir: 'automation-plan-ir.schema.json',
+  automation_plan_incremental_ir:
+    'automation-plan-incremental-ir.schema.json',
   code_manifest: 'code-manifest.schema.json',
   code_validation_report: 'code-validation-report.schema.json',
   execution_report_ir: 'execution-report-ir.schema.json',

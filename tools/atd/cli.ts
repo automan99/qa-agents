@@ -8,9 +8,13 @@ import { loadRunArtifacts } from './artifacts.js';
 import { appendEvent } from './audit.js';
 import { buildAutomationChangeSet } from './automation_change.js';
 import { deriveAutomationDesign, checkAutomationDesignGate } from './automation_design.js';
+import { planIncrementalAutomation } from './automation_incremental.js';
 import { planAutomation } from './automation_plan.js';
 import { checkAutomationReviewGate } from './automation_review.js';
-import { scaffoldAutomation } from './automation_scaffold.js';
+import {
+  scaffoldAutomation,
+  scaffoldIncrementalAutomation,
+} from './automation_scaffold.js';
 import { compareBaselines, publishBaseline } from './baseline.js';
 import { buildRunCard, loadConsoleInfo, renderRunCard } from './card.js';
 import { exportCases } from './case_export.js';
@@ -2847,6 +2851,93 @@ function _cmd_automation_change_set(args: Args): number {
   }
 }
 
+/** 读取运行内产物记录的 `code_root`（相对 runDir）；缺失时返回 undefined。 */
+function _artifactCodeRoot(
+  runDir: string,
+  artifactNames: string[],
+): string | undefined {
+  for (const name of artifactNames) {
+    const path = join(runDir, 'artifacts', name);
+    if (!existsSync(path)) continue;
+    const artifact = loadJson(path);
+    const codeRoot = artifact['code_root'];
+    if (typeof codeRoot === 'string' && codeRoot.trim() !== '') {
+      return resolve(runDir, codeRoot);
+    }
+  }
+  return undefined;
+}
+
+/** 显式 `--code-root` 优先；否则沿用增量计划/自动化计划记录的 code_root。 */
+function _incrementalCodeRoot(
+  args: Args,
+  runDir: string,
+  artifactNames: string[],
+): string | undefined {
+  const explicit = _optionalCodeRoot(args.code_root);
+  if (explicit !== undefined) return explicit;
+  return _artifactCodeRoot(runDir, artifactNames);
+}
+
+function _cmd_plan_incremental_automation(args: Args): number {
+  const runDir = String(args.run_dir);
+  try {
+    const result = planIncrementalAutomation({
+      runDir,
+      baselineDir: String(args.baseline_dir),
+      changeSetPath: _optionalString(args.change_set),
+      codeRoot: _incrementalCodeRoot(args, runDir, [
+        'automation-plan-ir.json',
+      ]),
+    });
+
+    if (args.json) {
+      console.log(pyJsonDumps(result.plan, { indent: 2 }));
+      return 0;
+    }
+
+    const summary = isDict(result.plan['summary']) ? result.plan['summary'] : {};
+    console.log(
+      `增量自动化计划：受影响 ${summary['affected_cases'] ?? 0} 个，` +
+        `保留 ${summary['preserved_cases'] ?? 0} 个，` +
+        `移除代码 ${summary['removed_code'] ?? 0} 个`,
+    );
+    console.log(result.planPath);
+    return 0;
+  } catch (error) {
+    console.error(`plan-incremental-automation：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_scaffold_incremental_automation(args: Args): number {
+  const runDir = String(args.run_dir);
+  try {
+    const result = scaffoldIncrementalAutomation({
+      runDir,
+      baselineDir: String(args.baseline_dir),
+      codeRoot: _incrementalCodeRoot(args, runDir, [
+        'automation-plan-incremental-ir.json',
+        'automation-plan-ir.json',
+      ]),
+    });
+
+    if (args.json) {
+      console.log(pyJsonDumps(result.manifest, { indent: 2 }));
+      return 0;
+    }
+
+    console.log(
+      `增量自动化骨架：更新 ${result.files.length} 个，移除 ${result.removed.length} 个`,
+    );
+    console.log(result.manifestPath);
+    return 0;
+  } catch (error) {
+    console.error(`scaffold-incremental-automation：${errText(error)}`);
+    return 1;
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* argparse 复刻                                                       */
 /* ------------------------------------------------------------------ */
@@ -3848,6 +3939,29 @@ const COMMANDS: CliCommand[] = [
     options: [
       opt('baseline-dir', { required: true }),
       opt('run-dir', { required: true }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'plan-incremental-automation',
+    help: '基于变更集计算增量自动化计划（受影响项、保留哈希、移除代码）',
+    run: _cmd_plan_incremental_automation,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('baseline-dir', { required: true }),
+      opt('change-set'),
+      opt('code-root'),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'scaffold-incremental-automation',
+    help: '按增量计划只重写受影响代码、保留未变文件并删除移除用例的代码',
+    run: _cmd_scaffold_incremental_automation,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('baseline-dir', { required: true }),
+      opt('code-root'),
       opt('json', { kind: 'flag' }),
     ],
   },

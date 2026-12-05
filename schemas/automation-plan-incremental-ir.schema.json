@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "automation-plan-incremental-ir.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": [
+        "baseline_dir",
+        "change_set",
+        "code_root",
+        "affected_case_ids",
+        "items",
+        "preserved",
+        "removed_code",
+        "shards",
+        "summary"
+      ],
+      "properties": {
+        "artifact_type": { "const": "automation_plan_incremental_ir" },
+        "baseline_dir": { "type": "string", "minLength": 1 },
+        "change_set": { "type": "string", "minLength": 1 },
+        "code_root": { "type": "string", "minLength": 1 },
+        "affected_case_ids": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["case_id", "code_artifact"],
+            "properties": {
+              "case_id": { "type": "string", "minLength": 1 },
+              "code_artifact": { "type": "string", "minLength": 1 },
+              "target_path": { "type": "string", "minLength": 1 },
+              "language": { "const": "python" },
+              "framework": { "const": "pytest" },
+              "env_type": { "type": "string", "minLength": 1 },
+              "testbed": { "type": ["string", "null"] },
+              "scenes": {
+                "type": "array",
+                "items": { "enum": ["browser", "common", "mcp", "desktop"] }
+              },
+              "keyword_ids": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "shard_id": {
+                "type": "string",
+                "pattern": "^shard-[0-9]{3}$"
+              },
+              "automation_disposition": {
+                "enum": ["auto", "manual", "not_applicable"]
+              },
+              "depends_on": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "preserved": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["case_id", "code_artifact", "content_hash"],
+            "properties": {
+              "case_id": { "type": "string", "minLength": 1 },
+              "code_artifact": { "type": "string", "minLength": 1 },
+              "content_hash": {
+                "type": "string",
+                "pattern": "^sha256:[a-f0-9]{64}$"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "removed_code": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "shards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["shard_id", "module", "env_type", "case_ids"],
+            "properties": {
+              "shard_id": {
+                "type": "string",
+                "pattern": "^shard-[0-9]{3}$"
+              },
+              "module": { "type": "string", "minLength": 1 },
+              "env_type": { "type": "string", "minLength": 1 },
+              "case_ids": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "summary": {
+          "type": "object",
+          "required": [
+            "affected_cases",
+            "preserved_cases",
+            "removed_code",
+            "affected_code"
+          ],
+          "properties": {
+            "affected_cases": { "type": "integer", "minimum": 0 },
+            "preserved_cases": { "type": "integer", "minimum": 0 },
+            "removed_code": { "type": "integer", "minimum": 0 },
+            "affected_code": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  ]
+}

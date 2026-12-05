@@ -68,7 +68,7 @@ test('progress tools in contract', () => {
   ]) {
     assert.ok(names.has(required), required);
   }
-  assert.equal(contract.contract_version, '1.15');
+  assert.equal(contract.contract_version, '1.16');
   const updatePhase = contract.tools.find((tool) => tool.name === 'atd.update_phase');
   assert.ok(updatePhase);
   assert.ok(updatePhase.inputs.includes('agent?'));
@@ -98,4 +98,27 @@ test('P5 review, flake, and change-set tools in contract', () => {
   );
   assert.ok(execute);
   assert.ok(execute.inputs.includes('append?'));
+});
+
+test('P5.5 incremental automation tools in contract', () => {
+  const contract = JSON.parse(
+    readFileSync(repoPath('tools', 'atd', 'tool_contract.json'), 'utf8'),
+  ) as {
+    contract_version: string;
+    tools: Array<{ name: string; inputs: string[] }>;
+  };
+  assert.equal(contract.contract_version, '1.16');
+  const names = new Set(contract.tools.map((tool) => tool.name));
+  for (const required of [
+    'atd.plan_incremental_automation',
+    'atd.scaffold_incremental_automation',
+  ]) {
+    assert.ok(names.has(required), required);
+  }
+  const plan = contract.tools.find(
+    (tool) => tool.name === 'atd.plan_incremental_automation',
+  );
+  assert.ok(plan);
+  assert.ok(plan.inputs.includes('change_set?'));
+  assert.ok(plan.inputs.includes('code_root?'));
 });

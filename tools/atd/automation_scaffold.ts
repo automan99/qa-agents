@@ -3,7 +3,7 @@
  * 本模块只做静态生成：不执行测试，也不调用 Python。重复运行同一计划
  * 会得到完全相同的文件内容与哈希。
  */
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
 
 import { toAutomationSlug } from './automation_plan.js';
@@ -31,6 +31,20 @@ export interface ScaffoldAutomationResult {
   manifestPath: string;
   manifest: Record<string, unknown>;
   files: string[];
+}
+
+export interface ScaffoldIncrementalAutomationOptions {
+  runDir: string;
+  baselineDir: string;
+  /** 默认 `<runDir>/workspace/code`，必须位于 runDir 内。 */
+  codeRoot?: string;
+}
+
+export interface ScaffoldIncrementalAutomationResult {
+  manifestPath: string;
+  manifest: Record<string, unknown>;
+  files: string[];
+  removed: string[];
 }
 
 type Dict = Record<string, unknown>;
@@ -308,4 +322,177 @@ export function scaffoldAutomation(
   return { manifestPath, manifest, files };
 }
 
+/** 按增量计划只重写受影响文件、保留未受影响文件并移除已删除用例的代码。
+ *
+ * 保留项必须与计划中的基线哈希一致；删除项必须位于 codeRoot 内。清单按
+ * 现有顺序合并并重算确定性 `content_hash`，重复运行结果稳定。
+ */
+export function scaffoldIncrementalAutomation(
+  options: ScaffoldIncrementalAutomationOptions,
+): ScaffoldIncrementalAutomationResult {
+  const runDir = resolve(options.runDir);
+  const codeRoot = resolve(
+    options.codeRoot ?? join(runDir, 'workspace', 'code'),
+  );
+  if (!isWithin(runDir, codeRoot)) {
+    throw new ValueError(`codeRoot 必须位于 runDir 内：${codeRoot}`);
+  }
+
+  const planPath = join(
+    runDir,
+    'artifacts',
+    'automation-plan-incremental-ir.json',
+  );
+  const plan = loadJson(planPath);
+
+  const manifestPath = join(runDir, 'artifacts', 'code-manifest.json');
+  if (!existsSync(manifestPath)) {
+    throw new ValueError(
+      'incremental scaffold requires an existing code-manifest.json',
+    );
+  }
+  const manifest = loadJson(manifestPath);
+
+  const caseIr = loadJson(join(runDir, 'artifacts', 'test-case-ir.json'));
+  const caseById = new Map<string, Dict>();
+  for (const testCase of asDictArray(caseIr['test_cases'])) {
+    const caseId = str(testCase['case_id']);
+    if (caseId) caseById.set(caseId, testCase);
+  }
+
+  const originalPaths: string[] = [];
+  const byPath = new Map<string, Dict>();
+  for (const artifact of asDictArray(manifest['artifacts'])) {
+    const path = str(artifact['path']);
+    if (!path) continue;
+    originalPaths.push(path);
+    byPath.set(path, { ...artifact });
+  }
+
+  const generatedBy = { agent_id: AGENT_ID, run_id: null };
+
+  // 保留项校验：未受影响资产的清单哈希必须与计划中的基线哈希一致。
+  for (const entry of asDictArray(plan['preserved'])) {
+    const artifact = str(entry['code_artifact']);
+    const expected = str(entry['content_hash']);
+    const current = byPath.get(artifact);
+    if (current === undefined || str(current['content_hash']) !== expected) {
+      throw new ValueError(`preserved code hash mismatch: ${artifact}`);
+    }
+  }
+
+  // 删除项先全部解析路径，任何越界都在写入/删除前拒绝。
+  const removals = asStringArray(plan['removed_code']).map((artifact) => ({
+    artifact,
+    target: resolveArtifactPath(codeRoot, artifact),
+  }));
+
+  const files: string[] = [];
+
+  // 受影响项：与完整脚手架相同的文件内容。
+  for (const item of asDictArray(plan['items'])) {
+    const caseId = str(item['case_id']);
+    const artifact = str(item['code_artifact']);
+    if (!artifact) continue;
+
+    const keywordIds = asStringArray(item['keyword_ids']);
+    const testCase = caseById.get(caseId) ?? {};
+    const rendered = renderTestFile(item, testCase, keywordIds);
+
+    const targetPath = resolveArtifactPath(codeRoot, artifact);
+    writeTextAtomic(targetPath, rendered.content);
+    files.push(targetPath);
+
+    const contentHash = sha256File(targetPath);
+    const existing = byPath.get(artifact);
+    if (existing !== undefined) {
+      existing['content_hash'] = contentHash;
+      existing['status'] = 'scaffolded';
+      existing['source_case_ids'] = caseId ? [caseId] : [];
+      existing['keyword_ids'] = rendered.keywordIds;
+    } else {
+      byPath.set(artifact, {
+        path: artifact,
+        language: 'python',
+        framework: 'pytest',
+        content_hash: contentHash,
+        generated_by: generatedBy,
+        source_case_ids: caseId ? [caseId] : [],
+        keyword_ids: rendered.keywordIds,
+        dependencies: [],
+        status: 'scaffolded',
+      });
+    }
+  }
+
+  // 删除已移除用例的代码并去掉清单条目。
+  const removedSet = new Set<string>();
+  const removed: string[] = [];
+  for (const { artifact, target } of removals) {
+    rmSync(target, { force: true });
+    removedSet.add(artifact);
+    byPath.delete(artifact);
+    removed.push(artifact);
+  }
+  removed.sort();
+
+  // conftest.py：缺失则生成，存在则保持内容不变并校验/修复清单哈希。
+  const conftestPath = join(codeRoot, 'conftest.py');
+  if (!existsSync(conftestPath)) {
+    writeTextAtomic(conftestPath, CONFTEST_SOURCE);
+    files.push(conftestPath);
+  }
+  const conftestHash = sha256File(conftestPath);
+  const conftestEntry = byPath.get('conftest.py');
+  if (conftestEntry === undefined) {
+    byPath.set('conftest.py', {
+      path: 'conftest.py',
+      language: 'python',
+      framework: 'pytest',
+      content_hash: conftestHash,
+      generated_by: generatedBy,
+      source_case_ids: [],
+      keyword_ids: [],
+      dependencies: [],
+      status: 'scaffolded',
+    });
+  } else {
+    conftestEntry['content_hash'] = conftestHash;
+  }
+
+  // 稳定顺序：保留现有顺序（跳过删除项），新条目按路径排序追加。
+  const finalArtifacts: Dict[] = [];
+  for (const path of originalPaths) {
+    if (removedSet.has(path)) continue;
+    const entry = byPath.get(path);
+    if (entry !== undefined) {
+      finalArtifacts.push(entry);
+      byPath.delete(path);
+    }
+  }
+  for (const path of [...byPath.keys()].sort()) {
+    finalArtifacts.push(byPath.get(path) as Dict);
+  }
+
+  const codeRootRelative = relativePosix(runDir, codeRoot);
+  manifest['code_root'] = codeRootRelative;
+  manifest['artifacts'] = finalArtifacts;
+
+  const core: Dict = {
+    code_root: codeRootRelative,
+    artifacts: finalArtifacts,
+  };
+  const contentHash = sha256Text(pyJsonDumps(core, { sortKeys: true }));
+  manifest['content_hash'] = contentHash;
+  manifest['artifact_id'] = `CMIR-${contentHash.slice(
+    'sha256:'.length,
+    'sha256:'.length + 12,
+  )}`;
+  writeJsonAtomic(manifestPath, manifest);
+
+  files.sort();
+  return { manifestPath, manifest, files, removed };
+}
+
 export const scaffold_automation = scaffoldAutomation;
+export const scaffold_incremental_automation = scaffoldIncrementalAutomation;

@@ -1,0 +1,18 @@
+{
+  "artifact_type": "automation_design_ir",
+  "artifact_id": "ADIR-INCREMENTAL-FIXTURE",
+  "schema_version": "1.0",
+  "project_id": "P-INC",
+  "task_id": "T-INC",
+  "source_refs": [{ "document": "PRD-INC" }],
+  "created_by": "fixture",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "status": "draft",
+  "quality_status": "pending",
+  "capabilities": [],
+  "bindings": [],
+  "case_dispositions": {},
+  "unresolved": []
+}
