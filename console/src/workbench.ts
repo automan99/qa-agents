@@ -45,6 +45,7 @@ export interface HealthItem {
   id: string;
   kind: 'missing_design' | 'unlinked_scripts' | 'uncommitted';
   label: string;
+  detail?: string;
   count: number;
   href: string;
 }
@@ -241,19 +242,26 @@ export async function workbenchView(
   );
 
   const healthItems: HealthItem[] = [];
-  const missingDesign = overview.requirements.filter(
+  const missingDesignItems = overview.requirements.filter(
     (item) => !item.hasDesign,
-  ).length;
-  if (missingDesign > 0) {
+  );
+  if (missingDesignItems.length > 0) {
     healthItems.push({
       id: 'missing_design',
       kind: 'missing_design',
-      label: `${missingDesign} 个需求缺少设计文档`,
-      count: missingDesign,
+      label: `${missingDesignItems.length} 个需求缺少设计文档`,
+      detail: missingDesignItems
+        .slice(0, 2)
+        .map((item) => item.id)
+        .join('、'),
+      count: missingDesignItems.length,
       href: '/product?tab=health',
     });
   }
-  const unlinkedScripts = overview.requirements.reduce(
+  const unlinkedItems = overview.requirements.filter(
+    (item) => item.unlinkedScriptCount > 0,
+  );
+  const unlinkedScripts = unlinkedItems.reduce(
     (total, item) => total + item.unlinkedScriptCount,
     0,
   );
@@ -262,6 +270,10 @@ export async function workbenchView(
       id: 'unlinked_scripts',
       kind: 'unlinked_scripts',
       label: `${unlinkedScripts} 个脚本未关联用例`,
+      detail: unlinkedItems
+        .slice(0, 2)
+        .map((item) => item.id)
+        .join('、'),
       count: unlinkedScripts,
       href: '/product?tab=health',
     });
@@ -271,6 +283,7 @@ export async function workbenchView(
       id: 'uncommitted',
       kind: 'uncommitted',
       label: `${overview.uncommittedCount} 个文件未提交`,
+      detail: '最近提交后工作区仍有修改',
       count: overview.uncommittedCount,
       href: '/product?tab=health',
     });

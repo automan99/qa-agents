@@ -206,6 +206,16 @@ test('workbench aggregates inbox, running, completed, and health', async () => {
   assert.ok(
     view.health.items.some((item) => item.kind === 'unlinked_scripts'),
   );
+  assert.match(
+    view.health.items.find((item) => item.kind === 'missing_design')?.detail ??
+      '',
+    /订单退款/,
+  );
+  assert.match(
+    view.health.items.find((item) => item.kind === 'unlinked_scripts')
+      ?.detail ?? '',
+    /订单退款/,
+  );
   assert.equal(view.counts.pending, 3);
 });
 

@@ -121,13 +121,13 @@ describe('WorkbenchPage', () => {
     ).toBeInTheDocument();
     expect(screen.getAllByText('等你处理').length).toBeGreaterThan(0);
     expect(screen.getAllByText('进行中').length).toBeGreaterThan(0);
-    expect(screen.getByText('已完成')).toBeInTheDocument();
+    expect(screen.getAllByText('已完成').length).toBeGreaterThan(0);
     expect(screen.getByText('未提交文件')).toBeInTheDocument();
 
     expect(screen.getByText('G3 未通过')).toBeInTheDocument();
     expect(screen.getByText('有 2 个决策等你回答')).toBeInTheDocument();
     expect(screen.getByText('有 1 个阶段等待人工评审')).toBeInTheDocument();
-    expect(screen.getByText('3/8')).toBeInTheDocument();
+    expect(screen.getByText('3 / 8 模块')).toBeInTheDocument();
     expect(screen.getByText('RUN-2')).toBeInTheDocument();
     expect(screen.getByText('2 个需求缺少设计文档')).toBeInTheDocument();
     expect(screen.getByText('1 个脚本未关联用例')).toBeInTheDocument();

@@ -1,30 +1,78 @@
 import { useQuery } from '@tanstack/react-query';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Code2,
+  FileText,
+  RotateCw,
+} from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { getWorkbench } from '../../api/endpoints';
-import type { InboxItem } from '../../api/types';
+import type { HealthItem, InboxItem } from '../../api/types';
 import { Badge } from '../../ui/Badge';
-import { Button } from '../../ui/Button';
-import { Card } from '../../ui/Card';
-import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
 import { PageHeader } from '../../ui/PageHeader';
 import { Spinner } from '../../ui/Spinner';
 import { statusLabel, statusTone } from '../run/status';
 
-const KIND_LABEL: Record<InboxItem['kind'], string> = {
-  review: '评审',
-  decision: '决策',
-  gate: '门禁',
+const KIND_UNIT: Record<InboxItem['kind'], string> = {
+  review: '条',
+  decision: '项',
+  gate: '项',
 };
 
-function formatTime(value: string | null): string {
+function formatRelative(value: string | null): string {
   if (!value) {
     return '—';
   }
   const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleString('zh-CN', { hour12: false });
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  const now = new Date();
+  const diff = now.getTime() - date.getTime();
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  const two = (input: number) => String(input).padStart(2, '0');
+  const clock = `${two(date.getHours())}:${two(date.getMinutes())}`;
+
+  if (diff < 0) {
+    return clock;
+  }
+  const startOfToday = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+  );
+  const startOfDate = new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+  );
+  const days = Math.round(
+    (startOfToday.getTime() - startOfDate.getTime()) / day,
+  );
+  if (days === 0) {
+    if (diff < minute) {
+      return '刚刚';
+    }
+    if (diff < hour) {
+      return `${Math.floor(diff / minute)} 分钟前`;
+    }
+    return `${Math.floor(diff / hour)} 小时前`;
+  }
+  if (days === 1) {
+    return `昨天 ${clock}`;
+  }
+  if (days < 7) {
+    return `${days} 天前`;
+  }
+  if (date.getFullYear() === now.getFullYear()) {
+    return `${date.getMonth() + 1} 月 ${date.getDate()} 日 ${clock}`;
+  }
+  return `${date.getFullYear()} 年 ${date.getMonth() + 1} 月 ${date.getDate()} 日 ${clock}`;
 }
 
 function runHref(projectId: string, runId: string): string {
@@ -35,6 +83,75 @@ function errorMessage(error: unknown): string {
   return error instanceof Error && error.message
     ? error.message
     : '加载工作台失败';
+}
+
+function Section({
+  title,
+  sub,
+  children,
+}: {
+  title: ReactNode;
+  sub: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
+      <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-[18px] py-3.5">
+        <h2 className="text-[14px] font-semibold tracking-[-0.01em]">
+          {title}
+        </h2>
+        <span className="text-[11.5px] text-[var(--text-muted)]">{sub}</span>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function EmptyRow({ children }: { children: ReactNode }) {
+  return (
+    <div className="px-[18px] py-4 text-[12px] text-[var(--text-muted)]">
+      {children}
+    </div>
+  );
+}
+
+const TONE_ICON: Record<InboxItem['tone'], string> = {
+  warning: 'bg-[var(--warning-soft)] text-[var(--warning)]',
+  accent: 'bg-[var(--accent-soft)] text-[var(--accent-ink)]',
+  danger: 'bg-[var(--danger-soft)] text-[var(--danger)]',
+};
+
+function InboxIcon({
+  kind,
+  tone,
+}: {
+  kind: InboxItem['kind'];
+  tone: InboxItem['tone'];
+}) {
+  const Icon = kind === 'review' ? FileText : AlertTriangle;
+  return (
+    <span
+      className={`grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] ${TONE_ICON[tone]}`}
+    >
+      <Icon aria-hidden="true" size={15} strokeWidth={1.8} />
+    </span>
+  );
+}
+
+function HealthIcon({ item }: { item: HealthItem }) {
+  const neutral = item.kind === 'unlinked_scripts';
+  const Icon = neutral ? Code2 : AlertTriangle;
+  return (
+    <span
+      className={`grid h-7 w-7 shrink-0 place-items-center rounded-[9px] ${
+        neutral
+          ? 'bg-[var(--neutral-soft)] text-[var(--neutral)]'
+          : 'bg-[var(--warning-soft)] text-[var(--warning)]'
+      }`}
+    >
+      <Icon aria-hidden="true" size={14} strokeWidth={1.8} />
+    </span>
+  );
 }
 
 export function WorkbenchPage() {
@@ -59,7 +176,7 @@ export function WorkbenchPage() {
   }
   const data = query.data;
   if (!data) {
-    return <EmptyState title="工作台数据不可用" />;
+    return <EmptyRow>工作台数据不可用</EmptyRow>;
   }
 
   const stats = [
@@ -75,27 +192,30 @@ export function WorkbenchPage() {
         title="工作台"
         description={`${data.counts.pending} 件事在等你，${data.counts.running} 个运行进行中，${data.counts.completed} 个已完成。先处理阻塞交付的事项。`}
         actions={
-          <Button
-            variant="secondary"
-            size="sm"
+          <button
+            type="button"
             onClick={() => {
               void query.refetch();
             }}
+            className="inline-flex h-[34px] items-center gap-1.5 rounded-[9px] border border-[var(--border-strong)] bg-[var(--surface)] px-[13px] text-[12.5px] font-medium transition-colors hover:bg-[var(--surface-muted)]"
           >
+            <RotateCw aria-hidden="true" size={14} strokeWidth={1.8} />
             刷新
-          </Button>
+          </button>
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {stats.map((stat) => (
           <div
             key={stat.label}
-            className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3"
+            className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-3"
           >
-            <p className="text-[12px] text-[var(--text-muted)]">{stat.label}</p>
-            <p className="mt-1 text-[24px] font-semibold leading-none">
+            <p className="text-[22px] font-semibold leading-[1.1] tracking-[-0.03em]">
               {stat.value}
+            </p>
+            <p className="mt-[3px] text-[11px] text-[var(--text-muted)]">
+              {stat.label}
             </p>
           </div>
         ))}
@@ -104,189 +224,180 @@ export function WorkbenchPage() {
       {data.warnings.length > 0 ? (
         <p
           role="note"
-          className="mt-4 rounded-[10px] border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-3 py-2 text-[12px] text-[var(--warning)]"
+          className="mb-4 rounded-[10px] border border-[var(--warning)]/40 bg-[var(--warning-soft)] px-3 py-2 text-[11.5px] leading-relaxed text-[var(--warning)]"
         >
           {data.warnings.join('；')}
         </p>
       ) : null}
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(300px,1fr)]">
         <div className="flex min-w-0 flex-col gap-4">
-          <Card
-            title="等你处理"
-            actions={
-              <Badge
-                tone={data.counts.pending > 0 ? 'warning' : 'neutral'}
-              >
-                {data.counts.pending}
-              </Badge>
-            }
-          >
+          <Section title="等你处理" sub="按阻塞程度排序">
             {data.inbox.length === 0 ? (
-              <EmptyState
-                title="当前没有需要你处理的事项"
-                action={
-                  <Link
-                    to="/runs"
-                    className="text-sm font-medium text-[var(--accent)] hover:underline"
-                  >
-                    查看进行中运行
-                  </Link>
-                }
-              />
+              <EmptyRow>
+                <span>当前没有需要你处理的事项</span>
+                <span aria-hidden="true" className="mx-2 text-[var(--text-faint)]">
+                  ·
+                </span>
+                <Link
+                  to="/runs"
+                  className="font-medium text-[var(--accent)] hover:underline"
+                >
+                  查看进行中运行
+                </Link>
+              </EmptyRow>
             ) : (
-              <ul className="flex flex-col gap-1">
-                {data.inbox.map((item) => (
-                  <li key={item.id}>
-                    <Link
-                      to={item.href}
-                      className="flex items-start justify-between gap-3 rounded-[10px] px-3 py-2.5 transition-colors hover:bg-[var(--surface-muted)]"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge tone={item.tone}>
-                            {KIND_LABEL[item.kind]}
-                          </Badge>
-                          <span className="text-[13px] font-medium">
-                            {item.reason}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">
-                          {item.projectId} · {item.runId}
-                          {item.phase ? ` · ${item.phase}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <Badge tone={item.tone}>{item.count}</Badge>
-                        <span
-                          aria-hidden="true"
-                          className="text-[var(--text-faint)]"
-                        >
-                          →
-                        </span>
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              data.inbox.map((item) => (
+                <Link
+                  key={item.id}
+                  to={item.href}
+                  className="flex items-start gap-3 border-b border-[var(--border)] px-[18px] py-[13px] transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]"
+                >
+                  <InboxIcon kind={item.kind} tone={item.tone} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium">
+                      {item.reason}
+                    </div>
+                    <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                      {item.projectId} · {item.runId}
+                      {item.phase ? ` · ${item.phase}` : ''} ·{' '}
+                      {formatRelative(item.updatedAt)}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2 pt-0.5">
+                    <Badge tone={item.tone}>
+                      {item.count} {KIND_UNIT[item.kind]}
+                    </Badge>
+                    <ArrowRight
+                      aria-hidden="true"
+                      size={14}
+                      strokeWidth={1.8}
+                      className="text-[var(--text-faint)]"
+                    />
+                  </div>
+                </Link>
+              ))
             )}
-          </Card>
+          </Section>
 
-          <Card
-            title="进行中"
-            actions={<Badge>{data.counts.running} 个运行</Badge>}
-          >
+          <Section title="进行中" sub={`${data.counts.running} 个运行`}>
             {data.running.length === 0 ? (
-              <EmptyState title="暂无进行中的运行" />
+              <EmptyRow>暂无进行中的运行</EmptyRow>
             ) : (
-              <ul className="flex flex-col gap-1">
-                {data.running.map((run) => {
-                  const total = run.progress.totalModules;
-                  const finished = run.progress.finishedModules;
-                  const percent =
-                    total > 0 ? Math.min(100, (finished / total) * 100) : 0;
-                  return (
-                    <li key={`${run.projectId}/${run.runId}`}>
-                      <Link
-                        to={runHref(run.projectId, run.runId)}
-                        className="block rounded-[10px] px-3 py-2.5 transition-colors hover:bg-[var(--surface-muted)]"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono text-[12.5px] font-medium">
-                            {run.runId}
-                          </span>
-                          <Badge tone={statusTone(run.state)}>
-                            {statusLabel(run.state)}
-                          </Badge>
-                        </div>
-                        <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-                          {run.projectId} · {run.dag}
-                          {run.currentPhase ? ` · ${run.currentPhase}` : ''}
-                        </p>
-                        <div className="mt-1.5 flex items-center gap-2">
-                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--track)]">
-                            <div
-                              className="h-full rounded-full bg-[var(--accent)]"
-                              style={{ width: `${percent}%` }}
-                            />
-                          </div>
-                          <span className="text-[10.5px] text-[var(--text-faint)]">
-                            {total > 0 ? `${finished}/${total}` : '状态未知'}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[10.5px] text-[var(--text-faint)]">
-                          最近事件 {formatTime(run.lastEventAt)}
-                        </p>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </Card>
-        </div>
-
-        <div className="flex min-w-0 flex-col gap-4">
-          <Card
-            title="最近完成"
-            actions={<Badge>{data.counts.completed} 个运行</Badge>}
-          >
-            {data.completed.length === 0 ? (
-              <EmptyState title="暂无已完成的运行" />
-            ) : (
-              <ul className="flex flex-col gap-1">
-                {data.completed.map((run) => (
-                  <li key={`${run.projectId}/${run.runId}`}>
-                    <Link
-                      to={runHref(run.projectId, run.runId)}
-                      className="block rounded-[10px] px-3 py-2.5 transition-colors hover:bg-[var(--surface-muted)]"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[12.5px] font-medium">
+              data.running.map((run) => {
+                const total = run.progress.totalModules;
+                const finished = run.progress.finishedModules;
+                const percent =
+                  total > 0 ? Math.min(100, (finished / total) * 100) : 0;
+                const blocked =
+                  run.state === 'blocked' || run.state === 'failed';
+                return (
+                  <Link
+                    key={`${run.projectId}/${run.runId}`}
+                    to={runHref(run.projectId, run.runId)}
+                    className="flex items-center gap-3 border-b border-[var(--border)] px-[18px] py-3 transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[11.5px] font-medium">
                           {run.runId}
                         </span>
                         <Badge tone={statusTone(run.state)}>
                           {statusLabel(run.state)}
                         </Badge>
                       </div>
-                      <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-                        {run.projectId} · {run.dag} · {formatTime(run.completedAt)}
-                      </p>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+                      <div className="mt-[3px] text-[11.5px] text-[var(--text-muted)]">
+                        {run.projectId} · {run.currentPhase ?? run.dag} · 最近更新{' '}
+                        {formatRelative(run.lastEventAt)}
+                      </div>
+                    </div>
+                    <div className="w-[120px] shrink-0">
+                      <div className="h-1 overflow-hidden rounded-full bg-[var(--track)]">
+                        <div
+                          className={`h-full rounded-full ${
+                            blocked
+                              ? 'bg-[var(--warning)]'
+                              : 'bg-[var(--accent)]'
+                          }`}
+                          style={{ width: `${percent}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="shrink-0 whitespace-nowrap text-[11px] text-[var(--text-muted)]">
+                      {total > 0 ? `${finished} / ${total} 模块` : '状态未知'}
+                    </div>
+                  </Link>
+                );
+              })
             )}
-          </Card>
+          </Section>
+        </div>
 
-          <Card
-            title="仓库健康"
-            actions={
-              <span className="text-[11px] text-[var(--text-faint)]">
-                根目录
-              </span>
-            }
-          >
-            {data.health.items.length === 0 ? (
-              <EmptyState title="仓库没有明显异常" />
+        <div className="flex min-w-0 flex-col gap-4">
+          <Section title="最近完成" sub={`${data.counts.completed} 个运行`}>
+            {data.completed.length === 0 ? (
+              <EmptyRow>暂无已完成的运行</EmptyRow>
             ) : (
-              <ul className="flex flex-col gap-1">
-                {data.health.items.map((item) => (
-                  <li key={item.id}>
-                    <Link
-                      to={item.href}
-                      className="flex items-center justify-between gap-3 rounded-[10px] px-3 py-2.5 text-[12.5px] transition-colors hover:bg-[var(--surface-muted)]"
-                    >
-                      <span>{item.label}</span>
-                      <span className="shrink-0 text-[var(--text-faint)]">
-                        →
+              data.completed.map((run) => (
+                <Link
+                  key={`${run.projectId}/${run.runId}`}
+                  to={runHref(run.projectId, run.runId)}
+                  className="flex items-center gap-3 border-b border-[var(--border)] px-[18px] py-3 transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[11.5px] font-medium">
+                        {run.runId}
                       </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+                      <Badge tone="success">已完成</Badge>
+                    </div>
+                    <div className="mt-[3px] text-[11.5px] text-[var(--text-muted)]">
+                      {run.projectId} · {run.dag} ·{' '}
+                      {formatRelative(run.completedAt)}
+                    </div>
+                  </div>
+                  <ArrowRight
+                    aria-hidden="true"
+                    size={14}
+                    strokeWidth={1.8}
+                    className="shrink-0 text-[var(--text-faint)]"
+                  />
+                </Link>
+              ))
             )}
-          </Card>
+          </Section>
+
+          <Section title="仓库健康" sub="根目录">
+            {data.health.items.length === 0 ? (
+              <EmptyRow>仓库没有明显异常</EmptyRow>
+            ) : (
+              data.health.items.map((item) => (
+                <Link
+                  key={item.id}
+                  to={item.href}
+                  className="flex items-center gap-3 border-b border-[var(--border)] px-[18px] py-3 transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]"
+                >
+                  <HealthIcon item={item} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12.5px] font-medium">
+                      {item.label}
+                    </div>
+                    {item.detail ? (
+                      <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                        {item.detail}
+                      </div>
+                    ) : null}
+                  </div>
+                  <ArrowRight
+                    aria-hidden="true"
+                    size={14}
+                    strokeWidth={1.8}
+                    className="shrink-0 text-[var(--text-faint)]"
+                  />
+                </Link>
+              ))
+            )}
+          </Section>
         </div>
       </div>
     </div>

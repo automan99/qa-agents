@@ -206,6 +206,7 @@ export interface HealthItem {
   id: string;
   kind: 'missing_design' | 'unlinked_scripts' | 'uncommitted';
   label: string;
+  detail?: string;
   count: number;
   href: string;
 }
