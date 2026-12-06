@@ -1,20 +1,15 @@
-import { useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { getRuns } from '../../api/endpoints';
-import type { RunListItem } from '../../api/types';
+import type { RunListItem, RunSignals } from '../../api/types';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
-import { DataTable } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
 import { PageHeader } from '../../ui/PageHeader';
 import { Spinner } from '../../ui/Spinner';
 import { formatTime, statusLabel, statusTone } from './status';
-
-function runDetailPath(run: RunListItem): string {
-  return `/runs/${encodeURIComponent(run.projectId)}/${encodeURIComponent(run.runId)}`;
-}
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) {
@@ -23,34 +18,229 @@ function errorMessage(error: unknown): string {
   return '加载运行列表失败';
 }
 
+function runDetailPath(item: RunListItem): string {
+  return `/runs/${encodeURIComponent(item.projectId)}/${encodeURIComponent(
+    item.runId,
+  )}`;
+}
+
+function unique(values: Array<string | null | undefined>): string[] {
+  return [...new Set(values.filter((value): value is string => Boolean(value)))].sort(
+    (left, right) => left.localeCompare(right, 'zh-CN'),
+  );
+}
+
+function TodoBadge({ signals }: { signals: RunSignals | null }) {
+  if (signals === null) {
+    return <Badge tone="neutral">未知</Badge>;
+  }
+  if (signals.todoCount === 0) {
+    return <span className="text-[var(--text-faint)]">—</span>;
+  }
+  const tone =
+    signals.tone === 'danger'
+      ? 'danger'
+      : signals.tone === 'warning'
+        ? 'warning'
+        : 'neutral';
+  const title = `评审 ${signals.breakdown.reviews} · 决策 ${signals.breakdown.decisions} · 门禁 ${signals.breakdown.gates}`;
+  return (
+    <Badge tone={tone}>
+      <span title={title}>{signals.todoCount}</span>
+    </Badge>
+  );
+}
+
+function RunRow({
+  item,
+  showProject,
+}: {
+  item: RunListItem;
+  showProject: boolean;
+}) {
+  return (
+    <tr className="border-t border-[var(--border)] align-top transition-colors hover:bg-[var(--surface-2)]">
+      <td className="px-4 py-3">
+        <Link
+          to={runDetailPath(item)}
+          className="whitespace-nowrap font-mono text-[11.5px] font-medium text-[var(--accent)] hover:underline"
+        >
+          {item.runId}
+        </Link>
+        <div className="mt-0.5 text-[10.5px] text-[var(--text-faint)]">
+          {item.dag || '—'}
+        </div>
+      </td>
+      {showProject ? (
+        <td className="px-4 py-3 text-[var(--text-muted)]">{item.projectId}</td>
+      ) : null}
+      <td className="px-4 py-3">
+        <Badge tone={statusTone(item.state)}>{statusLabel(item.state)}</Badge>
+      </td>
+      <td className="px-4 py-3">{item.currentPhase ?? '—'}</td>
+      <td className="px-4 py-3">
+        <TodoBadge signals={item.signals} />
+      </td>
+      <td className="px-4 py-3 text-[var(--text-muted)]">
+        {formatTime(item.lastEventAt ?? item.updatedAt)}
+      </td>
+    </tr>
+  );
+}
+
+function Select({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className="h-9 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3 text-[12px] outline-none focus:border-[var(--border-strong)]"
+    >
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function RunListPage() {
-  const [showNewRunHint, setShowNewRunHint] = useState(false);
   const query = useQuery({ queryKey: ['runs'], queryFn: getRuns });
+  const [grouped, setGrouped] = useState(true);
+  const [project, setProject] = useState('all');
+  const [state, setState] = useState('all');
+  const [dag, setDag] = useState('all');
+  const [phase, setPhase] = useState('all');
+  const [onlyTodos, setOnlyTodos] = useState(false);
+  const [search, setSearch] = useState('');
+
+  const items = query.data?.items ?? [];
+  const projects = useMemo(
+    () => unique(items.map((item) => item.projectId)),
+    [items],
+  );
+  const states = useMemo(() => unique(items.map((item) => item.state)), [items]);
+  const dags = useMemo(() => unique(items.map((item) => item.dag)), [items]);
+  const phases = useMemo(
+    () => unique(items.map((item) => item.currentPhase)),
+    [items],
+  );
+
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return items.filter((item) => {
+      if (project !== 'all' && item.projectId !== project) return false;
+      if (state !== 'all' && item.state !== state) return false;
+      if (dag !== 'all' && item.dag !== dag) return false;
+      if (phase !== 'all' && item.currentPhase !== phase) return false;
+      if (onlyTodos && (item.signals?.todoCount ?? 0) === 0) return false;
+      if (
+        needle !== '' &&
+        !item.runId.toLowerCase().includes(needle) &&
+        !item.projectId.toLowerCase().includes(needle)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [items, project, state, dag, phase, onlyTodos, search]);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, RunListItem[]>();
+    for (const item of filtered) {
+      const rows = map.get(item.projectId) ?? [];
+      rows.push(item);
+      map.set(item.projectId, rows);
+    }
+    return [...map.entries()].sort(([left], [right]) =>
+      left.localeCompare(right, 'zh-CN'),
+    );
+  }, [filtered]);
+
+  const columnCount = grouped ? 5 : 6;
 
   return (
-    <div>
+    <div className="min-w-0">
       <PageHeader
         title="运行列表"
-        description="查看所有项目中的 ATD 设计与变更运行。"
+        description="按项目分组。待办合并待评审、待决策与失败门禁为一项，点进去看明细。"
         actions={
           <Button
-            aria-expanded={showNewRunHint}
-            onClick={() => setShowNewRunHint((open) => !open)}
+            variant="secondary"
+            size="sm"
+            aria-pressed={grouped}
+            onClick={() => setGrouped((value) => !value)}
           >
-            新建运行
+            {grouped ? '平铺' : '按项目分组'}
           </Button>
         }
       />
 
-      {showNewRunHint ? (
-        <p
-          role="note"
-          className="mb-4 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-sm text-[var(--text-muted)]"
-        >
-          运行由对话中的技能启动：在 Claude Code 或 DSH 中执行 design / change
-          技能并指定项目路径，完成后运行会出现在此列表。
-        </p>
-      ) : null}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Select
+          label="项目筛选"
+          value={project}
+          onChange={setProject}
+          options={[
+            { value: 'all', label: '全部项目' },
+            ...projects.map((value) => ({ value, label: value })),
+          ]}
+        />
+        <Select
+          label="状态筛选"
+          value={state}
+          onChange={setState}
+          options={[
+            { value: 'all', label: '全部状态' },
+            ...states.map((value) => ({ value, label: statusLabel(value) })),
+          ]}
+        />
+        <Select
+          label="DAG 筛选"
+          value={dag}
+          onChange={setDag}
+          options={[
+            { value: 'all', label: '全部 DAG' },
+            ...dags.map((value) => ({ value, label: value })),
+          ]}
+        />
+        <Select
+          label="阶段筛选"
+          value={phase}
+          onChange={setPhase}
+          options={[
+            { value: 'all', label: '全部阶段' },
+            ...phases.map((value) => ({ value, label: value })),
+          ]}
+        />
+        <label className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3 text-[12px] text-[var(--text-muted)]">
+          <input
+            type="checkbox"
+            aria-label="只看有待办"
+            checked={onlyTodos}
+            onChange={(event) => setOnlyTodos(event.target.checked)}
+          />
+          只看有待办
+        </label>
+        <input
+          aria-label="搜索运行"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="搜索运行 ID / 项目"
+          className="h-9 min-w-[180px] flex-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] px-3 text-[12px] outline-none focus:border-[var(--border-strong)]"
+        />
+      </div>
 
       {query.isLoading ? (
         <Spinner label="加载运行列表" />
@@ -61,52 +251,74 @@ export function RunListPage() {
             void query.refetch();
           }}
         />
-      ) : (
-        <DataTable<RunListItem>
-          columns={[
-            {
-              key: 'runId',
-              header: '运行 ID',
-              render: (run) => (
-                <Link
-                  to={runDetailPath(run)}
-                  className="whitespace-nowrap font-mono text-[11.5px] font-medium text-[var(--accent)] hover:underline"
-                >
-                  {run.runId}
-                </Link>
-              ),
-            },
-            { key: 'projectId', header: '项目' },
-            { key: 'dag', header: 'DAG' },
-            {
-              key: 'state',
-              header: '状态',
-              render: (run) => (
-                <Badge tone={statusTone(run.state)}>
-                  {statusLabel(run.state)}
-                </Badge>
-              ),
-            },
-            {
-              key: 'currentPhase',
-              header: '当前阶段',
-              render: (run) => run.currentPhase ?? '—',
-            },
-            {
-              key: 'updatedAt',
-              header: '最近更新',
-              render: (run) => formatTime(run.updatedAt),
-            },
-          ]}
-          rows={query.data?.items ?? []}
-          getKey={(run) => `${run.projectId}/${run.runId}`}
-          empty={
-            <EmptyState
-              title="暂无运行"
-              description="还没有运行记录。在对话中启动一次设计或变更运行后，这里会显示它。"
-            />
-          }
+      ) : items.length === 0 ? (
+        <EmptyState
+          title="暂无运行"
+          description="还没有运行记录。在对话中启动一次设计或变更运行后，这里会显示它。"
         />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          title="没有匹配的运行"
+          description="调整项目、状态或搜索条件后重试。"
+        />
+      ) : (
+        <div className="overflow-x-auto rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+          <table className="w-full text-[13px]">
+            <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
+              <tr>
+                <th scope="col" className="px-4 py-3 font-medium">
+                  运行
+                </th>
+                {!grouped ? (
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    项目
+                  </th>
+                ) : null}
+                <th scope="col" className="px-4 py-3 font-medium">
+                  状态
+                </th>
+                <th scope="col" className="px-4 py-3 font-medium">
+                  当前阶段
+                </th>
+                <th scope="col" className="px-4 py-3 font-medium">
+                  待办
+                </th>
+                <th scope="col" className="px-4 py-3 font-medium">
+                  最近更新
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {grouped
+                ? groups.map(([projectId, rows]) => (
+                    <Fragment key={projectId}>
+                      <tr className="bg-[var(--surface-2)]">
+                        <td
+                          colSpan={columnCount}
+                          className="px-4 py-2 text-[11.5px] font-medium text-[var(--text-muted)]"
+                        >
+                          {projectId} · {rows.length} 个运行
+                        </td>
+                      </tr>
+                      {rows.map((item) => (
+                        <RunRow
+                          key={`${item.projectId}/${item.runId}`}
+                          item={item}
+                          showProject={false}
+                        />
+                      ))}
+                    </Fragment>
+                  ))
+                : filtered.map((item) => (
+                    <RunRow
+                      key={`${item.projectId}/${item.runId}`}
+                      item={item}
+                      showProject
+                    />
+                  ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   );

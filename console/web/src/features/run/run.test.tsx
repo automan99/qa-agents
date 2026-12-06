@@ -107,8 +107,8 @@ describe('RunListPage', () => {
 
     expect(await screen.findByText('RUN-1')).toBeInTheDocument();
     expect(screen.getByText('RUN-2')).toBeInTheDocument();
-    expect(screen.getByText('进行中')).toBeInTheDocument();
-    expect(screen.getByText('通过')).toBeInTheDocument();
+    expect(screen.getAllByText('进行中').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('通过').length).toBeGreaterThan(0);
   });
 
   it('navigates to the run detail path when a run is clicked', async () => {
@@ -127,15 +127,15 @@ describe('RunListPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders an empty state and the new-run action for an empty list', async () => {
+  it('renders an empty state without a fake new-run action', async () => {
     server.use(http.get('/api/runs', () => HttpResponse.json({ items: [] })));
 
     renderList();
 
     expect(await screen.findByText('暂无运行')).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: '新建运行' }),
-    ).toBeInTheDocument();
+      screen.queryByRole('button', { name: '新建运行' }),
+    ).not.toBeInTheDocument();
   });
 
   it('renders the server message when the list request fails', async () => {
