@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { ConsoleConfig } from '../config.js';
 import { gateView } from '../runGates.js';
+import { runOverview } from '../runOverview.js';
 import { getRun, listProjects, listRuns } from '../runStore.js';
 import { runDirFor } from './artifacts.js';
 
@@ -28,5 +29,13 @@ export async function runRoutes(
     };
     const runDir = await runDirFor(config, projectId, runId);
     return gateView(runDir);
+  });
+  app.get('/api/runs/:projectId/:runId/overview', async (request) => {
+    const { projectId, runId } = request.params as {
+      projectId: string;
+      runId: string;
+    };
+    const runDir = await runDirFor(config, projectId, runId);
+    return runOverview(config, runDir);
   });
 }
