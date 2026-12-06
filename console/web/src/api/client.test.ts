@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw';
-import { ApiError, apiDelete, getToken } from './client';
+import { ApiError, apiDelete, bootstrapToken, getToken } from './client';
 import { getRun, getRuns } from './endpoints';
 import { openEventStream } from './sse';
 
@@ -25,6 +25,14 @@ describe('getToken', () => {
 
   it('returns an empty string when no token is configured', () => {
     expect(getToken()).toBe('');
+  });
+
+  it('bootstraps the URL token before the router redirects', () => {
+    window.history.replaceState({}, '', '/?token=boot');
+    bootstrapToken();
+    window.history.replaceState({}, '', '/runs');
+    expect(getToken()).toBe('boot');
+    expect(localStorage.getItem('atd-token')).toBe('boot');
   });
 });
 

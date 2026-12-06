@@ -49,6 +49,15 @@ export function getToken(): string {
   return typeof fallback === 'string' ? fallback : '';
 }
 
+/**
+ * Persist a `?token=` from the initial URL before the router can redirect
+ * away from it. The SPA redirects `/` to `/runs`, so the token would
+ * otherwise be lost before the first request reads it.
+ */
+export function bootstrapToken(): void {
+  getToken();
+}
+
 function absoluteUrl(path: string): string {
   if (/^https?:\/\//.test(path)) {
     return path;
