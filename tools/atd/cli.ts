@@ -17,6 +17,7 @@ import { planIncrementalAutomation } from './automation_incremental.js';
 import { planAutomation } from './automation_plan.js';
 import {
   ensureAutomationProfile,
+  readAutomationProfile,
   writeAutomationProfile,
 } from './automation_profile.js';
 import {
@@ -865,12 +866,17 @@ function _run_created_at(runDir: string): string {
 function _cmd_init_run(args: Args): number {
   try {
     const automationMode = String(args.automation ?? 'off');
-    const options: InitRunOptions = {
-      automation: {
-        enabled: automationMode !== 'off',
-        scope: args.automation_scope === 'incremental' ? 'incremental' : 'full',
-      },
-    };
+    // off/省略时不写 capability_profile；auto/full 才启用 automation。
+    const options: InitRunOptions =
+      automationMode === 'off'
+        ? {}
+        : {
+            automation: {
+              enabled: true,
+              scope:
+                args.automation_scope === 'incremental' ? 'incremental' : 'full',
+            },
+          };
     const runDir = initRun(
       String(args.root),
       String(args.project),
@@ -916,6 +922,67 @@ function _cmd_set_automation_profile(args: Args): number {
   }
 }
 
+/** 解析 Run Router 计划所指向的既有 run 目录；不存在则返回 null。 */
+function _planTargetRunDir(
+  args: Args,
+  plan: ReturnType<typeof planWorkflow>,
+): string | null {
+  const candidates: string[] = [];
+  if (args.existing_run !== undefined) {
+    candidates.push(resolve(String(args.existing_run)));
+  }
+  const detected = plan.detected.existing_run;
+  if (typeof detected === 'string' && detected !== '') {
+    const root = resolve(String(args.root ?? '.atd'));
+    candidates.push(
+      join(root, 'projects', String(args.project), 'runs', detected),
+    );
+  }
+  for (const candidate of candidates) {
+    if (existsSync(join(candidate, 'run.json'))) return candidate;
+  }
+  return null;
+}
+
+/**
+ * 自动化 step 执行前确保 run 有 enabled profile。
+ *
+ * - `--automation off` 不写（显式 off 的用户决策不被覆盖）；
+ * - 已有 profile（包括 disabled）保持原样；
+ * - 仅当计划包含 automation/automation-change step 且目标 run 尚无 profile 时写入。
+ */
+function _ensurePlanAutomationProfile(
+  args: Args,
+  plan: ReturnType<typeof planWorkflow>,
+): void {
+  if (String(args.automation ?? 'auto') === 'off') return;
+  const kinds = new Set(plan.steps.map((step) => step.kind));
+  let scope: 'full' | 'incremental';
+  if (kinds.has('automation-change')) scope = 'incremental';
+  else if (kinds.has('automation')) scope = 'full';
+  else return;
+
+  const runDir = _planTargetRunDir(args, plan);
+  if (runDir === null) return;
+  const run = loadJson(join(runDir, 'run.json'));
+  // 已有 profile（含显式 disabled）不覆盖；profile 非法规避崩溃且不静默修正，
+  // 交由后续门禁 fail closed。
+  let hasProfile: boolean;
+  try {
+    hasProfile = readAutomationProfile(run) !== null;
+  } catch {
+    hasProfile = true;
+  }
+  if (hasProfile) return;
+  writeAutomationProfile(runDir, {
+    enabled: true,
+    scope,
+    scenes: ['common'],
+    execution_adapter: 'pytest-local',
+    profile_source: 'plan-workflow',
+  });
+}
+
 function _cmd_plan_workflow(args: Args): number {
   try {
     const docs = Array.isArray(args.doc)
@@ -930,6 +997,7 @@ function _cmd_plan_workflow(args: Args): number {
       automation: (args.automation ?? 'auto') as 'off' | 'auto' | 'full',
       intent: (args.intent ?? 'auto') as 'auto' | 'design' | 'change' | 'automation',
     });
+    _ensurePlanAutomationProfile(args, plan);
     if (args.out) {
       writeJsonAtomic(String(args.out), plan);
     }

@@ -118,15 +118,16 @@ export function initRun(
     artifacts: [],
     gates: {},
   };
-  if (options.automation !== undefined) {
-    const enabled = options.automation.enabled ?? true;
+  // 只有显式启用 automation 时才写剖面；off/省略不产生任何 capability_profile，
+  // 这样后续 derive/plan 的 ensureAutomationProfile 才能按需启用。
+  const automation = options.automation;
+  if (automation?.enabled === true) {
     run['capability_profile'] = {
       automation: {
-        enabled,
-        scope: enabled ? (options.automation.scope ?? 'full') : 'off',
-        scenes: options.automation.scenes ?? ['common'],
-        execution_adapter:
-          options.automation.executionAdapter ?? 'pytest-local',
+        enabled: true,
+        scope: automation.scope ?? 'full',
+        scenes: automation.scenes ?? ['common'],
+        execution_adapter: automation.executionAdapter ?? 'pytest-local',
         profile_source: 'init-run',
       },
     };
