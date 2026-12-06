@@ -29,6 +29,12 @@ type Dict = Record<string, unknown>;
 
 export interface BuildAutomationCoverageOptions {
   runDir: string;
+  /**
+   * 仅限测试/交付夹具：允许在缺少 coverage-obligation-ir 时把由 test-case-ir
+   * 合成的义务登记为合法覆盖分母。该标记由工具写入 coverage IR，普通 CLI
+   * 不暴露此开关，因此 `run.json.obligation_source='synthetic'` 不能自豁免。
+   */
+  allowSyntheticObligations?: boolean;
 }
 
 export interface BuildAutomationCoverageResult {
@@ -367,6 +373,23 @@ export function validateAutomationCoverageReport(
     issues.push(...obligationSetIssues(obligations, options.obligationLedger));
   }
 
+  // 设计台账是 case_ids 的权威锚：台账一旦声明了某义务的用例绑定，coverage
+  // 自己改写 case_ids（例如把受影响用例改标为未受影响）必须 fail closed。
+  const ledgerCaseIds = new Map<string, Set<string>>();
+  if (options.obligationLedger !== undefined && options.obligationLedger !== null) {
+    for (const row of dictArray(options.obligationLedger['obligations'])) {
+      const obligationId = nonEmptyString(row['obligation_id']);
+      if (obligationId === null || ledgerCaseIds.has(obligationId)) continue;
+      const bound = new Set<string>();
+      for (const caseId of stringArray(row['case_ids'])) bound.add(caseId);
+      const coveredBy = isDict(row['covered_by']) ? row['covered_by'] : {};
+      for (const caseId of stringArray(coveredBy['test_case_ids'])) {
+        bound.add(caseId);
+      }
+      if (bound.size > 0) ledgerCaseIds.set(obligationId, bound);
+    }
+  }
+
   const seen = new Set<string>();
   obligations.forEach((obligation, position) => {
     const obligationId = nonEmptyString(obligation['obligation_id']);
@@ -387,6 +410,17 @@ export function validateAutomationCoverageReport(
     const caseIds = stringArray(obligation['case_ids']);
     const codeArtifacts = stringArray(obligation['code_artifacts']);
     const evidence = stringArray(obligation['execution_evidence']);
+
+    const ledgerBound = obligationId === null ? undefined : ledgerCaseIds.get(obligationId);
+    if (ledgerBound !== undefined) {
+      const coverageBound = new Set(caseIds);
+      const consistent =
+        ledgerBound.size === coverageBound.size &&
+        [...ledgerBound].every((caseId) => coverageBound.has(caseId));
+      if (!consistent) {
+        issues.push({ code: `coverage_case_ids_mismatch: ${label}` });
+      }
+    }
 
     if (automated) {
       if (codeArtifacts.length === 0) {
@@ -813,21 +847,62 @@ interface VerificationOutcome {
   evidence: string[];
 }
 
+/** 该轮执行是否为 mock 证据（契约/演示），不能作为正式保障证据。 */
+function isMockExecutionRun(run: Dict | null): boolean {
+  if (run === null) return false;
+  const adapter = nonEmptyString(run['adapter']) ?? '';
+  const metadata = isDict(run['metadata']) ? run['metadata'] : {};
+  return (
+    adapter.startsWith('mock') ||
+    metadata['mock'] === true ||
+    metadata['evidence_kind'] === 'mock'
+  );
+}
+
+export type RunAssuranceScope = 'contract' | 'assurance';
+
+/**
+ * 读取 run.json 的 assurance_scope。缺失 run.json 时返回 null（历史/测试
+ * 夹具），存在但缺字段或无法解析时按 `assurance` fail closed——不能靠删除
+ * 字段把 mock 证据伪装成已验证。
+ */
+function declaredAssuranceScope(runDir: string): RunAssuranceScope | null {
+  const path = join(runDir, 'run.json');
+  if (!isFile(path)) return null;
+  let run: Dict;
+  try {
+    run = loadJson(path);
+  } catch {
+    return 'assurance';
+  }
+  const value = run['assurance_scope'];
+  if (value === 'contract' || value === 'assurance') return value;
+  return 'assurance';
+}
+
 /**
  * verified 判定：
  * - 至少一条被引用用例在最新一轮为 passed；
  * - 不被任何被引用用例标记为 flaky；
  * - 不存在非环境类 failed/error；
- * - 环境类失败必须有 retry_of 标记的通过结果，否则视为未验证。
+ * - 环境类失败必须有 retry_of 标记的通过结果，否则视为未验证；
+ * - assurance scope 下 mock 证据不得计入 verified（返回无证据）。
  */
 function evaluateVerification(
   caseIds: string[],
   run: Dict | null,
   flaky: Set<string>,
+  options: { rejectMock?: boolean } = {},
 ): VerificationOutcome {
   const caseIdSet = new Set(caseIds);
   const rows = resultRows(run, caseIdSet);
   const runId = run === null ? '' : nonEmptyString(run['run_id']) ?? 'unknown';
+
+  // assurance scope 不接受 mock 证据：即使状态为 passed 也不计入 verified，
+  // 也不传播执行证据（契约证据只能出现在 contract scope）。
+  if (options.rejectMock === true && isMockExecutionRun(run)) {
+    return { verified: false, evidence: [] };
+  }
 
   const passed = new Set<string>();
   const retriedPass = new Set<string>();
@@ -945,6 +1020,7 @@ export function buildAutomationCoverage(
   const seeds = buildSeeds(testCases, coverageObligations);
   const planned = planCaseIds(plan);
   const artifacts = manifestArtifacts(manifest);
+  const scope = declaredAssuranceScope(runDir);
   const latest = latestRun(execution);
   const flaky = flakyCaseIds(flake);
   const dispositionEntries = dispositionEntryIndex(coverageDispositions);
@@ -1003,16 +1079,29 @@ export function buildAutomationCoverage(
         .map((artifact) => artifact.path),
     );
 
-    const verification = evaluateVerification(caseIds, latest, flaky);
-    const verified = automated && verification.verified;
+    const verification = evaluateVerification(caseIds, latest, flaky, {
+      rejectMock: scope === 'assurance',
+    });
+    // contract 是显式契约参考：mock/契约证据可以入选，但绝不声明正式保障，
+    // 因此 verified 恒为 false（conformance/eval 也要求这一点）。
+    const verified = scope === 'contract' ? false : automated && verification.verified;
 
     const dispositionEntry = dispositionEntries.get(seed.obligation_id);
     const waiver = verifiedWaivers.get(seed.obligation_id);
     const explicitDisposition = dispositionOf(dispositionEntry);
-    const disposition =
+    let disposition =
       waiver !== undefined
         ? 'waived'
         : explicitDisposition ?? (verified ? 'covered' : 'pending');
+    // verified=false 时 covered/point_covered 与语义冲突；contract 统一落到
+    // pending（waiver 或显式 not_applicable 保持原样）。
+    if (
+      scope === 'contract' &&
+      waiver === undefined &&
+      (disposition === 'covered' || disposition === 'point_covered')
+    ) {
+      disposition = 'pending';
+    }
 
     const propagatedEvidence: Dict = {};
     if (waiver !== undefined) {
@@ -1084,6 +1173,14 @@ export function buildAutomationCoverage(
     obligations,
     summary,
   };
+  if (scope !== null) {
+    // contract 必须显式 assurance_open=true；assurance 明确不开放。
+    report['assurance_open'] = scope === 'contract';
+  }
+  if (coverageObligations === null && options.allowSyntheticObligations === true) {
+    // 只有调用本工具并显式开关（交付夹具）才会写入该工具侧标记。
+    report['synthetic_obligations'] = true;
+  }
   report['content_hash'] = automationCoverageContentHash(report);
 
   const reportPath = join(runDir, ARTIFACTS_DIR, REPORT_NAME);

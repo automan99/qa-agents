@@ -93,15 +93,88 @@ function dictArray(value: unknown): Dict[] {
   return Array.isArray(value) ? value.filter(isDict) : [];
 }
 
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : [];
+}
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
 function riskLevelOf(obligation: Dict): string {
   return String(
     obligation['risk_level'] ?? obligation['risk'] ?? '',
   ).toUpperCase();
 }
 
-/** run 是否显式声明使用合成义务（测试/局部运行，无设计台账可比对）。 */
-function declaresSyntheticObligations(run: Dict | null): boolean {
-  return run !== null && run['obligation_source'] === 'synthetic';
+/** run 是否声明使用合成义务（测试/局部运行，无设计台账可比对）。
+ *
+ * 该豁免必须同时满足两个工具侧条件：
+ * - run.json 显式声明 `obligation_source='synthetic'`；
+ * - coverage IR 带有工具写入的 `synthetic_obligations=true`（只有显式传入
+ *   buildAutomationCoverage 的夹具开关才会写入）。
+ *
+ * 普通用户仅编辑 run.json 无法自豁免。
+ */
+function declaresSyntheticObligations(run: Dict | null, coverage: Dict | null): boolean {
+  return (
+    run !== null &&
+    run['obligation_source'] === 'synthetic' &&
+    coverage !== null &&
+    coverage['synthetic_obligations'] === true
+  );
+}
+
+/**
+ * 从设计台账行读取权威的用例绑定：顶层 `case_ids` 与
+ * `covered_by.test_case_ids` 都算。空绑定不构成约束。
+ */
+function ledgerBoundCaseIds(row: Dict): Set<string> {
+  const bound = new Set<string>();
+  for (const caseId of stringArray(row['case_ids'])) bound.add(caseId);
+  const coveredBy = isDict(row['covered_by']) ? row['covered_by'] : {};
+  for (const caseId of stringArray(coveredBy['test_case_ids'])) bound.add(caseId);
+  return bound;
+}
+
+/**
+ * 计算本次增量真正受影响的义务集合。锚定顺序（并集，任一命中即受影响）：
+ * 1. 设计台账 `coverage-obligation-ir.json` 的用例绑定；
+ * 2. test-case-ir 中受影响用例的 `coverage_obligation_ids`；
+ * 3. coverage IR 自报的 case_ids（仅当以上权威来源都未命中时兜底）。
+ *
+ * coverage IR 的 case_ids 可被实现者改写，因此不能作为唯一依据；并集保证
+ * 把受影响义务改标到未受影响用例也无法跳过核实。
+ */
+function affectedObligationIdsFor(
+  runDir: string,
+  ledger: Dict | null,
+  affectedCaseIds: Set<string>,
+): Set<string> {
+  const ids = new Set<string>();
+
+  for (const row of dictArray(ledger?.['obligations'])) {
+    const obligationId = nonEmptyString(row['obligation_id']);
+    if (obligationId === null) continue;
+    if ([...ledgerBoundCaseIds(row)].some((caseId) => affectedCaseIds.has(caseId))) {
+      ids.add(obligationId);
+    }
+  }
+
+  const testCaseIr = readJsonIfFile(
+    join(runDir, ARTIFACTS_DIR, 'test-case-ir.json'),
+  );
+  for (const testCase of dictArray(testCaseIr?.['test_cases'])) {
+    const caseId = nonEmptyString(testCase['case_id']);
+    if (caseId === null || !affectedCaseIds.has(caseId)) continue;
+    for (const obligationId of stringArray(testCase['coverage_obligation_ids'])) {
+      ids.add(obligationId);
+    }
+  }
+
+  return ids;
 }
 
 /**
@@ -356,13 +429,14 @@ export function checkAutomationPublishGate(
       blockers.push('coverage_obligation_ledger_invalid');
     }
     // assurance 下只要 coverage 声明了任何义务，就必须有设计台账可比对；
-    // 唯一例外是 run.json 显式声明 synthetic（测试/局部运行）。这里不能看
-    // coverage 自己报告的 HIGH/CRITICAL——攻击者正是先降级/删除再删台账。
+    // 唯一例外是工具侧标记的 synthetic（测试/局部运行）：run.json 与 coverage
+    // 必须同时声明，防止普通用户仅改 run.json 自豁免。这里不能看 coverage
+    // 自己报告的 HIGH/CRITICAL——攻击者正是先降级/删除再删台账。
     if (
       assuranceScope === 'assurance' &&
       dictArray(coverage['obligations']).length > 0 &&
       evidenceContext.obligationLedger === null &&
-      !declaresSyntheticObligations(run)
+      !declaresSyntheticObligations(run, coverage)
     ) {
       blockers.push('coverage_obligation_ledger_missing');
     }
@@ -384,12 +458,29 @@ export function checkAutomationPublishGate(
         gate === 'E-C-G5' && requiredCaseIds !== undefined
           ? new Set(requiredCaseIds)
           : null;
+      // 受影响义务由设计台账 / test-case-ir 的权威绑定推导；coverage 自报的
+      // case_ids 只作兜底，不能单独决定“未受影响”。
+      const affectedObligationIds =
+        affectedCases === null
+          ? null
+          : affectedObligationIdsFor(
+              runDir,
+              evidenceContext.obligationLedger,
+              affectedCases,
+            );
       for (const obligation of dictArray(coverage['obligations'])) {
-        if (
-          affectedCases !== null &&
-          !obligationAffectsCases(obligation, affectedCases)
-        ) {
-          continue;
+        if (affectedCases !== null) {
+          const obligationId = nonEmptyString(obligation['obligation_id']);
+          const anchored =
+            obligationId !== null &&
+            affectedObligationIds !== null &&
+            affectedObligationIds.has(obligationId);
+          if (
+            !anchored &&
+            !obligationAffectsCases(obligation, affectedCases)
+          ) {
+            continue;
+          }
         }
         const risk = riskLevelOf(obligation);
         if (!HIGH_RISK.has(risk) || obligation['verified'] === true) continue;

@@ -11,6 +11,7 @@ import {
   writeJsonAtomic,
 } from './common.js';
 import type { AutomationScope } from './automation_profile.js';
+import { askDecision } from './decisions.js';
 import { runLock } from './locking.js';
 import { loadVersions } from './versions.js';
 import { ensureProjectHitlConfig } from './hitl_config.js';
@@ -154,23 +155,76 @@ export function initRun(
   return runDir;
 }
 
+export interface SetAssuranceScopeOptions {
+  /**
+   * 允许把 assurance 降级为 contract。降级会削弱证据要求，因此必须显式
+   * `--force` 并记录一条决策，防止静默自豁免。
+   */
+  force?: boolean;
+  forceReason?: string;
+}
+
+function currentAssuranceScope(run: Record<string, unknown>): unknown {
+  return run['assurance_scope'];
+}
+
 /**
  * 为既有运行设置 `run.json.assurance_scope`。
  *
- * 该方法只写运行级声明，不改自动化 profile 或门禁；用于修复/迁移由旧入口
- * 创建、缺少 assurance scope 的运行。非法值在取锁前拒绝，避免半写入。
+ * 允许：补写缺失、contract → assurance（收紧）、同值幂等。
+ * 禁止：assurance → contract 的静默降级；该方向必须 `force` 并留下决策记录
+ * （镜像 automation profile 冻结）。
  */
 export function setAssuranceScope(
   runDir: string,
   scope: RunAssuranceScope,
+  options: SetAssuranceScopeOptions = {},
 ): RunAssuranceScope {
   const normalized = validateAssuranceScope(scope);
+  const runPath = join(runDir, 'run.json');
+  if (!existsSync(runPath)) {
+    throw Object.assign(new Error(runPath), { code: 'ENOENT' });
+  }
+
+  const isAssuranceToContract = (value: unknown): boolean =>
+    value === 'assurance' && normalized === 'contract';
+
+  // 无锁预读只用于决定是否需要决策；真正的写入在 runLock 内重新校验。
+  const initial = loadJson(runPath);
+  if (isAssuranceToContract(currentAssuranceScope(initial))) {
+    if (options.force !== true) {
+      throw new ValueError(
+        'assurance_scope 不允许从 assurance 静默降级为 contract；' +
+          '如确需降级，请使用 --force 并记录决策',
+      );
+    }
+    // askDecision 自己取锁，必须在 runLock 之外调用，避免重入死锁。
+    askDecision(runDir, {
+      phase: 'automation',
+      kind: 'confirm',
+      question: '强制把 assurance_scope 从 assurance 降级为 contract',
+      context: options.forceReason ?? null,
+      allowCustom: true,
+      blocking: false,
+      dedupeKey: 'assurance-scope-force-downgrade',
+      sourceRefs: [{ artifact_type: 'run', path: 'run.json' }],
+    });
+  }
+
   return runLock(runDir, () => {
-    const runPath = join(runDir, 'run.json');
     if (!existsSync(runPath)) {
       throw Object.assign(new Error(runPath), { code: 'ENOENT' });
     }
     const run = loadJson(runPath);
+    if (
+      isAssuranceToContract(currentAssuranceScope(run)) &&
+      options.force !== true
+    ) {
+      throw new ValueError(
+        'assurance_scope 不允许从 assurance 静默降级为 contract；' +
+          '如确需降级，请使用 --force 并记录决策',
+      );
+    }
     run['assurance_scope'] = normalized;
     run['updated_at'] = utcNow();
     writeJsonAtomic(runPath, run);

@@ -73,8 +73,10 @@ test('golden builder produces contract reference with E-G1..E-G5 and assurance_o
     join(dir.path, 'artifacts', 'automation-coverage-ir.json'),
   ) as Dict;
   assert.equal(coverage['summary']['verified'], 0);
+  assert.equal(coverage['assurance_open'], true);
   for (const obligation of coverage['obligations'] as Dict[]) {
     assert.equal(obligation['verified'], false, String(obligation['obligation_id']));
+    assert.notEqual(obligation['disposition'], 'covered');
   }
   assert.ok((coverage['obligations'] as Dict[]).length > 0);
 

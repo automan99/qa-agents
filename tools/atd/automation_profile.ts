@@ -53,18 +53,35 @@ const AUTOMATION_ARTIFACT_TYPES = new Set([
   'flake_report_ir',
 ]);
 
-const AUTOMATION_ARTIFACT_FILES = new Set([
-  'automation-baseline-manifest.json',
-  'automation-change-set.json',
-  'automation-coverage-ir.json',
-  'automation-design-ir.json',
-  'automation-plan-incremental-ir.json',
-  'automation-plan-ir.json',
-  'automation-review-report.json',
-  'code-manifest.json',
-  'execution-report-ir.json',
-  'flake-report-ir.json',
-]);
+/**
+ * 自动化产物文件名 → 规范 artifact_type。文件名是工具平面的稳定锚：
+ * 生命周期门禁按文件名归类，防止把 `code-manifest.json` 的 artifact_type
+ * 改名后伪装成设计产物复用 G4/G5/C-G4。
+ */
+export const AUTOMATION_ARTIFACT_FILE_TYPES: Readonly<Record<string, string>> =
+  Object.freeze({
+    'automation-baseline-manifest.json': 'automation_baseline_manifest',
+    'automation-change-set.json': 'automation_change_set',
+    'automation-coverage-ir.json': 'automation_coverage_ir',
+    'automation-design-ir.json': 'automation_design_ir',
+    'automation-plan-incremental-ir.json': 'automation_plan_incremental_ir',
+    'automation-plan-ir.json': 'automation_plan_ir',
+    'automation-review-report.json': 'automation_review_report',
+    'code-manifest.json': 'code_manifest',
+    'execution-report-ir.json': 'execution_report_ir',
+    'flake-report-ir.json': 'flake_report_ir',
+  });
+
+const AUTOMATION_ARTIFACT_FILES = new Set(
+  Object.keys(AUTOMATION_ARTIFACT_FILE_TYPES),
+);
+
+/** 规范文件名对应的自动化 artifact_type；未知文件返回 null。 */
+export function automationArtifactTypeForFile(
+  fileName: string,
+): string | null {
+  return AUTOMATION_ARTIFACT_FILE_TYPES[fileName] ?? null;
+}
 
 /** 判断 artifact_type 是否属于自动化产物族。 */
 export function isAutomationArtifactType(

@@ -538,10 +538,78 @@ test('missing manifest or execution report is not silently skipped', async (t) =
   assert.ok(result.blockers.includes('coverage_execution_missing'));
 });
 
+test('E-C-G5 anchors affected obligations to the ledger, not mutable case_ids', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+  const artifactsDir = join(run.runDir, 'artifacts');
+  const caseIrPath = join(artifactsDir, 'test-case-ir.json');
+  const caseIr = loadJson(caseIrPath);
+  const firstCase = (caseIr['test_cases'] as Dict[])[0];
+  const affectedCaseId = String(firstCase['case_id']);
+  firstCase['coverage_obligation_ids'] = ['COB-ANCHOR-1'];
+  writeJsonAtomic(caseIrPath, caseIr);
+
+  // 设计台账声明了权威绑定：COB-ANCHOR-1 ↔ affectedCaseId。
+  const obligationId = 'COB-ANCHOR-1';
+  writeJsonAtomic(join(artifactsDir, 'coverage-obligation-ir.json'), {
+    artifact_type: 'coverage_obligation_ir',
+    schema_version: '1.0',
+    obligations: [
+      { obligation_id: obligationId, risk_level: 'HIGH', case_ids: [affectedCaseId] },
+    ],
+    summary: { total: 1 },
+  });
+  buildAutomationCoverage({ runDir: run.runDir });
+
+  // 攻击：把 coverage 自报的 case_ids 改标到不受影响用例并重算哈希。
+  const report = readCoverage(run.runDir);
+  const target = firstObligation(report);
+  assert.equal(target['obligation_id'], obligationId);
+  target['case_ids'] = ['TC-DECOY-UNKNOWN'];
+  target['verified'] = false;
+  target['disposition'] = 'pending';
+  rewriteCoverage(run.runDir, report);
+
+  const result = checkAutomationPublishGate({
+    runDir: run.runDir,
+    gate: 'E-C-G5',
+    requiredCaseIds: [affectedCaseId],
+  });
+  // 权威绑定仍把义务判为受影响，不能靠改 case_ids 跳过核实。
+  assert.ok(
+    result.blockers.includes(`coverage_unverified: ${obligationId}`),
+    result.blockers.join('; '),
+  );
+  // 且台账与 coverage 的用例绑定不一致必须 fail closed。
+  assert.ok(
+    result.blockers.includes(`coverage_case_ids_mismatch: ${obligationId}`),
+    result.blockers.join('; '),
+  );
+});
+
+test('run.json obligation_source alone cannot self-exempt a missing ledger', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+  const report = readCoverage(run.runDir);
+  // 交付夹具由工具写入 synthetic_obligations 标记，因此缺台账合法。
+  assert.equal(report['synthetic_obligations'], true);
+  assert.equal(
+    checkAutomationPublishGate({ runDir: run.runDir }).status,
+    'pass',
+  );
+
+  // 普通用户只改 run.json 不够：去掉工具侧标记后，即使 run.json 仍声明
+  // synthetic，也必须因缺少设计台账而阻断。
+  delete report['synthetic_obligations'];
+  rewriteCoverage(run.runDir, report);
+  const result = checkAutomationPublishGate({ runDir: run.runDir });
+  assert.ok(
+    result.blockers.includes('coverage_obligation_ledger_missing'),
+    result.blockers.join('; '),
+  );
+});
+
 /* ------------------------------------------------------------------ */
 /* E-G4 与 contract scope                                             */
 /* ------------------------------------------------------------------ */
-
 test('E-G4 does not accept a covered disposition for an unverified HIGH obligation', async (t) => {
   const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
   setObligation(run, 'HIGH', { verified: false, disposition: 'covered' });

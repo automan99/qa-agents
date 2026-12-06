@@ -941,6 +941,11 @@ function _cmd_set_assurance_scope(args: Args): number {
     const scope = setAssuranceScope(
       String(args.run_dir),
       String(args.scope) as RunAssuranceScope,
+      {
+        force: args.force === true,
+        forceReason:
+          args.reason === undefined ? undefined : String(args.reason),
+      },
     );
     if (args.json) {
       console.log(pyJsonDumps({ assurance_scope: scope }, { indent: 2 }));
@@ -4035,6 +4040,8 @@ const COMMANDS: CliCommand[] = [
     options: [
       opt('run-dir', { required: true }),
       opt('scope', { required: true, choices: ['contract', 'assurance'] }),
+      opt('force', { kind: 'flag' }),
+      opt('reason'),
       opt('json', { kind: 'flag' }),
     ],
   },

@@ -4,6 +4,7 @@ import { appendFile, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { buildAutomationGolden } from '../../../evaluation/build_automation_golden.js';
 import { repoPath, runScript, tempDir } from './helpers.js';
 
 type Dict = Record<string, any>;
@@ -15,6 +16,19 @@ const REFERENCE = repoPath(
   'reference',
   'AUTO-001',
 );
+
+test('conformance passes a freshly generated contract reference', async (t) => {
+  const dir = await tempDir(t);
+  buildAutomationGolden(dir.path);
+
+  const result = await runScript('conformance/run_conformance.ts', [
+    '--run-dir',
+    dir.path,
+  ]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const report = JSON.parse(result.stdout) as Dict;
+  assert.deepEqual(report['problems'], []);
+});
 
 test('conformance passes the contract reference', async () => {
   const result = await runScript('conformance/run_conformance.ts', [

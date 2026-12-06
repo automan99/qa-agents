@@ -20,10 +20,9 @@ import {
 } from '../automation_scaffold.js';
 import {
   ValueError,
-  pyJsonDumps,
   sha256File,
-  sha256Text,
 } from '../common.js';
+import { manifestContentHash } from '../code_sync.js';
 import { validateArtifact } from '../validate.js';
 import { repoPath } from './helpers.js';
 
@@ -329,17 +328,8 @@ test('incremental scaffold updates affected code, preserves others, and removes 
     sha256File(conftestPath),
   );
 
-  // 清单 content_hash 与重新计算值一致，且重复运行稳定。
-  const recomputed = sha256Text(
-    pyJsonDumps(
-      {
-        code_root: afterManifest['code_root'],
-        artifacts: afterManifest['artifacts'],
-      },
-      { sortKeys: true },
-    ),
-  );
-  assert.equal(afterManifest['content_hash'], recomputed);
+  // 清单 content_hash 使用 owning 口径（manifestContentHash），且重复运行稳定。
+  assert.equal(afterManifest['content_hash'], manifestContentHash(afterManifest));
 
   const firstRunAffected = await readFile(affectedPath, 'utf8');
   const second = scaffoldIncrementalAutomation({ runDir, baselineDir });
@@ -375,15 +365,7 @@ test('incremental scaffold resets a copied approved manifest to draft', async (t
   assert.equal(updated['quality_status'], 'pending');
   assert.equal(
     updated['content_hash'],
-    sha256Text(
-      pyJsonDumps(
-        {
-          code_root: updated['code_root'],
-          artifacts: updated['artifacts'],
-        },
-        { sortKeys: true },
-      ),
-    ),
+    manifestContentHash(updated),
   );
 });
 

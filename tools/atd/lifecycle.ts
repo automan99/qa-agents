@@ -23,6 +23,7 @@ import {
   writeJsonAtomic,
 } from './common.js';
 import {
+  automationArtifactTypeForFile,
   automationGateFor,
   isAutomationArtifactType,
   readAutomationProfile,
@@ -197,14 +198,52 @@ const AUTOMATION_HASH_KINDS: Record<string, AutomationArtifactKind> = {
   automation_coverage_ir: 'automation_coverage',
 };
 
+/** 取 POSIX/本地路径的最后一个片段。 */
+function artifactFileName(relativePath: string): string {
+  const slash = Math.max(relativePath.lastIndexOf('/'), relativePath.lastIndexOf(sep));
+  return slash >= 0 ? relativePath.slice(slash + 1) : relativePath;
+}
+
+/**
+ * 规范文件名是自动化产物族的权威锚。返回值：
+ * - canonical：文件名对应的规范 artifact_type（非自动化文件为 null）；
+ * - spoofed：文件是自动化产物但声明的 artifact_type 与之不符。
+ */
+function classifyArtifactByFile(
+  relativePath: string,
+  declaredType: string,
+): { canonical: string | null; spoofed: boolean } {
+  const canonical = automationArtifactTypeForFile(artifactFileName(relativePath));
+  return {
+    canonical,
+    spoofed: canonical !== null && declaredType !== canonical,
+  };
+}
+
 /**
  * 按产物族重算 content_hash：自动化产物使用 owning 模块口径，其他产物使用
  * 通用信封口径。`verifyLifecycle` 必须走这里，否则 code-manifest /
  * execution-report / coverage 在审批后必然被通用口径误报。
  */
-export function verifyArtifactContentHash(artifact: Dict): string[] {
+export function verifyArtifactContentHash(
+  artifact: Dict,
+  relativePath?: string,
+): string[] {
   const artifactType = pyStr(valueOr(artifact, 'artifact_type', ''));
-  const kind = AUTOMATION_HASH_KINDS[artifactType];
+  const classified =
+    relativePath === undefined
+      ? { canonical: null, spoofed: false }
+      : classifyArtifactByFile(relativePath, artifactType);
+  if (classified.spoofed) {
+    const artifactId = valueOr(artifact, 'artifact_id', '<unknown>');
+    return [
+      `${pyStr(artifactId)}：artifact_type 被伪造` +
+        `（文件 ${relativePath} 应为 ${pyStr(classified.canonical)}，` +
+        `实际为 ${pyRepr(artifactType)}）`,
+    ];
+  }
+  const effectiveType = classified.canonical ?? artifactType;
+  const kind = AUTOMATION_HASH_KINDS[effectiveType];
   const expected =
     kind === undefined
       ? computeContentHash(artifact)
@@ -379,8 +418,15 @@ export function allowedGatesForRun(
   run: Dict,
   artifactType: string | null | undefined,
   stage: GateStage,
+  relativePath?: string,
 ): string[] {
-  if (isAutomationArtifactType(artifactType)) {
+  // 已知文件名优先于可被改写的 artifact_type 字段。
+  const canonical =
+    relativePath === undefined
+      ? null
+      : automationArtifactTypeForFile(artifactFileName(relativePath));
+  const effectiveType = canonical ?? artifactType;
+  if (isAutomationArtifactType(effectiveType)) {
     const profile = readAutomationProfile(run);
     if (profile === null || !profile.enabled || profile.scope === 'off') {
       return [];
@@ -626,9 +672,17 @@ export function transitionArtifactInRun(
     const run = loadJson(join(resolvedRunDir, 'run.json'));
     const artifact = loadJson(resolvedArtifact);
     const override = gateOverrideOf(gateOverride);
-    const artifactType = pyStr(valueOr(artifact, 'artifact_type', ''));
+    const declaredType = pyStr(valueOr(artifact, 'artifact_type', ''));
+    const classified = classifyArtifactByFile(relative, declaredType);
+    if (classified.spoofed) {
+      throw new ValueError(
+        `拒绝伪造的 artifact_type：${relative} 必须是 ` +
+          `${pyStr(classified.canonical)}，实际为 ${pyRepr(declaredType)}`,
+      );
+    }
+    const artifactType = classified.canonical ?? declaredType;
     const stage: GateStage = target === 'published' ? 'publish' : 'approval';
-    const allowedGates = allowedGatesForRun(run, artifactType, stage);
+    const allowedGates = allowedGatesForRun(run, artifactType, stage, relative);
 
     // 显式 --gate 只能收紧，不能跨产物族或跨 scope 绕过推导门禁。
     if (override !== null && !allowedGates.includes(override)) {
@@ -758,7 +812,7 @@ export function verifyLifecycle(
         continue;
       }
       if (status !== 'draft' || strict) {
-        for (const error of verifyArtifactContentHash(data)) {
+        for (const error of verifyArtifactContentHash(data, name)) {
           errors.push(`${name}: ${error}`);
         }
       }

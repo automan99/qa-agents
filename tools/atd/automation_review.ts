@@ -310,6 +310,20 @@ function dedupe(values: string[]): string[] {
 }
 
 /**
+ * run.json 是否显式声明 contract scope。contract 是契约参考：允许 mock 与
+ * verified=false，因此 E-G4/E-C-G4 不能再要求覆盖义务已验证。
+ */
+function declaresContractScope(runDir: string): boolean {
+  const path = join(runDir, 'run.json');
+  if (!existsSync(path)) return false;
+  try {
+    return loadJson(path)['assurance_scope'] === 'contract';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 计算 E-G4 门禁结果。只读取 run 目录、调用既有 `validateCode`，不执行 Python，
  * 也不写 `gates/E-G4.json`（由调用方负责）。
  */
@@ -466,9 +480,10 @@ export function checkAutomationReviewGate(
 
   /* 自动化覆盖义务 ------------------------------------------------- */
   const coverage = readArtifact(runDir, COVERAGE);
+  const contractScope = declaresContractScope(runDir);
   if (coverage.present && !coverage.valid) {
     blockers.push('invalid_automation_coverage_ir');
-  } else {
+  } else if (!contractScope) {
     const evidenceContext = readCoverageEvidenceContext(runDir);
     for (const obligation of coverageObligations(coverage.data)) {
       // 增量评审（requiredCaseIds 存在）只要求受影响义务本次核实；未受影响
@@ -487,6 +502,9 @@ export function checkAutomationReviewGate(
       );
       blockers.push(`coverage_unverified: ${obligationId}`);
     }
+  } else {
+    // contract scope 显式不声明正式保障：允许 verified=false。
+    warnings.push('contract_scope_coverage_exception');
   }
 
   const finalBlockers = dedupe(blockers);

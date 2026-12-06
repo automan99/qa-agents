@@ -17,6 +17,7 @@ import {
   writeJsonAtomic,
 } from './common.js';
 import { manifestContentHash } from './code_sync.js';
+import { CODE_STATUS_RANK } from './code_validate.js';
 import {
   EXECUTION_STATUSES,
   FAILURE_CATEGORIES,
@@ -78,14 +79,6 @@ const HASH_EXCLUDED_FIELDS = new Set([
   'started_at',
   'finished_at',
 ]);
-
-/** code-manifest artifact 状态只升不降。 */
-const CODE_STATUS_RANK: Record<string, number> = {
-  scaffolded: 0,
-  generated: 1,
-  validated: 2,
-  verified: 3,
-};
 
 function normalizedArtifactPath(value: unknown): string | null {
   if (typeof value !== 'string') return null;

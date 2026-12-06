@@ -8,6 +8,7 @@
  * 发布都不是测试夹具伪造的状态。
  */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -46,6 +47,8 @@ interface RealRunOptions {
   caseIr: Dict;
   interfaceIr?: Dict;
   obligations?: Dict;
+  assuranceScope?: 'contract' | 'assurance';
+  adapter?: 'mock-pytest' | 'pytest-local';
 }
 
 interface RealRunHandle {
@@ -99,11 +102,11 @@ async function initRealRun(
       '--automation-scope',
       options.scope,
       '--assurance-scope',
-      'contract',
+      options.assuranceScope ?? 'contract',
     ])
   ).trim();
 
-  // 通过生产入口声明契约证据范围；后续门禁据此决定是否放行 mock 证据
+  // 通过生产入口声明证据范围；后续门禁据此决定是否放行 mock 证据
   // （缺失时按 assurance fail closed）。测试不再手改 run.json。
 
   await expectCli([
@@ -115,7 +118,7 @@ async function initRealRun(
     '--scope',
     options.scope,
     '--execution-adapter',
-    'mock-pytest',
+    options.adapter ?? 'mock-pytest',
   ]);
 
   const interfaceIr =
@@ -179,11 +182,57 @@ function writeReviewReport(
   return input.hash;
 }
 
+/** 用确定性通过实现替换脚手架 stub（assurance 必须无 stub）。 */
+function executableImplementation(caseId: string): string {
+  const functionName = `test_${caseId
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')}`;
+  const literal = JSON.stringify(caseId);
+  return [
+    'from __future__ import annotations',
+    '',
+    'from conftest import case',
+    '',
+    '',
+    `@case(case_id=${literal})`,
+    `def ${functionName}():`,
+    `    observed = {"case_id": ${literal}}`,
+    `    assert observed["case_id"] == ${literal}`,
+    '',
+  ].join('\n');
+}
+
+async function fillPlanImplementations(runDir: string): Promise<void> {
+  const plan = loadJson(join(runDir, PLAN_RELATIVE)) as Dict;
+  for (const item of plan['items'] as Dict[]) {
+    const caseId = String(item['case_id']);
+    const artifact = String(item['code_artifact']);
+    const target = join(
+      runDir,
+      'workspace',
+      'code',
+      ...artifact.split('/').filter((part) => part !== ''),
+    );
+    await writeFile(target, executableImplementation(caseId), 'utf8');
+  }
+}
+
+interface DriveFullDeliveryOptions {
+  provider?: 'mock-pytest' | 'pytest-local';
+  /** assurance scope 需要可执行实现，不能保留脚手架 stub。 */
+  fillImplementations?: boolean;
+}
+
 /**
  * 完整交付链：derive → plan → scaffold → sync → validate → 契约执行 →
  * pre-review 审批 → 覆盖 → 评审 → E-G4 → post-review 审批 → E-G5。
  */
-async function driveFullDelivery(runDir: string): Promise<void> {
+async function driveFullDelivery(
+  runDir: string,
+  options: DriveFullDeliveryOptions = {},
+): Promise<void> {
+  const provider = options.provider ?? 'mock-pytest';
   const derive = await expectCliJson([
     'derive-automation-design',
     '--run-dir',
@@ -224,6 +273,9 @@ async function driveFullDelivery(runDir: string): Promise<void> {
     '--task',
     TASK_ID,
   ]);
+  if (options.fillImplementations === true) {
+    await fillPlanImplementations(runDir);
+  }
   await expectCli(['sync-automation-code', '--run-dir', runDir]);
   await expectCli(['validate-code', '--run-dir', runDir]);
 
@@ -242,7 +294,7 @@ async function driveFullDelivery(runDir: string): Promise<void> {
     '--run-dir',
     runDir,
     '--provider',
-    'mock-pytest',
+    provider,
   ]);
   const eg3 = await expectCliJson([
     'check-automation-gate',
@@ -250,7 +302,7 @@ async function driveFullDelivery(runDir: string): Promise<void> {
     'E-G3',
     '--run-dir',
     runDir,
-    '--allow-mock',
+    ...(provider === 'mock-pytest' ? ['--allow-mock'] : []),
     '--json',
   ]);
   assert.equal(eg3['status'], 'pass', String(eg3['blockers']));
@@ -480,6 +532,82 @@ test('real product path reaches E-G5, seal, publish and verify-lifecycle', async
   const verified = verifyLifecycle(run.runDir);
   assert.deepEqual(verified['errors'], []);
   assert.equal(verified['status'], 'pass');
+});
+
+test('assurance branch uses real pytest evidence and rejects stubs', async (t) => {
+  // 真实 pytest 不可用时干净跳过；验收缺口在最终报告中显式记录。
+  const probe = spawnSync('python3', ['-m', 'pytest', '--version'], {
+    encoding: 'utf8',
+  });
+  if (probe.status !== 0) {
+    t.skip(
+      'pytest unavailable in this environment; assurance real-pytest branch ' +
+        'is not exercised (verified evidence + stub ban recorded as acceptance gap)',
+    );
+    return;
+  }
+
+  const perCase = withPerCaseObligations(clone(REAL_E2E_CASE_IR));
+  const run = await initRealRun(t, {
+    runId: 'RUN-E2E-ASSURANCE',
+    scope: 'full',
+    caseIr: perCase.caseIr,
+    obligations: perCase.obligations,
+    assuranceScope: 'assurance',
+    adapter: 'pytest-local',
+  });
+
+  await driveFullDelivery(run.runDir, {
+    provider: 'pytest-local',
+    fillImplementations: true,
+  });
+
+  const coverage = loadJson(
+    join(run.runDir, 'artifacts', 'automation-coverage-ir.json'),
+  ) as Dict;
+  assert.ok(
+    Number(coverage['summary']['verified']) > 0,
+    'assurance coverage must report verified evidence',
+  );
+  assert.equal(coverage['assurance_open'], false);
+
+  const execution = loadJson(
+    join(run.runDir, 'artifacts', 'execution-report-ir.json'),
+  ) as Dict;
+  const latest = (execution['runs'] as Dict[]).at(-1);
+  assert.ok(latest, 'execution report must contain a run');
+  assert.equal(latest['adapter'], 'pytest-local');
+  assert.notEqual(latest['metadata']?.['mock'], true);
+
+  // stub ban：把一条实现换回脚手架 stub 后，assurance E-G5 必须阻断。
+  const plan = loadJson(join(run.runDir, PLAN_RELATIVE)) as Dict;
+  const artifact = String((plan['items'] as Dict[])[0]['code_artifact']);
+  await writeFile(
+    join(
+      run.runDir,
+      'workspace',
+      'code',
+      ...artifact.split('/').filter((part) => part !== ''),
+    ),
+    'import pytest\n\n\ndef test_stub():\n    pytest.skip("stub: not implemented")\n',
+    'utf8',
+  );
+  const stubGate = await runCli([
+    'check-automation-gate',
+    '--gate',
+    'E-G5',
+    '--run-dir',
+    run.runDir,
+    '--json',
+  ]);
+  assert.notEqual(stubGate.status, 0);
+  const stubResult = JSON.parse(stubGate.stdout) as Dict;
+  assert.ok(
+    (stubResult['blockers'] as string[]).some((blocker) =>
+      blocker.startsWith('code_stub:'),
+    ),
+    (stubResult['blockers'] as string[]).join('; '),
+  );
 });
 
 test('affected-only incremental path reaches E-C-G5 without publishing', async (t) => {

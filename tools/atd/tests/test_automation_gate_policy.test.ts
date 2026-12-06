@@ -194,6 +194,66 @@ test('full automation approval accepts the derived E-G4 gate', async (t) => {
   assert.equal(approved['status'], 'approved');
 });
 
+test('renaming code-manifest artifact_type cannot reach design G4/G5', async (t) => {
+  const run = await makeFullAutomationRun(t);
+  const runJson = (await readJson(join(run.runDir, 'run.json'))) as Dict;
+  const manifestPath = join(run.runDir, 'artifacts', 'code-manifest.json');
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({
+      artifact_id: 'CMIR-SPOOF',
+      artifact_type: 'test_case_ir',
+      schema_version: '1.0',
+      project_id: 'P-AUTO',
+      task_id: 'RUN-AUTO',
+      source_refs: [],
+      created_by: 'test',
+      created_at: '2026-12-05T10:00:00Z',
+      version: 1,
+      content_hash: ZERO_HASH,
+      status: 'draft',
+      quality_status: 'pending',
+      code_root: 'workspace/code',
+      artifacts: [],
+    }),
+    'utf8',
+  );
+
+  // 规范文件名优先：即使 artifact_type 被改成设计类型，仍映射到自动化门禁。
+  assert.deepEqual(
+    allowedGatesForRun(
+      runJson,
+      'test_case_ir',
+      'approval',
+      'artifacts/code-manifest.json',
+    ),
+    ['E-G4'],
+  );
+  assert.deepEqual(
+    allowedGatesForRun(
+      runJson,
+      'test_case_ir',
+      'publish',
+      'artifacts/code-manifest.json',
+    ),
+    ['E-G5'],
+  );
+
+  // 生产迁移路径直接拒绝伪造类型，而不是按设计 G4 批准。
+  writeGate(run.runDir, 'G4', 'pass');
+  assert.throws(
+    () =>
+      transitionArtifactInRun(
+        run.runDir,
+        manifestPath,
+        'approved',
+        'passed',
+        'G4',
+      ),
+    /伪造/,
+  );
+});
+
 test('set-automation-profile cannot disable a run with automation artifacts', async (t) => {
   const run = await makeFullAutomationRun(t);
   assert.throws(

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -119,7 +119,7 @@ test('init-run --assurance-scope contract writes the contract scope', async (t) 
   assert.equal(run['assurance_scope'], 'contract');
 });
 
-test('set-assurance-scope updates an existing run through the CLI', async (t) => {
+test('set-assurance-scope rejects an assurance to contract downgrade without force', async (t) => {
   const { runDir } = await initRunFixture(t, { automation: 'full' });
   assert.equal(
     (loadJson(join(runDir, 'run.json')) as Dict)['assurance_scope'],
@@ -134,6 +134,28 @@ test('set-assurance-scope updates an existing run through the CLI', async (t) =>
     'contract',
     '--json',
   ]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /force/);
+  assert.equal(
+    (loadJson(join(runDir, 'run.json')) as Dict)['assurance_scope'],
+    'assurance',
+  );
+});
+
+test('set-assurance-scope --force downgrades and records a decision', async (t) => {
+  const { runDir } = await initRunFixture(t, { automation: 'full' });
+
+  const result = await runCli([
+    'set-assurance-scope',
+    '--run-dir',
+    runDir,
+    '--scope',
+    'contract',
+    '--force',
+    '--reason',
+    'explicit fixture downgrade',
+    '--json',
+  ]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(
     (JSON.parse(result.stdout) as Dict)['assurance_scope'],
@@ -142,6 +164,30 @@ test('set-assurance-scope updates an existing run through the CLI', async (t) =>
   assert.equal(
     (loadJson(join(runDir, 'run.json')) as Dict)['assurance_scope'],
     'contract',
+  );
+  const decisions = readdirSync(join(runDir, 'decisions')).filter((name) =>
+    name.endsWith('.json'),
+  );
+  assert.ok(decisions.length > 0, 'forced downgrade must record a decision');
+});
+
+test('set-assurance-scope allows contract to assurance', async (t) => {
+  const { runDir } = await initRunFixture(t, {
+    automation: 'full',
+    assuranceScope: 'contract',
+  });
+  const result = await runCli([
+    'set-assurance-scope',
+    '--run-dir',
+    runDir,
+    '--scope',
+    'assurance',
+    '--json',
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    (loadJson(join(runDir, 'run.json')) as Dict)['assurance_scope'],
+    'assurance',
   );
 });
 

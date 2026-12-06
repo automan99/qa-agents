@@ -177,7 +177,7 @@ const CREDENTIAL_ASSIGNMENT_RE =
 const STUB_RE = /pytest\s*\.\s*skip\s*\(\s*["']stub/;
 
 /** code-manifest artifact 状态只升不降，`verified` 高于 `validated`。 */
-const CODE_STATUS_RANK: Record<string, number> = {
+export const CODE_STATUS_RANK: Record<string, number> = {
   scaffolded: 0,
   generated: 1,
   validated: 2,

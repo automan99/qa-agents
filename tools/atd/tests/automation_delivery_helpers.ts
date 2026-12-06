@@ -143,8 +143,9 @@ export async function buildDeliveryRun(
     state: 'running',
     created_at: FIXED_TIME,
     assurance_scope: assuranceScope,
-    // 夹具依据 test-case-ir 合成义务，没有 coverage-obligation-ir；
-    // 显式声明 synthetic，供 E-G5 区分“无台账但已声明”的测试运行。
+    // 夹具依据 test-case-ir 合成义务，没有 coverage-obligation-ir；run.json
+    // 与工具写入 coverage IR 的 `synthetic_obligations` 必须同时声明，E-G5
+    // 才接受该豁免（普通用户仅改 run.json 不能自豁免）。
     obligation_source: 'synthetic',
     capability_profile: {
       automation: {
@@ -231,7 +232,7 @@ export async function buildDeliveryRun(
     throw new Error(`pre-review 审批失败：${preErrors.join('; ')}`);
   }
 
-  buildAutomationCoverage({ runDir });
+  buildAutomationCoverage({ runDir, allowSyntheticObligations: true });
 
   const reviewInput = automationReviewInputHash(runDir);
   if (reviewInput.hash === null) {

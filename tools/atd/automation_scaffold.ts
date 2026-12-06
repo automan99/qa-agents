@@ -17,6 +17,7 @@ import {
   writeJsonAtomic,
   writeTextAtomic,
 } from './common.js';
+import { manifestContentHash } from './code_sync.js';
 import { isWithin } from './security.js';
 
 export interface ScaffoldAutomationOptions {
@@ -284,8 +285,10 @@ export function scaffoldAutomation(
   }
 
   const core: Dict = { code_root: codeRootRelative, artifacts };
-  const contentHash = sha256Text(pyJsonDumps(core, { sortKeys: true }));
-  const artifactId = `CMIR-${contentHash.slice('sha256:'.length, 'sha256:'.length + 12)}`;
+  // artifact_id 由核心内容派生；content_hash 使用清单 owning 口径（含封套字段），
+  // 与 sync/approval 阶段的重算保持一致。
+  const coreHash = sha256Text(pyJsonDumps(core, { sortKeys: true }));
+  const artifactId = `CMIR-${coreHash.slice('sha256:'.length, 'sha256:'.length + 12)}`;
 
   const sourceRefs: Dict[] = [
     { artifact_type: 'automation_plan_ir', path: 'artifacts/automation-plan-ir.json' },
@@ -308,13 +311,14 @@ export function scaffoldAutomation(
     created_by: AGENT_ID,
     created_at: utcNow(),
     version: 1,
-    content_hash: contentHash,
+    content_hash: '',
     status: 'draft',
     quality_status: 'pending',
     lineage: [],
     supersedes: null,
     ...core,
   };
+  manifest['content_hash'] = manifestContentHash(manifest);
 
   const manifestPath = join(runDir, 'artifacts', 'code-manifest.json');
   writeJsonAtomic(manifestPath, manifest);
@@ -486,12 +490,13 @@ export function scaffoldIncrementalAutomation(
     code_root: codeRootRelative,
     artifacts: finalArtifacts,
   };
-  const contentHash = sha256Text(pyJsonDumps(core, { sortKeys: true }));
-  manifest['content_hash'] = contentHash;
-  manifest['artifact_id'] = `CMIR-${contentHash.slice(
+  const coreHash = sha256Text(pyJsonDumps(core, { sortKeys: true }));
+  manifest['artifact_id'] = `CMIR-${coreHash.slice(
     'sha256:'.length,
     'sha256:'.length + 12,
   )}`;
+  manifest['content_hash'] = '';
+  manifest['content_hash'] = manifestContentHash(manifest);
   writeJsonAtomic(manifestPath, manifest);
 
   files.sort();

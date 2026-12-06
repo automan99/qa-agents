@@ -48,11 +48,26 @@ node --import tsx tools/atd/cli.ts init-run \
 node --import tsx tools/atd/cli.ts set-assurance-scope \
   --run-dir <run> \
   --scope contract|assurance \
+  [--force --reason <text>] \
   [--json]
 ```
 
 - 只写 `run.json.assurance_scope`，不改 automation profile、门禁结果或产物状态。
 - 非法 scope 在取锁前拒绝；用于修复旧入口创建、缺少该声明的运行。
+- 允许补写缺失值、`contract → assurance`（收紧）与同值幂等；`assurance →
+  contract` 是削弱证据要求的降级，必须显式 `--force` 并记录一条决策，不能静默自豁免。
+
+## build-automation-coverage
+
+从 `test-case-ir`、计划、清单与执行报告推导三层覆盖台账。
+
+- assurance scope 下，缺少 `coverage-obligation-ir.json` 会阻断 E-G5；唯一例外是
+  交付/测试夹具：必须同时满足 `run.json.obligation_source='synthetic'` 与
+  coverage IR 中由工具写入的 `synthetic_obligations=true`。该标记只能通过
+  `buildAutomationCoverage({ allowSyntheticObligations: true })` 产生，普通 CLI
+  不暴露开关，因此只改 `run.json` 无法自豁免。
+- contract scope 的 coverage 恒为 `verified=false`、`summary.verified=0` 且
+  `assurance_open=true`；mock 证据只记入契约参考，不冒充正式保障。
 
 ## check-automation-gate
 

@@ -300,6 +300,40 @@ test('designed but not planned obligation is not automated or verified', async (
   assert.equal(entry['disposition'], 'pending');
 });
 
+test('assurance scope refuses to count mock evidence as verified', async (t) => {
+  const runDir = await makeRun(t);
+  await writeJson(join(runDir, 'run.json'), { assurance_scope: 'assurance' });
+
+  const { report } = buildAutomationCoverage({ runDir });
+  const entry = obligationById(report, 'COB-FUNCTIONAL-001');
+
+  assert.equal(entry['automated'], true);
+  assert.equal(entry['verified'], false);
+  assert.deepEqual(entry['execution_evidence'], []);
+  assert.equal(entry['disposition'], 'pending');
+  assert.equal(report['assurance_open'], false);
+});
+
+test('contract scope forces verified=false and assurance_open=true', async (t) => {
+  const runDir = await makeRun(t);
+  await writeJson(join(runDir, 'run.json'), { assurance_scope: 'contract' });
+
+  const { report } = buildAutomationCoverage({ runDir });
+  const entry = obligationById(report, 'COB-FUNCTIONAL-001');
+
+  assert.equal(entry['automated'], true);
+  assert.equal(entry['verified'], false);
+  assert.equal(entry['disposition'], 'pending');
+  assert.equal(report['assurance_open'], true);
+  const summary = report['summary'] as Dict;
+  assert.equal(summary['verified'], 0);
+  for (const bucket of Object.values(
+    summary['by_risk'] as Record<string, Dict>,
+  )) {
+    assert.equal(bucket['verified'], 0);
+  }
+});
+
 test('planned and manifested obligation is automated without execution evidence', async (t) => {
   const runDir = await makeRun(t, { 'execution-report-ir.json': null });
 

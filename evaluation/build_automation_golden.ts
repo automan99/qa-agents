@@ -47,7 +47,6 @@ import {
 } from '../tools/atd/code_validate.js';
 import { syncAutomationCode } from '../tools/atd/code_sync.js';
 import {
-  isDict,
   loadJson,
   writeJsonAtomic,
 } from '../tools/atd/common.js';
@@ -143,30 +142,6 @@ function resealContentHash(
   writeJsonAtomic(path, artifact);
 }
 
-/** contract scope 不声明正式保障：把 coverage 的 verified 归零并标注 open。 */
-function normalizeContractCoverage(reportPath: string): void {
-  const report = loadJson(reportPath);
-  const obligations = asDictArray(report['obligations']);
-  for (const obligation of obligations) {
-    obligation['verified'] = false;
-    if (obligation['disposition'] === 'covered') {
-      obligation['disposition'] = 'pending';
-    }
-  }
-  const summary = isDict(report['summary']) ? report['summary'] : {};
-  summary['verified'] = 0;
-  const byRisk = isDict(summary['by_risk']) ? summary['by_risk'] : {};
-  for (const bucket of Object.values(byRisk)) {
-    if (isDict(bucket)) bucket['verified'] = 0;
-  }
-  report['obligations'] = obligations;
-  report['summary'] = summary;
-  report['assurance_open'] = true;
-  // 使用 coverage 模块自身的 content_hash 口径（含 status 等字段）。
-  report['content_hash'] = automationCoverageContentHash(report);
-  writeJsonAtomic(reportPath, report);
-}
-
 function reviewContentHash(report: Dict): string {
   // 评审报告是普通 artifact，使用与 lifecycle sealArtifact 一致的信封哈希口径。
   return computeContentHash(report);
@@ -246,9 +221,8 @@ function buildRun(runDir: string): Dict {
   recordExecution({ runDir, raw });
   writeGate(runDir, 'E-G3', checkExecutionGate(runDir, { allowMock: true }));
 
-  /* 3. 覆盖台账（contract 归零）+ 评审报告 + E-G4 ---------------- */
-  const coverage = buildAutomationCoverage({ runDir });
-  normalizeContractCoverage(coverage.reportPath);
+  /* 3. 覆盖台账（builder 已按 contract scope 归零）+ 评审报告 + E-G4 */
+  buildAutomationCoverage({ runDir });
 
   // code-manifest / execution-report 的哈希含 status：先批准、再用各自
   // 模块口径重算，评审输入哈希绑定的是最终声明哈希。
