@@ -4,7 +4,7 @@
  * 并计算 E-G3 门禁。门禁结果不在此落盘，由调用方写入 `gates/E-G3.json`。
  */
 import { existsSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 
 import {
   canonicalJson,
@@ -33,6 +33,12 @@ type Dict = Record<string, unknown>;
 export interface RecordExecutionOptions {
   runDir: string;
   raw: RawExecutionResult;
+  /**
+   * 生成/校验结果所用的计划文件；默认 `artifacts/automation-plan-ir.json`。
+   * 增量执行传入 `automation-plan-incremental-ir.json`，只按受影响计划项
+   * 生成结果，未受影响用例由基线哈希证明而不重跑。
+   */
+  planPath?: string;
   /** 为 true 时保留既有 runs[]，仅在 run_id 相同时替换；默认覆盖整个报告。 */
   append?: boolean;
 }
@@ -244,7 +250,10 @@ export function recordExecution(
   options: RecordExecutionOptions,
 ): RecordExecutionResult {
   const runDir = resolve(options.runDir);
-  const planPath = join(runDir, PLAN_RELATIVE_PATH);
+  const planPath =
+    options.planPath !== undefined
+      ? resolve(runDir, options.planPath)
+      : join(runDir, PLAN_RELATIVE_PATH);
   if (!isFile(planPath)) {
     throw new ValueError(`缺少 automation-plan-ir：${planPath}`);
   }
@@ -357,8 +366,14 @@ export function recordExecution(
     metadata,
   };
 
+  const planRelativePath = relative(runDir, planPath).split(sep).join('/');
+  const planArtifactType = planRelativePath.endsWith(
+    'automation-plan-incremental-ir.json',
+  )
+    ? 'automation_plan_incremental_ir'
+    : 'automation_plan_ir';
   const sourceRefs: Dict[] = [
-    { artifact_type: 'automation_plan_ir', path: 'artifacts/automation-plan-ir.json' },
+    { artifact_type: planArtifactType, path: planRelativePath },
   ];
   if (codeManifestHash !== null) {
     sourceRefs.push({

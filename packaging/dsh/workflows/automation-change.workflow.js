@@ -117,7 +117,9 @@ const ec3 = requirePass(
     await ask(
       'E-C4',
       `${rolePrompt('execution-analyst')}\n调用 atd_preflight_execution --run-dir ${runDir} --provider ${provider}${codeRootArg}，` +
-        `再调用 atd_execute_automation --run-dir ${runDir} --provider ${provider}${codeRootArg}，` +
+        `再调用 atd_execute_automation --run-dir ${runDir} --provider ${provider}${codeRootArg} ` +
+        `--plan ${runDir}/artifacts/automation-plan-incremental-ir.json（只执行受影响用例，` +
+        `未受影响用例由基线哈希证明），` +
         `然后调用 atd_analyze_flakes --run-dir ${runDir}，` +
         `最后调用 atd_check_automation_gate --gate E-C-G3 --baseline-dir ${baseline} --run-dir ${runDir}。` +
         `返回 {"gate":"E-C-G3","status":"pass|fail","blockers":[]}。`,

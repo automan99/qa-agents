@@ -2829,13 +2829,17 @@ function _readJsonAny(path: string): unknown {
   }
 }
 
-/** codeRoot：显式参数 > automation-plan-ir.code_root > <runDir>/workspace/code。 */
-function _resolveExecutionCodeRoot(runDir: string, value: unknown): string {
+/** codeRoot：显式参数 > 计划（`--plan` 或默认 automation-plan-ir）.code_root > <runDir>/workspace/code。 */
+function _resolveExecutionCodeRoot(
+  runDir: string,
+  value: unknown,
+  planPath?: string,
+): string {
   const explicit = _optionalCodeRoot(value);
   if (explicit !== undefined) return explicit;
-  const planPath = join(runDir, EXECUTION_PLAN_PATH);
-  if (isFile(planPath)) {
-    const plan = loadJson(planPath);
+  const resolvedPlanPath = planPath ?? join(runDir, EXECUTION_PLAN_PATH);
+  if (isFile(resolvedPlanPath)) {
+    const plan = loadJson(resolvedPlanPath);
     const codeRoot = plan['code_root'];
     if (typeof codeRoot === 'string' && codeRoot.trim() !== '') {
       return resolve(runDir, codeRoot);
@@ -2844,8 +2848,14 @@ function _resolveExecutionCodeRoot(runDir: string, value: unknown): string {
   return join(runDir, 'workspace', 'code');
 }
 
-function _loadExecutionPlan(runDir: string): Obj {
-  const planPath = join(runDir, EXECUTION_PLAN_PATH);
+function _loadExecutionPlan(
+  runDir: string,
+  value?: unknown,
+): { plan: Obj; planPath: string } {
+  const planPath =
+    typeof value === 'string' && value.trim() !== ''
+      ? resolve(runDir, value)
+      : join(runDir, EXECUTION_PLAN_PATH);
   if (!isFile(planPath)) {
     throw new ValueError(`缺少 automation-plan-ir：${planPath}`);
   }
@@ -2853,7 +2863,7 @@ function _loadExecutionPlan(runDir: string): Obj {
   if (!Array.isArray(plan['items'])) {
     throw new ValueError(`automation-plan-ir 缺少 items 数组：${planPath}`);
   }
-  return plan;
+  return { plan, planPath };
 }
 
 function _parseMockResults(path: string): MockResultEntry[] {
@@ -2930,9 +2940,13 @@ function _cmd_execute_automation(args: Args): number {
   // 默认 mock-pytest 只用于契约/门禁演示；真实执行必须显式 --provider pytest-local。
   const provider = String(args.provider ?? 'mock-pytest');
   try {
-    const plan = _loadExecutionPlan(runDir);
+    const { plan, planPath } = _loadExecutionPlan(runDir, args.plan);
     const adapter = _buildExecutionAdapter(provider);
-    const codeRoot = _resolveExecutionCodeRoot(runDir, args.code_root);
+    const codeRoot = _resolveExecutionCodeRoot(
+      runDir,
+      args.code_root,
+      planPath,
+    );
 
     // 预检失败时 fail closed：不写执行报告，也不声称已执行。
     const preflight = preflightExecution({ runDir, codeRoot, adapter });
@@ -2970,6 +2984,7 @@ function _cmd_execute_automation(args: Args): number {
     const { reportPath, report } = recordExecution({
       runDir,
       raw,
+      planPath,
       append: args.append === true,
     });
 
@@ -3020,6 +3035,7 @@ function _cmd_record_execution(args: Args): number {
     const { reportPath, report } = recordExecution({
       runDir,
       raw: data as unknown as RawExecutionResult,
+      ...(args.plan !== undefined ? { planPath: String(args.plan) } : {}),
     });
     if (args.json) {
       console.log(
@@ -4825,6 +4841,7 @@ const COMMANDS: CliCommand[] = [
         choices: ['mock-pytest', 'pytest-local'],
         default: 'mock-pytest',
       }),
+      opt('plan'),
       opt('code-root'),
       opt('mock-results'),
       opt('timeout-ms', { kind: 'int' }),
@@ -4839,6 +4856,7 @@ const COMMANDS: CliCommand[] = [
     options: [
       opt('run-dir', { required: true }),
       opt('raw', { required: true }),
+      opt('plan'),
       opt('json', { kind: 'flag' }),
     ],
   },

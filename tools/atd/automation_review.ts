@@ -32,8 +32,9 @@ export interface AutomationReviewGateResult {
 export interface AutomationReviewGateOptions {
   /**
    * 只要求这些用例必须有 passed 结果（增量门禁 E-C-G4 用它把 `case_not_passed`
-   * 收窄到受影响用例）。缺省沿用高风险（P0/P1）口径。它不会放宽评审结论、
-   * findings、输入哈希、静态校验、flake 或覆盖义务检查。
+   * 收窄到受影响用例），并把覆盖义务检查收窄到与这些用例关联的义务。
+   * 缺省沿用高风险（P0/P1）口径并检查全部覆盖义务。它不会放宽评审结论、
+   * findings、输入哈希、静态校验或 flake 检查。
    */
   requiredCaseIds?: string[];
 }
@@ -268,6 +269,23 @@ function coverageObligations(report: Dict | null): Dict[] {
   return [];
 }
 
+/**
+ * 增量评审只重新核实与受影响用例关联的覆盖义务；未受影响义务由已封存基线
+ * 承担，不要求本次重跑。义务未声明 `case_ids` 时无法证明它属于“未受影响”，
+ * 按受影响处理（fail closed），防止删除字段绕过核实。
+ */
+function obligationAffectsCases(
+  obligation: Dict,
+  requiredCaseIds: Set<string>,
+): boolean {
+  const declared = obligation['case_ids'];
+  if (!Array.isArray(declared) || declared.length === 0) return true;
+  return declared.some(
+    (caseId) =>
+      typeof caseId === 'string' && requiredCaseIds.has(caseId),
+  );
+}
+
 function nonEmpty(value: unknown): boolean {
   if (typeof value === 'string') return value.trim() !== '';
   if (Array.isArray(value)) return value.length > 0;
@@ -470,6 +488,14 @@ export function checkAutomationReviewGate(
     blockers.push('invalid_automation_coverage_ir');
   } else {
     for (const obligation of coverageObligations(coverage.data)) {
+      // 增量评审（requiredCaseIds 存在）只要求受影响义务本次核实；未受影响
+      // 义务沿用基线状态，不得因缺少本次执行证据而阻断。
+      if (
+        requiredCaseIds !== null &&
+        !obligationAffectsCases(obligation, requiredCaseIds)
+      ) {
+        continue;
+      }
       const risk = String(obligation['risk_level'] ?? obligation['risk'] ?? '');
       if (!HIGH_RISK.has(risk) || obligation['verified'] === true) continue;
       if (hasDispositionEvidence(obligation)) continue;
