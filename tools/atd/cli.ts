@@ -2829,7 +2829,7 @@ function _readJsonAny(path: string): unknown {
   }
 }
 
-/** codeRoot：显式参数 > 计划（`--plan` 或默认 automation-plan-ir）.code_root > <runDir>/workspace/code。 */
+/** codeRoot：显式参数 > 指定计划的 code_root > 默认计划的 code_root > <runDir>/workspace/code。 */
 function _resolveExecutionCodeRoot(
   runDir: string,
   value: unknown,
@@ -2837,9 +2837,20 @@ function _resolveExecutionCodeRoot(
 ): string {
   const explicit = _optionalCodeRoot(value);
   if (explicit !== undefined) return explicit;
-  const resolvedPlanPath = planPath ?? join(runDir, EXECUTION_PLAN_PATH);
-  if (isFile(resolvedPlanPath)) {
-    const plan = loadJson(resolvedPlanPath);
+  const defaultPlanPath = join(runDir, EXECUTION_PLAN_PATH);
+  const candidates: string[] = [];
+  if (planPath !== undefined) candidates.push(planPath);
+  // 指定计划缺少 code_root 时仍要回退到默认计划，而不是直接跳到 workspace/code。
+  if (
+    !candidates.some(
+      (candidate) => resolve(candidate) === resolve(defaultPlanPath),
+    )
+  ) {
+    candidates.push(defaultPlanPath);
+  }
+  for (const candidate of candidates) {
+    if (!isFile(candidate)) continue;
+    const plan = loadJson(candidate);
     const codeRoot = plan['code_root'];
     if (typeof codeRoot === 'string' && codeRoot.trim() !== '') {
       return resolve(runDir, codeRoot);

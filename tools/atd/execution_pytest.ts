@@ -144,6 +144,26 @@ function testFunctionName(caseId: string): string {
   return `test_${toAutomationSlug(caseId) || 'case'}`;
 }
 
+/**
+ * 增量执行只把受影响计划项的代码产物交给 pytest。
+ *
+ * 未受影响代码仍保留在同一个 codeRoot 中；如果直接对 codeRoot 运行 pytest，
+ * 未受影响测试仍会被收集执行，甚至可能因无关文件的收集错误中断受影响执行。
+ * 因此从 `code_artifact` 解析出选择项（文件路径），去重排序后只传这些路径。
+ */
+function pytestSelections(
+  codeRoot: string,
+  items: ExecutionPlanItem[],
+): string[] {
+  const selections = new Set<string>();
+  for (const item of items) {
+    const artifact = normalizePathText(String(item.code_artifact ?? ''));
+    if (artifact === '') continue;
+    selections.add(resolve(codeRoot, artifact));
+  }
+  return [...selections].sort();
+}
+
 /* ------------------------------------------------------------------ */
 /* JUnit XML                                                           */
 /* ------------------------------------------------------------------ */
@@ -353,10 +373,13 @@ export class PytestLocalAdapter implements ExecutionAdapter {
     const junitPath = join(logDir, 'junit.xml');
     const stdoutPath = join(logDir, 'stdout.log');
     const stderrPath = join(logDir, 'stderr.log');
+    const selections = pytestSelections(input.codeRoot, planItems);
+    // 空计划没有可执行选择项时退回 codeRoot，保持既有空计划行为。
+    const targets = selections.length > 0 ? selections : [input.codeRoot];
     const args = [
       '-m',
       'pytest',
-      input.codeRoot,
+      ...targets,
       `--junitxml=${junitPath}`,
       '-q',
     ];

@@ -1111,6 +1111,11 @@ export const TOOL_SPECS = [
         description: 'mock-pytest（默认）或 pytest-local',
       },
       code_root: { type: 'string', description: '可选代码根目录' },
+      plan: {
+        type: 'string',
+        description:
+          '可选计划文件；默认 artifacts/automation-plan-ir.json，增量运行传 automation-plan-incremental-ir.json',
+      },
       mock_results: {
         type: 'string',
         description: 'mock-pytest 的逐用例结果文件（JSON 数组或 {results:[...]}）',
@@ -1125,6 +1130,7 @@ export const TOOL_SPECS = [
     buildArgs(args) {
       const argv = ['execute-automation', '--run-dir', args.run_dir]
       pushOptional(argv, '--provider', args.provider)
+      pushOptional(argv, '--plan', args.plan)
       pushOptional(argv, '--code-root', args.code_root)
       pushOptional(argv, '--mock-results', args.mock_results)
       if (typeof args.timeout_ms === 'number') {
@@ -1142,10 +1148,16 @@ export const TOOL_SPECS = [
     parameters: {
       run_dir: { type: 'string', required: true },
       raw: { type: 'string', required: true, description: '原始执行结果 JSON 路径' },
+      plan: {
+        type: 'string',
+        description:
+          '可选计划文件；默认 artifacts/automation-plan-ir.json，增量运行传 automation-plan-incremental-ir.json',
+      },
       json: { type: 'boolean', description: '输出 JSON' },
     },
     buildArgs(args) {
       const argv = ['record-execution', '--run-dir', args.run_dir, '--raw', args.raw]
+      pushOptional(argv, '--plan', args.plan)
       if (args.json !== false) argv.push('--json')
       return argv
     },
