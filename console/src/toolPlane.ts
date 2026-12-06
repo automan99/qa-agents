@@ -70,6 +70,80 @@ export interface RunStatus {
   last_event_at: string | null;
 }
 
+export interface RunSignalReview {
+  review_id: string;
+  stage: string;
+  phase: string;
+  round: number;
+  status: string;
+  mark_count: number;
+}
+
+export interface RunSignalDecision {
+  decision_id: string;
+  phase: string;
+  kind: string;
+  question: string;
+  blocking: boolean;
+}
+
+export interface RunSignalGate {
+  gate: string;
+  status: string;
+}
+
+export interface RunSignalSummary {
+  run_dir: string;
+  run_id: string;
+  project_id: string;
+  dag: string;
+  state: string;
+  current_phase: string | null;
+  active_phases: string[];
+  phases: Record<string, unknown>;
+  gates: Record<string, unknown>;
+  progress: {
+    total_modules: number;
+    finished_modules: number;
+    running_modules: string[];
+  };
+  last_event_at: string | null;
+  pending_reviews: RunSignalReview[];
+  open_decisions: RunSignalDecision[];
+  failed_gates: RunSignalGate[];
+}
+
+export interface RunSignalBatch {
+  items: RunSignalSummary[];
+  errors: string[];
+}
+
+export async function runSignals(
+  config: ConsoleConfig,
+): Promise<RunSignalBatch> {
+  const cli = cliInvocation(config);
+  try {
+    const { stdout } = await execFileAsync(
+      cli.command,
+      [...cli.prefix, 'run-status-batch', '--root', config.root, '--json'],
+      { timeout: 30_000 },
+    );
+    const parsed = JSON.parse(stdout) as RunSignalBatch;
+    if (!parsed || !Array.isArray(parsed.items)) {
+      throw new HttpError(422, 'tool_failed', 'CLI returned unexpected signals');
+    }
+    return parsed;
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    const failure = error as { stderr?: string; message?: string };
+    throw new HttpError(
+      422,
+      'tool_failed',
+      (failure.stderr || failure.message || 'tool failed').trim(),
+    );
+  }
+}
+
 export async function runStatus(
   config: ConsoleConfig,
   runDir: string,

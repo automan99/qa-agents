@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ConsoleConfig } from './config.js';
 import { HttpError } from './errors.js';
 import { assertId, safeJoin } from './paths.js';
+import { loadRunSignals, signalsFor, type RunSignals } from './runSignals.js';
 import { runStatus, type RunStatus } from './toolPlane.js';
 
 export interface RunListItem {
@@ -13,6 +14,8 @@ export interface RunListItem {
   state: string;
   currentPhase: string | null;
   updatedAt: string;
+  lastEventAt: string | null;
+  signals: RunSignals | null;
 }
 
 interface RawRun {
@@ -84,6 +87,8 @@ export async function listRuns(config: ConsoleConfig): Promise<RunListItem[]> {
         state: raw.state ?? '',
         currentPhase: currentPhase(raw),
         updatedAt: updatedAt(raw),
+        lastEventAt: null,
+        signals: null,
       });
     }
   }
@@ -91,6 +96,17 @@ export async function listRuns(config: ConsoleConfig): Promise<RunListItem[]> {
     (a, b) =>
       b.updatedAt.localeCompare(a.updatedAt) || a.runId.localeCompare(b.runId),
   );
+
+  const { map } = await loadRunSignals(config);
+  for (const item of items) {
+    const summary = map.get(`${item.projectId}/${item.runId}`);
+    if (summary !== undefined) {
+      item.lastEventAt = summary.last_event_at ?? item.updatedAt;
+      item.signals = signalsFor(summary);
+    } else {
+      item.lastEventAt = item.updatedAt;
+    }
+  }
   return items;
 }
 
