@@ -458,6 +458,27 @@ test('removing an obligation from coverage against the design ledger blocks', as
   );
 });
 
+test('deleting the design ledger blocks assurance coverage with HIGH obligations', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+  const obligation = setObligation(run, 'HIGH', { verified: true });
+  const obligationId = String(obligation['obligation_id']);
+  writeWaiverLedger(run.runDir, [
+    { obligation_id: obligationId, risk_level: 'HIGH' },
+  ]);
+
+  const valid = checkAutomationPublishGate({ runDir: run.runDir });
+  assert.equal(valid.status, 'pass', valid.blockers.join('; '));
+
+  await rm(join(run.runDir, 'artifacts', 'coverage-obligation-ir.json'));
+
+  const blocked = checkAutomationPublishGate({ runDir: run.runDir });
+  assert.equal(blocked.status, 'fail');
+  assert.ok(
+    blocked.blockers.includes('coverage_obligation_ledger_missing'),
+    blocked.blockers.join('; '),
+  );
+});
+
 /* ------------------------------------------------------------------ */
 /* 与 execution/manifest 绑定                                          */
 /* ------------------------------------------------------------------ */

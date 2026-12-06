@@ -350,6 +350,17 @@ export function checkAutomationPublishGate(
     if (evidenceContext.obligationLedgerInvalid) {
       blockers.push('coverage_obligation_ledger_invalid');
     }
+    // assurance 下只要存在 HIGH/CRITICAL 义务，就必须有设计台账可比对；
+    // 删除台账不能让降级/删除义务的伪造 coverage 通过（fail closed）。
+    if (
+      assuranceScope === 'assurance' &&
+      evidenceContext.obligationLedger === null &&
+      dictArray(coverage['obligations']).some((obligation) =>
+        HIGH_RISK.has(riskLevelOf(obligation)),
+      )
+    ) {
+      blockers.push('coverage_obligation_ledger_missing');
+    }
     const coverageIssues = validateAutomationCoverageReport(coverage, {
       manifest: readJsonIfFile(
         join(runDir, ARTIFACTS_DIR, 'code-manifest.json'),
