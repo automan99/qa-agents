@@ -1,4 +1,5 @@
 /** 自动化能力剖面：run.json 中的 capability_profile.automation 及其门禁映射。 */
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -7,6 +8,7 @@ import {
   ValueError,
   writeJsonAtomic,
 } from './common.js';
+import { askDecision } from './decisions.js';
 import { runLock } from './locking.js';
 
 export type AutomationScope = 'full' | 'incremental';
@@ -32,6 +34,47 @@ const SOURCES = new Set([
   'derived',
   'migrate',
 ]);
+
+/**
+ * 自动化产物族：这些产物的生命周期门禁只能走自动化门禁（E-G4/E-G5 或
+ * E-C-G4/E-C-G5），绝不能复用设计/变更的 G4/G5/C-G4。
+ * `outputs` 文件名用于拒绝已损坏但命名明确的产物。
+ */
+const AUTOMATION_ARTIFACT_TYPES = new Set([
+  'automation_baseline_manifest',
+  'automation_change_set',
+  'automation_coverage_ir',
+  'automation_design_ir',
+  'automation_plan_incremental_ir',
+  'automation_plan_ir',
+  'automation_review_report',
+  'code_manifest',
+  'execution_report_ir',
+  'flake_report_ir',
+]);
+
+const AUTOMATION_ARTIFACT_FILES = new Set([
+  'automation-baseline-manifest.json',
+  'automation-change-set.json',
+  'automation-coverage-ir.json',
+  'automation-design-ir.json',
+  'automation-plan-incremental-ir.json',
+  'automation-plan-ir.json',
+  'automation-review-report.json',
+  'code-manifest.json',
+  'execution-report-ir.json',
+  'flake-report-ir.json',
+]);
+
+/** 判断 artifact_type 是否属于自动化产物族。 */
+export function isAutomationArtifactType(
+  artifactType: string | null | undefined,
+): boolean {
+  return (
+    typeof artifactType === 'string' &&
+    AUTOMATION_ARTIFACT_TYPES.has(artifactType)
+  );
+}
 
 /** 校验并归一化 profile；非法输入以 ValueError 失败关闭。 */
 function validateAutomationProfile(value: unknown): AutomationProfile {
@@ -114,6 +157,93 @@ export function writeAutomationProfile(
   return runLock(runDir, () =>
     saveAutomationProfileLocked(runDir, normalized),
   );
+}
+
+export interface SetAutomationProfileOptions {
+  /** 显式 --force：允许在已有自动化产物时禁用/降级，但必须记录决策。 */
+  force?: boolean;
+  forceReason?: string;
+}
+
+/**
+ * 列出 run 中已存在的自动化产物文件（相对 artifacts/ 的文件名）。
+ *
+ * 以 artifact_type 为准；JSON 不可读时按命名 fail closed，避免损坏文件
+ * 绕过冻结检查。
+ */
+export function automationArtifactFiles(runDir: string): string[] {
+  const directory = join(runDir, 'artifacts');
+  if (!existsSync(directory) || !statSync(directory).isDirectory()) {
+    return [];
+  }
+  const files: string[] = [];
+  for (const name of readdirSync(directory).sort()) {
+    if (!name.endsWith('.json')) continue;
+    const declared = AUTOMATION_ARTIFACT_FILES.has(name);
+    let artifactType: unknown = null;
+    try {
+      const data = loadJson(join(directory, name));
+      artifactType = isDict(data) ? data['artifact_type'] : null;
+    } catch {
+      if (declared) files.push(name);
+      continue;
+    }
+    if (declared || isAutomationArtifactType(artifactType as string | null)) {
+      files.push(name);
+    }
+  }
+  return files;
+}
+
+function profileRank(profile: AutomationProfile): number {
+  if (!profile.enabled || profile.scope === 'off') return 0;
+  return profile.scope === 'full' ? 2 : 1;
+}
+
+/**
+ * 受控写入 automation profile：run 已有自动化产物时，禁用或降级必须先
+ * 显式 `--force` 并记录一条决策，否则拒绝，防止静默绕过自动化门禁。
+ */
+export function setAutomationProfile(
+  runDir: string,
+  profile: AutomationProfile,
+  options: SetAutomationProfileOptions = {},
+): AutomationProfile {
+  const normalized = validateAutomationProfile(profile);
+  const run = loadJson(join(runDir, 'run.json'));
+  const artifacts = automationArtifactFiles(runDir);
+  const current = readAutomationProfile(run);
+  const disabling = !normalized.enabled || normalized.scope === 'off';
+  const downgrading =
+    current !== null && profileRank(normalized) < profileRank(current);
+
+  if (artifacts.length > 0 && (disabling || downgrading)) {
+    if (options.force !== true) {
+      throw new ValueError(
+        'run 已存在自动化产物（' +
+          artifacts.join(', ') +
+          '），拒绝禁用或降级 automation profile；需 --force 并记录决策',
+      );
+    }
+    // 先记录决策（askDecision 自己取锁），再写入 profile，避免重入死锁。
+    askDecision(runDir, {
+      phase: 'automation',
+      kind: 'confirm',
+      question:
+        '已存在自动化产物，强制禁用/降级 automation profile：' +
+        artifacts.join(', '),
+      context: options.forceReason ?? null,
+      allowCustom: true,
+      blocking: false,
+      dedupeKey: 'automation-profile-force-downgrade',
+      sourceRefs: artifacts.map((name) => ({
+        artifact_type: 'automation_artifact',
+        path: `artifacts/${name}`,
+      })),
+    });
+  }
+
+  return writeAutomationProfile(runDir, normalized);
 }
 
 /** 缺少 profile 时按默认值补齐；已有 profile 原样返回（幂等）。 */

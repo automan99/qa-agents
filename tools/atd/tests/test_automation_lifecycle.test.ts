@@ -56,14 +56,6 @@ function automationReviewReport(targetId: string): Dict {
   };
 }
 
-/** schema 合法的 confict_ir 目标产物。 */
-function conflictArtifact(targetId: string): Dict {
-  return {
-    ...envelope('conflict_ir', targetId, 'prd'),
-    conflicts: [],
-  };
-}
-
 // 只写门禁文件、不写 run.json.gates，便于测试通过删除文件模拟门禁失效。
 function writeGate(runDir: string, gate: string, status = 'pass'): void {
   writeFileSync(
@@ -98,8 +90,9 @@ async function makeRun(
     'utf8',
   );
 
-  const artifact = join(runDir, 'artifacts', 'conflict-ir.json');
-  writeFileSync(artifact, JSON.stringify(conflictArtifact(targetId)), 'utf8');
+  // 生命周期审批的目标本身就是自动化评审报告：自动化门禁必须作用在
+  // 自动化产物上，而不是任意设计产物。
+  const artifact = reviewReport;
   transitionArtifactInRun(runDir, artifact, 'validating');
   transitionArtifactInRun(runDir, artifact, 'review_pending');
 
@@ -110,19 +103,13 @@ test('full automation approval requires E-G4 and publish requires E-G5', async (
   const run = await makeRun(t, { scope: 'full' });
   await writeGate(run.runDir, 'E-G4', 'pass');
   await writeGate(run.runDir, 'E-G5', 'pass');
-  const artifact = join(run.runDir, 'artifacts', 'automation-review-report.json');
   assert.equal(
-    transitionArtifactInRun(run.runDir, artifact, 'validating')['status'],
-    'validating',
-  );
-  transitionArtifactInRun(run.runDir, artifact, 'review_pending');
-  assert.equal(
-    transitionArtifactInRun(run.runDir, artifact, 'approved', 'passed')['status'],
+    transitionArtifactInRun(run.runDir, run.artifact, 'approved', 'passed')['status'],
     'approved',
   );
   await rm(join(run.runDir, 'gates', 'E-G5.json'));
   assert.throws(
-    () => transitionArtifactInRun(run.runDir, artifact, 'published'),
+    () => transitionArtifactInRun(run.runDir, run.artifact, 'published'),
     /E-G5/,
   );
 });
@@ -180,21 +167,34 @@ test('automation approval rejects blocker findings', async (t) => {
   );
 });
 
-test('--gate override wins over profile-derived gate', async (t) => {
+test('--gate override must stay within the allowed gate set', async (t) => {
   const run = await makeRun(t, { scope: 'incremental' });
   await writeGate(run.runDir, 'E-G4', 'pass');
-  // profile 推导 E-C-G4（缺失），显式 E-G4 覆盖后批准通过。
+  // incremental 自动化产物只允许 E-C-G4；E-G4 属于 full 门禁，必须拒绝。
+  assert.throws(
+    () =>
+      transitionArtifactInRun(
+        run.runDir,
+        run.artifact,
+        'approved',
+        'passed',
+        'E-G4',
+      ),
+    /不允许/,
+  );
+
+  await writeGate(run.runDir, 'E-C-G4', 'pass');
   const approved = transitionArtifactInRun(
     run.runDir,
     run.artifact,
     'approved',
     'passed',
-    'E-G4',
+    'E-C-G4',
   );
   assert.equal(approved['status'], 'approved');
 });
 
-test('transition-artifact --gate override is forwarded to the tool plane', async (t) => {
+test('transition-artifact rejects an out-of-family --gate override', async (t) => {
   const run = await makeRun(t, { scope: 'incremental' });
   await writeGate(run.runDir, 'E-G4', 'pass');
   const result = await runCli([
@@ -210,5 +210,6 @@ test('transition-artifact --gate override is forwarded to the tool plane', async
     '--gate',
     'E-G4',
   ]);
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /不允许/);
 });

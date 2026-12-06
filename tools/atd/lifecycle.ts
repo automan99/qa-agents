@@ -24,6 +24,7 @@ import {
 } from './common.js';
 import {
   automationGateFor,
+  isAutomationArtifactType,
   readAutomationProfile,
 } from './automation_profile.js';
 import { automationCoverageContentHash } from './automation_coverage.js';
@@ -324,6 +325,35 @@ export function approvalGateForRun(run: Dict): string {
   return run['dag'] === 'change' ? 'C-G4' : 'G4';
 }
 
+export type GateStage = 'approval' | 'publish';
+
+/**
+ * 某个产物在指定阶段允许使用的门禁集合。
+ *
+ * - 自动化产物：full → E-G4/E-G5；incremental → E-C-G4/E-C-G5；
+ *   profile 缺失/禁用时返回空集合（fail closed，禁止退回设计门禁）。
+ * - 设计/变更产物：保持原映射（change → C-G4，其他 → G4/G5），
+ *   因此自动化门禁不能用于设计产物。
+ */
+export function allowedGatesForRun(
+  run: Dict,
+  artifactType: string | null | undefined,
+  stage: GateStage,
+): string[] {
+  if (isAutomationArtifactType(artifactType)) {
+    const profile = readAutomationProfile(run);
+    if (profile === null || !profile.enabled || profile.scope === 'off') {
+      return [];
+    }
+    if (profile.scope === 'full') {
+      return [stage === 'approval' ? 'E-G4' : 'E-G5'];
+    }
+    return [stage === 'approval' ? 'E-C-G4' : 'E-C-G5'];
+  }
+  if (run['dag'] === 'change') return ['C-G4'];
+  return [stage === 'approval' ? 'G4' : 'G5'];
+}
+
 function gatePassed(runDir: string, run: Dict, gate?: string): boolean {
   const targetGate = gate || publishGateForRun(run);
   const gates = valueOr(run, 'gates', null);
@@ -541,11 +571,32 @@ export function transitionArtifactInRun(
     const run = loadJson(join(resolvedRunDir, 'run.json'));
     const artifact = loadJson(resolvedArtifact);
     const override = gateOverrideOf(gateOverride);
+    const artifactType = pyStr(valueOr(artifact, 'artifact_type', ''));
+    const stage: GateStage = target === 'published' ? 'publish' : 'approval';
+    const allowedGates = allowedGatesForRun(run, artifactType, stage);
 
-    const approvalGate = override ?? approvalGateForRun(run);
-    if (target === 'approved' && !gatePassed(resolvedRunDir, run, approvalGate)) {
+    // 显式 --gate 只能收紧，不能跨产物族或跨 scope 绕过推导门禁。
+    if (override !== null && !allowedGates.includes(override)) {
       throw new ValueError(
-        '无法批准：评审门禁 ' + `${approvalGate} 尚未通过`,
+        `不允许的门禁覆盖：${override}；产物 ${artifactType || '<unknown>'} ` +
+          `在 ${stage} 阶段允许的门禁为 ` +
+          `${allowedGates.length > 0 ? allowedGates.join(', ') : '<无>'}`,
+      );
+    }
+
+    const requiresGate = target === 'approved' || target === 'published';
+    if (requiresGate && allowedGates.length === 0) {
+      throw new ValueError(
+        `无法${target === 'approved' ? '批准' : '发布'}：产物 ` +
+          `${artifactType || '<unknown>'} 没有可用的门禁` +
+          '（automation profile 未启用或 scope=off）',
+      );
+    }
+    const gate = override ?? allowedGates[0];
+
+    if (target === 'approved' && !gatePassed(resolvedRunDir, run, gate)) {
+      throw new ValueError(
+        '无法批准：评审门禁 ' + `${gate} 尚未通过`,
       );
     }
     if (target === 'approved') {
@@ -562,10 +613,9 @@ export function transitionArtifactInRun(
       }
     }
 
-    const publishGate = override ?? publishGateForRun(run);
-    if (target === 'published' && !gatePassed(resolvedRunDir, run, publishGate)) {
+    if (target === 'published' && !gatePassed(resolvedRunDir, run, gate)) {
       throw new ValueError(
-        `无法发布：必需的门禁 ${publishGate} 尚未通过`,
+        `无法发布：必需的门禁 ${gate} 尚未通过`,
       );
     }
 

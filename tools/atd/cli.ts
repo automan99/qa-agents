@@ -19,7 +19,7 @@ import { planAutomation } from './automation_plan.js';
 import {
   ensureAutomationProfile,
   readAutomationProfile,
-  writeAutomationProfile,
+  setAutomationProfile,
 } from './automation_profile.js';
 import {
   automationReviewInputHash,
@@ -904,17 +904,25 @@ function _cmd_set_automation_profile(args: Args): number {
     const scenes = Array.isArray(args.scenes)
       ? (args.scenes as unknown[]).map((scene) => String(scene))
       : [];
-    const profile = writeAutomationProfile(String(args.run_dir), {
-      enabled,
-      scope: enabled
-        ? args.scope === 'incremental'
-          ? 'incremental'
-          : 'full'
-        : 'off',
-      scenes: scenes.length > 0 ? scenes : ['common'],
-      execution_adapter: String(args.execution_adapter ?? 'pytest-local'),
-      profile_source: 'plan-workflow',
-    });
+    const profile = setAutomationProfile(
+      String(args.run_dir),
+      {
+        enabled,
+        scope: enabled
+          ? args.scope === 'incremental'
+            ? 'incremental'
+            : 'full'
+          : 'off',
+        scenes: scenes.length > 0 ? scenes : ['common'],
+        execution_adapter: String(args.execution_adapter ?? 'pytest-local'),
+        profile_source: 'plan-workflow',
+      },
+      {
+        force: args.force === true,
+        forceReason:
+          args.reason === undefined ? undefined : String(args.reason),
+      },
+    );
     console.log(pyJsonDumps(profile, { indent: 2 }));
     return 0;
   } catch (error) {
@@ -3944,6 +3952,8 @@ const COMMANDS: CliCommand[] = [
       opt('scope', { choices: ['full', 'incremental'], default: 'full' }),
       opt('scenes', { append: true }),
       opt('execution-adapter', { default: 'pytest-local' }),
+      opt('force', { kind: 'flag' }),
+      opt('reason'),
     ],
   },
   {
@@ -4683,7 +4693,9 @@ const COMMANDS: CliCommand[] = [
       opt('artifact', { required: true }),
       opt('to', { required: true, choices: [...STATUSES] }),
       opt('quality-status', { choices: ['pending', 'passed', 'failed'] }),
-      opt('gate'),
+      opt('gate', {
+        choices: ['G4', 'G5', 'C-G4', 'E-G4', 'E-G5', 'E-C-G4', 'E-C-G5'],
+      }),
     ],
   },
   {
