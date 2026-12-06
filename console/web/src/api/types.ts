@@ -142,6 +142,17 @@ export interface DecisionRecord {
   consumed_at: string | null;
 }
 
+export type TodoTone = 'normal' | 'warning' | 'danger';
+
+export interface RunSignals {
+  pendingReviews: number;
+  openDecisions: number;
+  failedGates: number;
+  todoCount: number;
+  tone: TodoTone;
+  breakdown: { reviews: number; decisions: number; gates: number };
+}
+
 export interface RunListItem {
   projectId: string;
   runId: string;
@@ -149,6 +160,69 @@ export interface RunListItem {
   state: string;
   currentPhase: string | null;
   updatedAt: string;
+  lastEventAt: string | null;
+  signals: RunSignals | null;
+}
+
+export type InboxKind = 'review' | 'decision' | 'gate';
+
+export interface InboxItem {
+  id: string;
+  kind: InboxKind;
+  projectId: string;
+  runId: string;
+  dag: string;
+  phase: string | null;
+  count: number;
+  reason: string;
+  href: string;
+  tone: 'danger' | 'warning' | 'accent';
+  updatedAt: string;
+}
+
+export interface RunningRun {
+  projectId: string;
+  runId: string;
+  dag: string;
+  state: string;
+  currentPhase: string | null;
+  progress: {
+    totalModules: number;
+    finishedModules: number;
+    runningModules: string[];
+  };
+  lastEventAt: string | null;
+}
+
+export interface CompletedRun {
+  projectId: string;
+  runId: string;
+  dag: string;
+  state: string;
+  completedAt: string;
+}
+
+export interface HealthItem {
+  id: string;
+  kind: 'missing_design' | 'unlinked_scripts' | 'uncommitted';
+  label: string;
+  count: number;
+  href: string;
+}
+
+export interface WorkbenchView {
+  inbox: InboxItem[];
+  running: RunningRun[];
+  completed: CompletedRun[];
+  health: { items: HealthItem[]; warnings: string[] };
+  counts: {
+    pending: number;
+    running: number;
+    completed: number;
+    uncommitted: number;
+  };
+  generatedAt: string;
+  warnings: string[];
 }
 
 export interface ArtifactEntry {

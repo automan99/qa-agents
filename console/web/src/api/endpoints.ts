@@ -27,6 +27,7 @@ import type {
   TestCaseView,
   TestPointView,
   TreeResponse,
+  WorkbenchView,
 } from './types';
 
 function runPath(projectId: string, runId: string): string {
@@ -282,6 +283,10 @@ export function setRuleEnabled(
 
 export function getSettings(): Promise<SettingsView> {
   return apiGet('/api/settings');
+}
+
+export function getWorkbench(): Promise<WorkbenchView> {
+  return apiGet('/api/workbench');
 }
 
 export function getProductOverview(): Promise<ProductOverview> {

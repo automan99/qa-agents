@@ -19,6 +19,8 @@ const RUN_1: RunListItem = {
   state: 'running',
   currentPhase: 'A5',
   updatedAt: '2026-12-04T10:00:00Z',
+  lastEventAt: '2026-12-04T10:00:00Z',
+  signals: null,
 };
 
 const RUN_2: RunListItem = {
@@ -28,6 +30,8 @@ const RUN_2: RunListItem = {
   state: 'passed',
   currentPhase: null,
   updatedAt: '2026-12-04T09:00:00Z',
+  lastEventAt: '2026-12-04T09:00:00Z',
+  signals: null,
 };
 
 function runStatus(overrides: Partial<RunStatus> = {}): RunStatus {
