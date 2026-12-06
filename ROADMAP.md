@@ -42,21 +42,37 @@
 | `environment-profile-ir`（E3.5） | 未实现 | DAG 中标记 pending |
 | `lingce-pytest`、browser/mcp/desktop | 未实现 | 需要真实执行环境与 `automation-session` |
 
+> **2026-12-06 最终评审**：批次 A 的实现已提交，但整分支评审结论为 **不可合并**。正常入口无法启用 automation、缺少生产审批路径、`--gate` 可绕过门禁、增量工作流并非增量，另有覆盖证据/发布/路径等 Important。R-003/R-005/R-007 转为「进行中」，由批次 A.1（R-012–R-025）关闭。
+
 ## 二、需求台账
 
 | ID | 主题 | 需求（要解决什么） | 优先级 | 状态 | 依赖 | 验收标准 |
 |---|---|---|---|---|---|---|
 | R-001 | 自动化规则治理 | 把 `validate-code` / `automation-review` 中硬编码的检测项迁成可加载、可作用域选择的 `AUTO-*` 规则族，接入现有 rules 引擎 | P1 | 待评估 | 无 | 规则可加载/校验/按项目覆盖并记录 reason；E-G2/E-G4 结果可追溯到 rule ID；现有自动化测试不回归 |
 | R-002 | 经验闭环 | 在自动化设计、代码生成、失败归因三个点接入经验检索与挖掘，产出 `candidate` 经验，人工转正后才可复用 | P1 | 待评估 | 无 | E1 产出经验上下文；E5/E6 读取；E10 产出候选经验；存在「候选→人工批准→下次命中」的端到端用例 |
-| R-003 | 发布闭环 | 实现 E12 / E-G5：产物封存、生命周期迁移、`publish-automation-code`，发布前目标仓库不变 | P1 | 已完成 | E-G4（已完成） | E-G5 可计算；发布后目标哈希可复核；`verify-lifecycle` 通过；发布前目标仓库无变化 |
+| R-003 | 发布闭环 | 实现 E12 / E-G5：产物封存、生命周期迁移、`publish-automation-code`，发布前目标仓库不变 | P1 | 进行中 | E-G4（已完成） | E-G5 可计算；发布后目标哈希可复核；`verify-lifecycle` 通过；发布前目标仓库无变化；最终评审 Critical 待 A.1 关闭 |
 | R-004 | 环境档案 | 新增 `environment-profile-ir` 与 E3.5 接入，环境/测试床/凭据统一建模，秘密只引用 | P1 | 待排期 | 无 | schema + CLI 落地；预检读取 profile；无明文 secret；redact 阻断生效 |
-| R-005 | 增量门禁 | 把 E-C-G1–E-C-G4 落成独立门禁，并让 `automation-change` 工作流按门禁阻断/续跑 | P1 | 已完成 | change-set / incremental plan（已完成） | 四个 E-C 门禁可单独运行；未受影响用例有基线哈希证明；工作流在门禁失败时停止 |
+| R-005 | 增量门禁 | 把 E-C-G1–E-C-G4 落成独立门禁，并让 `automation-change` 工作流按门禁阻断/续跑 | P1 | 进行中 | change-set / incremental plan（已完成） | 四个 E-C 门禁可单独运行；未受影响用例有基线哈希证明；工作流在门禁失败时停止；最终评审 Critical 待 A.1 关闭 |
 | R-006 | 真实场景 | 实现 `lingce-pytest` 与 `automation-session`，打通 browser / mcp / desktop 至少一个真实场景 | P2 | 已取消 | R-004；真实执行环境 | 不做；保留 `common` + `pytest-local` |
-| R-007 | 自动化黄金参考 | 新增最小自动化黄金运行（1 模块、5–10 条用例、`pytest-local`），并加入 conformance 不变量 | P1 | 已完成 | E1–E4（已完成） | 参考运行可复现；产物哈希封存；`run_golden_eval` 支持自动化剖面 |
+| R-007 | 自动化黄金参考 | 新增最小自动化黄金运行（1 模块、5–10 条用例、`pytest-local`），并加入 conformance 不变量 | P1 | 进行中 | E1–E4（已完成） | 参考运行可复现；产物哈希封存；`run_golden_eval` 支持自动化剖面；最终评审 Important 待 A.1 关闭 |
 | R-008 | 文档同步 | 修正 README 中「未实现 pytest 执行」等过期描述，统一未实现清单与 DAG notes | P2 | 待评估 | 无 | README、DAG notes、代码/测试状态一致；链接本台账 |
 | R-009 | 控制台补全 | 为 `automation-design-ir`、`automation-plan-ir`、`keyword-ir`、`code-manifest`、`automation-coverage-ir` 增加人话视图，并提供三层覆盖总览 | P2 | 已取消 | 产物已存在 | 不做；保留现有执行/预检/flake/评审/变更视图，其余走原始 JSON |
 | R-010 | 编排收敛 | 把 E4/E8/E9 从 CLI 驱动收敛进工作流与工具平面，统一入口可端到端执行 automation / automation-change | P2 | 待评估 | R-005 | 同一入口可跑完 E1–E11；失败在门禁处停止；不再依赖手工 CLI 串接 |
 | R-011 | E-G3 assurance mock 守卫 | E-G3 目前直通 `--allow-mock`，在 `run.json.assurance_scope=assurance` 时仍可放行 mock；后续应像 E-C-G3/E-G5 一样按 `run.json.assurance_scope` 阻断 | P1 | 待评估 | 无 | assurance 运行即使传 `--allow-mock` 也阻断 mock，contract 运行允许；补回归测试 |
+| R-012 | 自动化入口与 profile | 正常入口必须能启用 automation：`init-run` 在 `off` 时不写 profile；DSH `atd_init_run` 暴露 automation/scope；Run Router / `plan-workflow` 写入 profile；已有自动化产物时不允许降级 | P0 | 待排期 | R-003 | 从 `init-run --automation full` 到 E-G5 的真实链路可跑；`automation_not_enabled` 不再阻断正常入口 |
+| R-013 | 自动化产物审批 | 新增生产级 `approve-automation-artifacts`（或等价），按 owning module 哈希口径和正确顺序批准 code-manifest/execution/coverage/review；禁止测试直改 status | P0 | 待排期 | R-012 | 真实 lifecycle 路径可批准；review input hash 保持稳定；E-G5/E-C-G5 可过；测试不再伪造 `approved` |
+| R-014 | 生命周期门禁防绕过 | 限制 `transition-artifact --gate` 的允许值，按产物/阶段/profile 校验；自动化产物拒绝设计门禁；已有自动化产物时冻结或要求人工批准 profile | P0 | 待排期 | R-012 | 用 G4/C-G4 批准 automation 产物被拒绝；profile 不能静默降级；回归测试覆盖 |
+| R-015 | 增量执行与覆盖 | `execute-automation` 支持增量计划，只跑 affected 用例；E-C-G4 覆盖检查收窄到 affected 义务，或合并基线覆盖 | P0 | 待排期 | R-005 | 只执行 affected 的增量运行通过 E-C-G3/E-C-G4；每用例独立义务的测试通过 |
+| R-016 | assurance 代码状态 | assurance scope 下每个计划代码文件必须 `validated`/`verified` 且非 stub；实现状态迁移 | P1 | 待排期 | R-013 | P3 stub 不能封存 assurance 基线；contract 例外显式 |
+| R-017 | 覆盖证据锚定 | E-G5 只接受合法 waiver/manual 证据；校验 summary 与明细、coverage `content_hash`/`source_refs`；与 execution/manifest 绑定 | P1 | 待排期 | R-016 | 伪造/空 obligations、`covered` 冒充 waiver 均阻断；summary 不一致阻断 |
+| R-018 | 增量门禁链新鲜度 | E-C-G5 校验 E-C-G1–G4 的输入哈希/当前 change-set/manifest/baseline，拒绝陈旧链 | P1 | 待排期 | R-015 | 改动 preserved 文件或 change set 后旧 gate pass 不再能封存 |
+| R-019 | publish record 兼容 | `publish-record.json` 加入 ancillary 或补完整 lifecycle 封套，`verify-lifecycle` 通过 | P1 | 待排期 | R-003 | 发布后 `verify-lifecycle` 无未知状态错误；publish→verify 测试 |
+| R-020 | contract 发布守卫 | publish record 暴露 assurance scope/open；默认阻断 contract 基线，除非显式 `--allow-contract` | P1 | 待排期 | R-019 | contract 基线默认拒绝发布；显式允许时记录 scope/open |
+| R-021 | baseline manifest 路径 | golden eval/conformance 支持 `--baseline-dir` 或从 run 解析基线，不再假设 manifest 在 run 目录 | P1 | 待排期 | R-007 | 生产封存 run 可直接评估/conformance；参考 run 仍通过 |
+| R-022 | 路径包含检查 | 所有 baseline manifest 消费方拒绝绝对路径/`..`，复用 `isWithin` | P1 | 待排期 | R-021 | 构造 `../` 条目被拒绝；正常基线不回归 |
+| R-023 | change-set 数组校验 | `cases.added/changed` 非数组时 `invalid_change_set`，不得静默收窄 | P1 | 待排期 | R-015 | malformed change set 阻断 E-C-G3/G4；补测试 |
+| R-024 | 真实端到端测试 | `init-run → derive → gates → 审批 → E-G5 → seal → publish → verify-lifecycle`，禁止直改 status | P1 | 待排期 | R-012–R-020 | 一条真实链路测试通过；不使用 fixture 伪造 `approved` |
+| R-025 | DAG/文档一致 | 修正 `automation.yaml`/workflow 中「E-G5/发布未实现」、E-C-G5 节点、workflow meta phases 等过期描述 | P2 | 待排期 | R-012–R-024 | DAG notes、meta、README 与代码一致 |
 
 ## 三、建议交付批次
 
@@ -68,6 +84,9 @@
 | B. 知识与治理 | R-001、R-002（可并行） | 让自动化可治理、可积累，而不是每次都从零生成 |
 | C. 环境基础 | R-004 | 为后续真实场景预留统一环境建模（R-006 已取消） |
 | D. 文档与收敛 | R-008、R-010 | 文档同步与编排收尾（R-009 已取消），可穿插进行 |
+| A.1 可信闭环修复 | R-012–R-024（R-025 可穿插） | 关闭最终评审的 4 Critical + 12 Important，使批次 A 的真实产品路径可合并 |
+
+> 批次 A.1 必须先于任何「批次 A 已完成」的对外声明；A.1 通过真实 `init-run → … → publish → verify-lifecycle` 端到端测试后才可合并。
 
 建议先做 **批次 A**：E1–E11 已经能跑，但「验证完怎么交付、变更怎么回归」还没闭环；补完后自动化才是可交付能力。批次 B 与 A 独立，可并行启动。
 
@@ -102,6 +121,30 @@
 - 做：E-C-G1–E-C-G4 独立门禁；增量执行只跑受影响用例。
 - 不做：不把「未受影响」误报成「已验证」。
 - 边界：未受影响用例必须有基线哈希证明，而不是重跑。
+
+### R-012 自动化入口与 profile
+
+- 做：`init-run --automation off` 不写 profile；`auto|full` 写启用 profile；DSH `atd_init_run` 暴露 automation/scope；Run Router / `plan-workflow` 在自动化步骤前写入 profile。
+- 不做：不在 `off` 时写一个 disabled profile；不在已有自动化产物时静默降级。
+- 边界：profile 仍是 run 级能力剖面，不改变设计/变更 DAG。
+
+### R-013 自动化产物审批
+
+- 做：新增生产级审批命令，按 owning module 哈希口径批准 `code-manifest`、`execution-report-ir`、`automation-coverage-ir`、`automation-review-report`；在工作流中强制「先批准执行/清单，再写评审，再批准评审/覆盖」。
+- 不做：不用通用 `computeContentHash` 重封存自动化产物；不让测试直接改 `status: approved`。
+- 边界：评审 input hash 在审批后保持稳定；E-G5/E-C-G5 只消费已批准产物。
+
+### R-014 生命周期门禁防绕过
+
+- 做：`transition-artifact --gate` 限制允许值；按产物类型/阶段/profile scope 校验；自动化产物拒绝设计门禁；已有自动化产物时冻结 profile 或要求人工批准。
+- 不做：不保留任意 gate 覆盖；不允许用设计 G4/C-G4 批准/发布自动化产物。
+- 边界：设计/变更既有门禁映射不变。
+
+### R-015 增量执行与覆盖
+
+- 做：`execute-automation`（或新命令）读取 `automation-plan-incremental-ir.json`，只执行 affected 用例；E-C-G4 的覆盖检查收窄到 affected 义务，或合并基线覆盖补全未受影响义务。
+- 不做：不让增量工作流执行完整 plan；不把未受影响义务当成 affected 失败。
+- 边界：未受影响用例仍只以基线哈希证明，不重跑。
 
 ## 五、需求提交模板
 
@@ -148,5 +191,6 @@
 | 2026-12-05 | 增量发布只封存，不自动发布 | R-003 / R-005 | E-C-G5 只封存新基线；发布仍是显式 `publish-automation-code` |
 | 2026-12-05 | AUTO 规则全部可覆盖 | R-001 | 项目须显式同 ID 覆盖并记录 reason，不能静默 `enabled: false` |
 | 2026-12-05 | 契约黄金接受 `verified=false` | R-007 | contract scope 只验证流水线；正式保障需 assurance scope |
-| 2026-12-06 | 批次 A 交付完成 | R-003 / R-005 / R-007 已完成 | E-G5/E-C-G5、封存与显式发布、增量门禁 E-C-G1–E-C-G5、自动化黄金参考与 conformance 不变量均已落地；`pytest-local` 执行与 E-G3 已实现 |
+| 2026-12-06 | 批次 A 实现已提交（随后被最终评审阻断） | R-003 / R-005 / R-007 | E-G5/E-C-G5、封存与显式发布、增量门禁 E-C-G1–E-C-G5、自动化黄金参考与 conformance 不变量均已落地；但最终评审为不可合并 |
+| 2026-12-06 | 批次 A 最终评审：不可合并 | R-003/R-005/R-007 转为进行中；A.1 范围 R-012–R-025 | 4 Critical：正常入口无法启用 automation；无生产审批路径；`--gate` 可绕过；增量工作流非增量。另有覆盖证据/发布/路径等 12 Important |
 | 2026-12-06 | E-G3 assurance mock 守卫缺口转为后续项 | R-011（批次 A 之外） | E-G3 直通 `--allow-mock`，`assurance_scope=assurance` 时仍可放行 mock；后续按 `run.json.assurance_scope` 收口并补回归测试 |
