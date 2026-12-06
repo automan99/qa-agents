@@ -10,6 +10,7 @@ import {
   signalsFor,
 } from '../src/runSignals.js';
 import { listRuns } from '../src/runStore.js';
+import { runSignals } from '../src/toolPlane.js';
 import { TOKEN } from './helpers.js';
 
 async function run(
@@ -116,4 +117,41 @@ test('a missing tool-plane batch degrades to null signals', async () => {
   assert.ok(loaded.warnings.length > 0);
   const items = await listRuns(config);
   assert.deepEqual(items, []);
+});
+
+test('runSignals reads batches larger than the default 1MiB execFile buffer', async () => {
+  clearRunSignalCache();
+  const root = await mkdtemp(join(tmpdir(), 'atd-console-signals-large-'));
+  const phases = Object.fromEntries(
+    Array.from({ length: 8 }, (_, index) => [
+      `A${index + 1}`,
+      {
+        status: 'passed',
+        started_at: '2026-12-01T00:00:00Z',
+        finished_at: '2026-12-02T00:00:00Z',
+      },
+    ]),
+  );
+  await Promise.all(
+    Array.from({ length: 900 }, async (_, index) => {
+      const dir = join(root, 'projects', 'P1', 'runs', `RUN-${index}`);
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        join(dir, 'run.json'),
+        JSON.stringify({
+          run_id: `RUN-${index}`,
+          project_id: 'P1',
+          dag: 'first-design',
+          state: 'passed',
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-02T00:00:00Z',
+          phases,
+          gates: { G1: 'pass', G2: 'pass', G3: 'fail' },
+        }),
+      );
+    }),
+  );
+  const config = loadConfig({ root, token: TOKEN });
+  const batch = await runSignals(config);
+  assert.equal(batch.items.length, 900);
 });

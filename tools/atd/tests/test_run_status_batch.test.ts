@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { askDecision } from '../decisions.js';
+import { answerDecision, askDecision } from '../decisions.js';
 import { initRun } from '../init_run.js';
 import { recordGate, updatePhase } from '../run_state.js';
 import { buildRunSignals } from '../status.js';
@@ -57,4 +57,40 @@ test('missing root and malformed run.json degrade without throwing', async (t) =
   const batch = buildRunSignals(join(dir.path, '.atd'));
   assert.deepEqual(batch.items, []);
   assert.ok(batch.errors.length > 0);
+});
+
+test('a corrupted run does not remove a healthy run from the batch', async (t) => {
+  const dir = await tempDir(t);
+  const runDir = await makeRun(dir.path, 'P1', 'RUN-1');
+  updatePhase(runDir, 'A1', 'running');
+  const bad = join(dir.path, '.atd', 'projects', 'P1', 'runs', 'BAD');
+  mkdirSync(bad, { recursive: true });
+  writeFileSync(join(bad, 'run.json'), '{bad', 'utf8');
+
+  const batch = buildRunSignals(join(dir.path, '.atd'));
+  assert.equal(batch.items.length, 1);
+  assert.equal(batch.items[0].run_id, 'RUN-1');
+  assert.ok(batch.errors.some((error) => error.includes('BAD')));
+});
+
+test('answered decisions and passing gates do not count as todos', async (t) => {
+  const dir = await tempDir(t);
+  const runDir = await makeRun(dir.path, 'P1', 'RUN-1');
+  recordGate(runDir, 'G3', 'pass');
+  const decision = askDecision(runDir, {
+    id: 'DEC-D1',
+    phase: 'A1',
+    kind: 'clarify',
+    question: '退款时限？',
+    options: [{ id: 'yes', label: '是' }],
+  });
+  answerDecision(runDir, decision.decision_id, {
+    optionId: 'yes',
+    via: 'cli',
+  });
+
+  const batch = buildRunSignals(join(dir.path, '.atd'));
+  const one = batch.items.find((item) => item.run_id === 'RUN-1');
+  assert.deepEqual(one?.open_decisions, []);
+  assert.deepEqual(one?.failed_gates, []);
 });

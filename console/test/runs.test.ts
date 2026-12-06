@@ -20,7 +20,7 @@ async function fixtureRun(): Promise<string> {
       state: 'running',
       created_at: '2026-12-04T10:00:00Z',
       phases: { A1: { status: 'running', started_at: '2026-12-04T10:00:01Z' } },
-      gates: {},
+      gates: { G3: 'fail' },
     }),
   );
   return root;
@@ -33,6 +33,12 @@ test('lists runs and returns status via the tool plane', async () => {
   const list = await app.inject({ url: '/api/runs', headers: auth });
   assert.equal(list.statusCode, 200);
   assert.equal(list.json().items[0].runId, 'RUN-1');
+  assert.equal(list.json().items[0].signals.failedGates, 1);
+  assert.equal(list.json().items[0].signals.todoCount, 1);
+  assert.equal(
+    list.json().items[0].lastEventAt,
+    '2026-12-04T10:00:01Z',
+  );
   const projects = await app.inject({ url: '/api/projects', headers: auth });
   assert.equal(projects.statusCode, 200);
   assert.deepEqual(projects.json().items, ['P1']);

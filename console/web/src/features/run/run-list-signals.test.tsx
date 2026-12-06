@@ -117,6 +117,36 @@ describe('RunListPage signals and filters', () => {
     expect(screen.getByText('RUN-3')).toBeInTheDocument();
   });
 
+  it('combines state, DAG, and phase filters', async () => {
+    useRuns();
+    renderWithProviders(<RunListPage />, { route: '/runs' });
+    await screen.findByText('RUN-1');
+
+    fireEvent.change(screen.getByLabelText('状态筛选'), {
+      target: { value: 'passed' },
+    });
+    expect(screen.queryByText('RUN-1')).not.toBeInTheDocument();
+    expect(screen.getByText('RUN-3')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('状态筛选'), {
+      target: { value: 'all' },
+    });
+    fireEvent.change(screen.getByLabelText('DAG 筛选'), {
+      target: { value: 'change' },
+    });
+    expect(screen.queryByText('RUN-1')).not.toBeInTheDocument();
+    expect(screen.getByText('RUN-3')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('DAG 筛选'), {
+      target: { value: 'all' },
+    });
+    fireEvent.change(screen.getByLabelText('阶段筛选'), {
+      target: { value: 'A5' },
+    });
+    expect(screen.queryByText('RUN-3')).not.toBeInTheDocument();
+    expect(screen.getByText('RUN-1')).toBeInTheDocument();
+  });
+
   it('renders an empty state without a fake new-run action', async () => {
     useRuns([]);
     renderWithProviders(<RunListPage />, { route: '/runs' });

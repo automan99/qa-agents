@@ -180,6 +180,9 @@ test('workbench aggregates inbox, running, completed, and health', async () => {
     view.inbox.map((item) => item.kind).sort(),
     ['decision', 'gate', 'review'],
   );
+  assert.equal(view.inbox[0].kind, 'gate');
+  assert.equal(view.inbox[0].tone, 'danger');
+  assert.ok(view.inbox.slice(1).every((item) => item.tone === 'warning'));
   const gate = view.inbox.find((item) => item.kind === 'gate');
   assert.equal(gate?.tone, 'danger');
   assert.match(gate?.reason ?? '', /G3/);

@@ -126,7 +126,7 @@ export async function runSignals(
     const { stdout } = await execFileAsync(
       cli.command,
       [...cli.prefix, 'run-status-batch', '--root', config.root, '--json'],
-      { timeout: 30_000 },
+      { timeout: 30_000, maxBuffer: 64 * 1024 * 1024 },
     );
     const parsed = JSON.parse(stdout) as RunSignalBatch;
     if (!parsed || !Array.isArray(parsed.items)) {
