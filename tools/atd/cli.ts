@@ -7,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 import { loadRunArtifacts } from './artifacts.js';
 import { appendEvent } from './audit.js';
 import { buildAutomationChangeSet } from './automation_change.js';
-import { checkAutomationChangeGate } from './automation_change_gate.js';
+import {
+  automationChangeGateInputHash,
+  checkAutomationChangeGate,
+} from './automation_change_gate.js';
 import type { AutomationChangeGate } from './automation_change_gate.js';
 import { sealAutomationBaseline } from './automation_baseline.js';
 import { approveAutomationArtifacts } from './automation_approval.js';
@@ -3088,7 +3091,12 @@ function _changeGateAllowMock(runDir: string): boolean {
 function _cmd_check_automation_gate(args: Args): number {
   const runDir = String(args.run_dir);
   const gate = String(args.gate);
-  let result: { status: string; blockers: string[]; warnings: string[] };
+  let result: {
+    status: string;
+    blockers: string[];
+    warnings: string[];
+    input_hash?: string;
+  };
   if (
     gate === 'E-C-G1' ||
     gate === 'E-C-G2' ||
@@ -3100,7 +3108,7 @@ function _cmd_check_automation_gate(args: Args): number {
       console.error(`check-automation-gate：${gate} 需要 --baseline-dir`);
       return 2;
     }
-    result = checkAutomationChangeGate(gate as AutomationChangeGate, {
+    const changeOptions = {
       runDir,
       baselineDir: String(args.baseline_dir),
       ...(args.change_set !== undefined
@@ -3111,7 +3119,17 @@ function _cmd_check_automation_gate(args: Args): number {
           ? _changeGateAllowMock(runDir)
           : args.allow_mock === true,
       allowFlaky: args.allow_flaky === true,
-    });
+    };
+    result = checkAutomationChangeGate(
+      gate as AutomationChangeGate,
+      changeOptions,
+    );
+    // CLI 是 gates/<gate>.json 的唯一写入方：显式重算并落盘输入哈希，
+    // E-C-G5 依赖它证明前置门禁链在通过后未发生输入漂移。
+    result.input_hash = automationChangeGateInputHash(
+      gate as AutomationChangeGate,
+      changeOptions,
+    ).hash;
   } else if (gate === 'E-G1') {
     result = checkAutomationDesignGate(runDir);
   } else if (gate === 'E-G2') {

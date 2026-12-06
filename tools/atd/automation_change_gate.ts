@@ -16,7 +16,14 @@
  *   `target_artifacts` 必须覆盖增量计划中的每个受影响代码产物。
  * - E-C-G5：复用 E-G5 共享发布门禁（E-C-G4 pass、评审哈希、执行证据、代码
  *   静态校验、覆盖义务、产物批准、无未决决策），把必测集合与覆盖义务收窄到
- *   受影响用例；只允许封存新基线，不自动发布到目标仓库。
+ *   受影响用例；并要求 E-C-G1–E-C-G4 的 `input_hash` 与当前输入重算值一致，
+ *   用 `stale_gate: <gate>` 拒绝输入已漂移的陈旧门禁链。只允许封存新基线，
+ *   不自动发布到目标仓库。
+ *
+ * 每个 E-C 门禁结果都记录 `input_hash`：对门禁实际消费的变更集、增量计划、
+ * 清单、基线与磁盘代码哈希做根级归一化后求 sha256。审批会改写产物的根级
+ * status/content_hash，这些信封字段不参与输入哈希，避免通过后的正常审批被
+ * 误判为输入漂移。
  *
  * 门禁只读取 run 目录、基线目录与既有工具平面，不执行 Python，也不修改
  * 代码；门禁结果不落盘，由 CLI 写 `gates/<gate>.json` 并 `recordGate`。
@@ -28,7 +35,14 @@ import { buildAutomationChangeSet } from './automation_change.js';
 import { checkAutomationPublishGate } from './automation_publish_gate.js';
 import { checkAutomationReviewGate } from './automation_review.js';
 import { isHighRiskCase, isStubSource, validateCode } from './code_validate.js';
-import { isDict, loadJson, sha256File, utcNow } from './common.js';
+import {
+  canonicalJson,
+  isDict,
+  loadJson,
+  sha256File,
+  sha256Text,
+  utcNow,
+} from './common.js';
 import { checkExecutionGate } from './execution_record.js';
 
 type Dict = Record<string, unknown>;
@@ -57,6 +71,18 @@ export interface AutomationChangeGateResult {
   blockers: string[];
   warnings: string[];
   checked_at: string;
+  /**
+   * 归一化输入（变更集、增量计划、清单、基线、代码哈希等）的 sha256。
+   * E-C-G5 重算该值并比对，证明前置门禁链自通过后未发生输入漂移。
+   */
+  input_hash: string;
+}
+
+export interface AutomationChangeGateInputHash {
+  /** 当前输入归一化后的 sha256；缺输入时仍给出确定性哈希。 */
+  hash: string;
+  /** 计算时缺失的输入产物（仅用于诊断，不参与阻断裁决）。 */
+  missing: string[];
 }
 
 const ARTIFACTS_DIR = 'artifacts';
@@ -110,6 +136,369 @@ function readJsonIfFile(path: string): Dict | null {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* 门禁输入哈希（增量链新鲜度）                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 归一化时剔除的根级易变字段：审批会在通过门禁之后改写这些字段，但它们
+ * 不构成门禁的语义输入。只剔除根级，嵌套条目（如 manifest.artifacts[]）
+ * 的 `content_hash` / `status` 必须保留，否则代码漂移会被抹平。
+ */
+const VOLATILE_INPUT_FIELDS = new Set([
+  'content_hash',
+  'status',
+  'quality_status',
+  'created_at',
+  'generated_at',
+  'synced_at',
+  'built_at',
+  'analyzed_at',
+  'checked_at',
+  'started_at',
+  'finished_at',
+  'updated_at',
+]);
+
+/** 每个 E-C 门禁实际消费的输入键；哈希只覆盖这些键。 */
+const GATE_INPUT_KEYS: Record<AutomationChangeGate, readonly string[]> = {
+  'E-C-G1': [
+    'change_set',
+    'incremental_plan',
+    'run_plan',
+    'run_cases',
+    'baseline_manifest',
+    'baseline_plan',
+    'baseline_cases',
+    'unaffected_code_hashes',
+    'baseline_code_hashes',
+  ],
+  'E-C-G2': [
+    'incremental_plan',
+    'run_cases',
+    'run_manifest',
+    'code_hashes',
+  ],
+  'E-C-G3': [
+    'change_set',
+    'incremental_plan',
+    'run_manifest',
+    'baseline_manifest',
+    'execution_report',
+    'code_hashes',
+  ],
+  'E-C-G4': [
+    'change_set',
+    'incremental_plan',
+    'run_plan',
+    'run_cases',
+    'run_manifest',
+    'baseline_manifest',
+    'execution_report',
+    'review_report',
+    'coverage',
+    'code_hashes',
+  ],
+  // E-C-G5 的哈希只用于记录/审计；封存裁决不依赖它自身。
+  'E-C-G5': [
+    'change_set',
+    'incremental_plan',
+    'run_plan',
+    'run_cases',
+    'run_manifest',
+    'baseline_manifest',
+    'baseline_plan',
+    'baseline_cases',
+    'execution_report',
+    'review_report',
+    'coverage',
+    'code_hashes',
+    'unaffected_code_hashes',
+    'baseline_code_hashes',
+  ],
+};
+
+function resolveChangeSetPath(
+  runDir: string,
+  options: AutomationChangeGateOptions,
+): string {
+  return options.changeSetPath !== undefined
+    ? resolve(runDir, options.changeSetPath)
+    : join(runDir, ARTIFACTS_DIR, CHANGE_SET);
+}
+
+function resolveBaselineManifestPath(baselineDir: string): string {
+  const automationManifestPath = join(
+    baselineDir,
+    AUTOMATION_BASELINE_MANIFEST,
+  );
+  return isFile(automationManifestPath)
+    ? automationManifestPath
+    : join(baselineDir, LEGACY_BASELINE_MANIFEST);
+}
+
+/**
+ * 只保留根级语义字段。时间、哈希与审批状态是易变信封字段，不参与
+ * 新鲜度判定；嵌套结构原样保留。
+ */
+function normalizeGateInputArtifact(value: unknown): unknown {
+  if (!isDict(value)) return value ?? null;
+  const normalized: Dict = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (VOLATILE_INPUT_FIELDS.has(key)) continue;
+    normalized[key] = item;
+  }
+  return normalized;
+}
+
+/**
+ * `code-manifest` 的 `artifacts[].status` 是生命周期派生态：`validate-code`
+ * 与执行会在门禁通过后推进它，但代码字节没变。哈希时剔除该字段，避免把
+ * 正常状态推进误判为输入漂移；`content_hash` 与路径仍然保留。
+ */
+function normalizeRunManifest(value: unknown): unknown {
+  const normalized = normalizeGateInputArtifact(value);
+  if (!isDict(normalized) || !Array.isArray(normalized['artifacts'])) {
+    return normalized;
+  }
+  normalized['artifacts'] = (normalized['artifacts'] as unknown[])
+    .filter((entry): entry is Dict => isDict(entry))
+    .map((entry) => {
+      const copy: Dict = {};
+      for (const [key, item] of Object.entries(entry)) {
+        if (key === 'status') continue;
+        copy[key] = item;
+      }
+      return copy;
+    });
+  return normalized;
+}
+
+function readNormalizedInput(
+  path: string,
+  label: string,
+  missing: string[],
+  normalize: (value: unknown) => unknown = normalizeGateInputArtifact,
+): unknown {
+  if (!isFile(path)) {
+    missing.push(label);
+    return null;
+  }
+  try {
+    return normalize(loadJson(path));
+  } catch {
+    missing.push(`${label}:invalid`);
+    return null;
+  }
+}
+
+function normalizedDict(value: unknown): Dict {
+  return isDict(value) ? value : {};
+}
+
+/** 从清单/计划/变更集收集本次运行涉及的代码相对路径。 */
+function collectRunCodePaths(
+  manifest: Dict,
+  incrementalPlan: Dict,
+  changeSet: Dict,
+): string[] {
+  const paths = new Set<string>();
+  for (const entry of asDictArray(manifest['artifacts'])) {
+    const path = nonEmptyString(entry['path']);
+    if (path !== null) paths.add(path);
+  }
+  for (const entry of asDictArray(incrementalPlan['preserved'])) {
+    const path = nonEmptyString(entry['code_artifact']);
+    if (path !== null) paths.add(path);
+  }
+  for (const item of asDictArray(incrementalPlan['items'])) {
+    const path = nonEmptyString(item['code_artifact']);
+    if (path !== null) paths.add(path);
+  }
+  for (const path of asStringArray(incrementalPlan['removed_code'])) {
+    if (path.trim() !== '') paths.add(path);
+  }
+  const code = normalizedDict(changeSet['code']);
+  for (const path of asStringArray(code['affected'])) {
+    if (path.trim() !== '') paths.add(path);
+  }
+  for (const path of asStringArray(code['removed'])) {
+    if (path.trim() !== '') paths.add(path);
+  }
+  for (const entry of asDictArray(code['unaffected'])) {
+    const path = nonEmptyString(entry['path']);
+    if (path !== null) paths.add(path);
+  }
+  return [...paths].sort();
+}
+
+/** E-C-G1 只用未受影响文件的磁盘哈希证明字节未变。 */
+function collectUnaffectedCodePaths(changeSet: Dict): string[] {
+  const code = normalizedDict(changeSet['code']);
+  const paths = new Set<string>();
+  for (const entry of asDictArray(code['unaffected'])) {
+    const path = nonEmptyString(entry['path']);
+    if (path !== null) paths.add(path);
+  }
+  return [...paths].sort();
+}
+
+function hashCodePaths(rootDir: string, paths: string[]): Dict {
+  const hashes: Dict = {};
+  for (const path of paths) {
+    const target = join(rootDir, path);
+    hashes[path] = isFile(target) ? sha256File(target) : null;
+  }
+  return hashes;
+}
+
+/** 基线 manifest.files[] 的磁盘哈希；用于证明封存基线未被改写。 */
+function baselineFileHashes(baselineDir: string, manifest: Dict): Dict {
+  const hashes: Dict = {};
+  for (const entry of asDictArray(manifest['files'])) {
+    const path = nonEmptyString(entry['path']);
+    if (path === null) continue;
+    const target = join(baselineDir, path);
+    hashes[path] = isFile(target) ? sha256File(target) : null;
+  }
+  return hashes;
+}
+
+interface GateInputBundle {
+  values: Dict;
+  missing: string[];
+}
+
+/** 一次性读取并归一化全部门禁输入。 */
+function buildGateInputBundle(
+  options: AutomationChangeGateOptions,
+): GateInputBundle {
+  const runDir = resolve(options.runDir);
+  const baselineDir = resolve(options.baselineDir);
+  const missing: string[] = [];
+
+  const changeSet = readNormalizedInput(
+    resolveChangeSetPath(runDir, options),
+    CHANGE_SET,
+    missing,
+  );
+  const incrementalPlan = readNormalizedInput(
+    join(runDir, ARTIFACTS_DIR, INCREMENTAL_PLAN),
+    INCREMENTAL_PLAN,
+    missing,
+  );
+  const runManifest = readNormalizedInput(
+    join(runDir, ARTIFACTS_DIR, RUN_MANIFEST),
+    RUN_MANIFEST,
+    missing,
+    normalizeRunManifest,
+  );
+  const baselineManifest = readNormalizedInput(
+    resolveBaselineManifestPath(baselineDir),
+    AUTOMATION_BASELINE_MANIFEST,
+    missing,
+  );
+
+  const runCodeRoot = resolve(
+    runDir,
+    nonEmptyString(normalizedDict(runManifest)['code_root']) ??
+      DEFAULT_CODE_ROOT,
+  );
+  const codePaths = collectRunCodePaths(
+    normalizedDict(runManifest),
+    normalizedDict(incrementalPlan),
+    normalizedDict(changeSet),
+  );
+
+  const values: Dict = {
+    change_set: changeSet,
+    incremental_plan: incrementalPlan,
+    run_plan: readNormalizedInput(
+      join(runDir, ARTIFACTS_DIR, RUN_PLAN),
+      RUN_PLAN,
+      missing,
+    ),
+    run_cases: readNormalizedInput(
+      join(runDir, ARTIFACTS_DIR, RUN_CASES),
+      RUN_CASES,
+      missing,
+    ),
+    run_manifest: runManifest,
+    baseline_manifest: baselineManifest,
+    baseline_plan: readNormalizedInput(
+      join(baselineDir, ARTIFACTS_DIR, RUN_PLAN),
+      `baseline:${RUN_PLAN}`,
+      missing,
+    ),
+    baseline_cases: readNormalizedInput(
+      join(baselineDir, ARTIFACTS_DIR, RUN_CASES),
+      `baseline:${RUN_CASES}`,
+      missing,
+    ),
+    execution_report: readNormalizedInput(
+      join(runDir, ARTIFACTS_DIR, 'execution-report-ir.json'),
+      'execution-report-ir.json',
+      missing,
+    ),
+    review_report: readNormalizedInput(
+      join(runDir, ARTIFACTS_DIR, REVIEW_REPORT),
+      REVIEW_REPORT,
+      missing,
+    ),
+    coverage: readNormalizedInput(
+      join(runDir, ARTIFACTS_DIR, 'automation-coverage-ir.json'),
+      'automation-coverage-ir.json',
+      missing,
+    ),
+    code_hashes: hashCodePaths(runCodeRoot, codePaths),
+    unaffected_code_hashes: hashCodePaths(
+      runCodeRoot,
+      collectUnaffectedCodePaths(normalizedDict(changeSet)),
+    ),
+    baseline_code_hashes: baselineFileHashes(
+      baselineDir,
+      normalizedDict(baselineManifest),
+    ),
+  };
+
+  return { values, missing };
+}
+
+function hashGateInputs(
+  gate: AutomationChangeGate,
+  values: Dict,
+): string {
+  const selected: Dict = {};
+  for (const key of GATE_INPUT_KEYS[gate]) {
+    selected[key] = values[key] ?? null;
+  }
+  return sha256Text(canonicalJson(selected));
+}
+
+/** 某门禁当前输入的期望哈希；供 CLI 写入与 E-C-G5 复核共用。 */
+export function automationChangeGateInputHash(
+  gate: AutomationChangeGate,
+  options: AutomationChangeGateOptions,
+): AutomationChangeGateInputHash {
+  const bundle = buildGateInputBundle(options);
+  return {
+    hash: hashGateInputs(gate, bundle.values),
+    missing: bundle.missing,
+  };
+}
+
+function computeGateInputHashes(
+  gates: readonly AutomationChangeGate[],
+  options: AutomationChangeGateOptions,
+): Map<AutomationChangeGate, string> {
+  const bundle = buildGateInputBundle(options);
+  const hashes = new Map<AutomationChangeGate, string>();
+  for (const gate of gates) {
+    hashes.set(gate, hashGateInputs(gate, bundle.values));
+  }
+  return hashes;
+}
+
 function indexPlanItems(plan: Dict | null): Map<string, Dict> {
   const items = new Map<string, Dict>();
   if (plan === null) return items;
@@ -135,14 +524,7 @@ function verifyBaselineManifest(
   baselineDir: string,
   blockers: string[],
 ): void {
-  const automationManifestPath = join(
-    baselineDir,
-    AUTOMATION_BASELINE_MANIFEST,
-  );
-  const legacyManifestPath = join(baselineDir, LEGACY_BASELINE_MANIFEST);
-  const manifestPath = isFile(automationManifestPath)
-    ? automationManifestPath
-    : legacyManifestPath;
+  const manifestPath = resolveBaselineManifestPath(baselineDir);
 
   if (!isFile(manifestPath)) {
     blockers.push('missing_baseline_manifest');
@@ -285,10 +667,7 @@ function loadChangeSet(
   options: AutomationChangeGateOptions,
   blockers: string[],
 ): Dict | null {
-  const changeSetPath =
-    options.changeSetPath !== undefined
-      ? resolve(runDir, options.changeSetPath)
-      : join(runDir, ARTIFACTS_DIR, CHANGE_SET);
+  const changeSetPath = resolveChangeSetPath(runDir, options);
   if (isFile(changeSetPath)) {
     try {
       return loadJson(changeSetPath);
@@ -322,14 +701,7 @@ function loadBaselineCodeProofs(
   baselineDir: string,
   blockers: string[],
 ): Map<string, BaselineCodeProof> | null {
-  const automationManifestPath = join(
-    baselineDir,
-    AUTOMATION_BASELINE_MANIFEST,
-  );
-  const legacyManifestPath = join(baselineDir, LEGACY_BASELINE_MANIFEST);
-  const manifestPath = isFile(automationManifestPath)
-    ? automationManifestPath
-    : legacyManifestPath;
+  const manifestPath = resolveBaselineManifestPath(baselineDir);
   if (!isFile(manifestPath)) {
     blockers.push('missing_baseline_manifest');
     return null;
@@ -648,12 +1020,14 @@ function checkIncrementalSealGate(
   /* 1. 增量门禁链 E-C-G1–E-C-G4 必须全部产出 pass 结果（fail closed） */
   // 门禁产物才是权威凭据；run.json.gates 里残留的旧登记不能替代它。
   // 这一步把变更集一致性、代码哈希证明与执行覆盖绑定到封存决策上。
-  for (const requiredGate of [
+  const chainGates = [
     'E-C-G1',
     'E-C-G2',
     'E-C-G3',
     'E-C-G4',
-  ] as const) {
+  ] as const;
+  const chainResults = new Map<string, Dict | null>();
+  for (const requiredGate of chainGates) {
     const gatePath = join(runDir, 'gates', `${requiredGate}.json`);
     if (!isFile(gatePath)) {
       blockers.push(`missing_gate: ${requiredGate}`);
@@ -662,18 +1036,39 @@ function checkIncrementalSealGate(
     const gateResult = readJsonIfFile(gatePath);
     if (gateResult === null) {
       blockers.push(`invalid_gate: ${requiredGate}`);
-    } else if (gateResult['status'] !== 'pass') {
+      continue;
+    }
+    chainResults.set(requiredGate, gateResult);
+    if (gateResult['status'] !== 'pass') {
       blockers.push(`gate_not_pass: ${requiredGate}`);
     }
   }
 
   /* 2. 必测集合与变更集：added ∪ changed（不信任计划自报清单） ---- */
+  // 先解析变更集：缺失时门禁会确定性补建，补建结果随后也进入输入哈希。
   const { changeSet, affectedCaseIds } = resolveIncrementalCases(
     runDir,
     baselineDir,
     options,
     blockers,
   );
+
+  /* 2b. 门禁链新鲜度：重算前置门禁的输入哈希 --------------------- */
+  // 只有 pass 状态不够：基线、变更集、清单或代码在门禁通过后漂移时，
+  // 旧门禁结果必须作废，不允许陈旧 pass 封存一个已漂移的基线。
+  const expectedHashes = computeGateInputHashes(chainGates, options);
+  for (const requiredGate of chainGates) {
+    const gateResult = chainResults.get(requiredGate);
+    if (gateResult === undefined || gateResult === null) continue;
+    const declared = gateResult['input_hash'];
+    if (
+      typeof declared !== 'string' ||
+      declared.trim() === '' ||
+      declared !== expectedHashes.get(requiredGate)
+    ) {
+      blockers.push(`stale_gate: ${requiredGate}`);
+    }
+  }
 
   /* 3. 变更集声明的基线必须就是本次评估的基线 -------------------- */
   // 否则封存会写入一个从未被 E-C-G1/E-C-G3 证明过的 parent_baseline_id。
@@ -710,18 +1105,28 @@ export function checkAutomationChangeGate(
   const runDir = resolve(options.runDir);
   const baselineDir = resolve(options.baselineDir);
 
+  // 在门禁检查之后计算输入哈希：E-C-G1/G3 可能会确定性补建缺失的变更集。
+  const buildResult = (
+    gateName: AutomationChangeGate,
+    collectedBlockers: string[],
+    collectedWarnings: string[],
+  ): AutomationChangeGateResult => {
+    const finalBlockers = dedupe(collectedBlockers);
+    return {
+      gate: gateName,
+      status: finalBlockers.length === 0 ? 'pass' : 'fail',
+      blockers: finalBlockers,
+      warnings: dedupe(collectedWarnings),
+      checked_at: utcNow(),
+      input_hash: automationChangeGateInputHash(gateName, options).hash,
+    };
+  };
+
   if (gate === 'E-C-G2') {
     const blockers: string[] = [];
     const warnings: string[] = [];
     checkIncrementalCodeGate(runDir, blockers, warnings);
-    const finalBlockers = dedupe(blockers);
-    return {
-      gate,
-      status: finalBlockers.length === 0 ? 'pass' : 'fail',
-      blockers: finalBlockers,
-      warnings: dedupe(warnings),
-      checked_at: utcNow(),
-    };
+    return buildResult(gate, blockers, warnings);
   }
 
   if (gate === 'E-C-G3') {
@@ -734,14 +1139,7 @@ export function checkAutomationChangeGate(
       blockers,
       warnings,
     );
-    const finalBlockers = dedupe(blockers);
-    return {
-      gate,
-      status: finalBlockers.length === 0 ? 'pass' : 'fail',
-      blockers: finalBlockers,
-      warnings: dedupe(warnings),
-      checked_at: utcNow(),
-    };
+    return buildResult(gate, blockers, warnings);
   }
 
   if (gate === 'E-C-G4') {
@@ -754,14 +1152,7 @@ export function checkAutomationChangeGate(
       blockers,
       warnings,
     );
-    const finalBlockers = dedupe(blockers);
-    return {
-      gate,
-      status: finalBlockers.length === 0 ? 'pass' : 'fail',
-      blockers: finalBlockers,
-      warnings: dedupe(warnings),
-      checked_at: utcNow(),
-    };
+    return buildResult(gate, blockers, warnings);
   }
 
   if (gate === 'E-C-G5') {
@@ -774,24 +1165,12 @@ export function checkAutomationChangeGate(
       blockers,
       warnings,
     );
-    const finalBlockers = dedupe(blockers);
-    return {
-      gate,
-      status: finalBlockers.length === 0 ? 'pass' : 'fail',
-      blockers: finalBlockers,
-      warnings: dedupe(warnings),
-      checked_at: utcNow(),
-    };
+    return buildResult(gate, blockers, warnings);
   }
 
   if (gate !== 'E-C-G1') {
-    return {
-      gate,
-      status: 'fail',
-      blockers: [`gate_not_implemented: ${gate}`],
-      warnings: [],
-      checked_at: utcNow(),
-    };
+    const blockers = [`gate_not_implemented: ${gate}`];
+    return buildResult(gate, blockers, []);
   }
 
   const blockers: string[] = [];
@@ -964,12 +1343,5 @@ export function checkAutomationChangeGate(
     }
   }
 
-  const finalBlockers = dedupe(blockers);
-  return {
-    gate,
-    status: finalBlockers.length === 0 ? 'pass' : 'fail',
-    blockers: finalBlockers,
-    warnings: dedupe(warnings),
-    checked_at: utcNow(),
-  };
+  return buildResult(gate, blockers, warnings);
 }
