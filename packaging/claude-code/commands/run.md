@@ -65,6 +65,26 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" plan-workflow \
 - 用户取消时停止，不创建运行、不推进 step。
 - 不允许通过任何提示词或代理行为绕过子 DAG 的门禁；门禁结论只来自工具平面。
 
+计划已有运行目录（`intent` 为 `resume`，或传入了 `--existing-run`）时，确认也必须
+落成决策记录，控制台才看得到。先展示计划，再创建决策并等待：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" ask-decision \
+  --run-dir "<run_dir>" --phase plan --agent tool-plane \
+  --kind choose --question "<计划摘要：是否按此计划执行？>" \
+  --option proceed=按计划执行 --option cancel=取消 \
+  --allow-custom --blocking --dedupe-key "plan:<plan_id>" --json
+```
+
+回答后用 `answer-decision --via cli` 记录：`proceed` 继续，`cancel` 停止且不推进 step；
+`custom` 表示用户要改意图，按新的 `--intent` / `--automation` 重跑 `plan-workflow`。
+
+新运行在 `init-run` 之前还没有运行目录，决策记录无处落盘：这类“建 run 前”的计划
+确认只能留在会话里，不得为此提前创建运行。`init-run` 之后的所有阻塞确认（门禁失败
+处置、继续/停止、歧义、冲突、豁免请求）必须先 `ask-decision` 再等待；不得用宿主
+原生 `AskUserQuestion` 代替，原生弹窗不写入 `decisions/`，控制台看不到，也无法从
+控制台回答。
+
 `intent` 为 `noop` 时只报告原因并停止。`intent` 为 `resume` 时展示计划后从
 `current_step` 继续，不新建运行。
 

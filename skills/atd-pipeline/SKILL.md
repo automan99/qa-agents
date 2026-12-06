@@ -46,6 +46,14 @@ version: 1.0.0
 
 - 决策点由编排层创建，子代理不得创建或代答。`ask-decision` 写入运行目录的
   `decisions/<id>.json`，并发出 `decision_required` 事件。
+- 任何会阻塞进度的用户确认/选择，都必须先落决策记录，再在会话里用文本展示并等待：
+  门禁失败后的下一步（继续/停止/返工）、歧义/冲突、豁免请求，以及已有运行目录时的
+  计划确认。不得只问不记录。
+- 禁止用宿主原生 `AskUserQuestion` 代替决策记录：原生弹窗不写入 `decisions/`，
+  控制台看不到，用户也无法从控制台回答；控制台能显示和回答的只有 `ask-decision`
+  创建的决策和 `open-review` 打开的评审。
+- `init-run` 之前还没有运行目录，新建运行的计划确认只能留在会话；`init-run` 之后的
+  阻塞确认一律使用 `ask-decision`。
 - 在会话里用文本列出问题和选项，等待用户回答，再用
   `answer-decision --via cli` 记录；也可以由用户在控制台回答。
 - 在阶段开始、阶段结束和收到“继续”后运行 `list-decisions --status open --json`；

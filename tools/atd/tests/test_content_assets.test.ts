@@ -217,6 +217,7 @@ test('claude commands use the decision loop', () => {
   for (const file of [
     'packaging/claude-code/commands/design.md',
     'packaging/claude-code/commands/change.md',
+    'packaging/claude-code/commands/run.md',
   ]) {
     const text = readFileSync(repoPath(file), 'utf8');
     assert.ok(text.includes('ask-decision'), file);
@@ -231,6 +232,23 @@ test('pipeline skill documents decision ownership', () => {
   assert.ok(text.includes('ask-decision'));
   assert.ok(text.includes('list-decisions'));
   assert.ok(text.includes('代理不得自答'));
+});
+
+test('blocking confirmations must be decision records, not native questions', () => {
+  const skill = readFileSync(repoPath('skills/atd-pipeline/SKILL.md'), 'utf8');
+  assert.ok(skill.includes('AskUserQuestion'));
+  assert.ok(skill.includes('decisions/'));
+  assert.ok(skill.includes('init-run'));
+
+  const run = readFileSync(
+    repoPath('packaging/claude-code/commands/run.md'),
+    'utf8',
+  );
+  assert.ok(run.includes('ask-decision'));
+  assert.ok(run.includes('answer-decision'));
+  assert.ok(run.includes('--via cli'));
+  assert.ok(run.includes('AskUserQuestion'));
+  assert.ok(run.includes('`init-run` 之前'));
 });
 
 test('README documents the decision loop', () => {
