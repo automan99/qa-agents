@@ -15,8 +15,8 @@ node --import tsx tools/atd/cli.ts <command> [options]
 - `--json` 输出机器可读 JSON；其余情况输出人类可读文本。
 - 所有门禁结果写入 `gates/<gate>.json`，并（存在 `run.json` 时）更新
   `run.json.gates`。
-- DSH 的 `atd_run_automation_workflow` 顺序工作流执行到 E11/E-G4；E-G5、评审
-  批次审批、封存与发布需按本文命令显式调用。`atd_run_automation_change_workflow`
+- DSH 的 `atd_run_automation_workflow` 顺序工作流执行到 E11/E-G4；E-G5、评审前/后
+  审批、封存与发布需按本文命令显式调用。`atd_run_automation_change_workflow`
   已按 E-C1→…→E-C-G5→封存执行。
 
 ## check-automation-gate
@@ -167,15 +167,18 @@ node --import tsx tools/atd/cli.ts publish-automation-code \
   --run-dir <run> \
   --baseline-dir <baseline> \
   --target-root <repo> \
-  [--dry-run] [--force] [--json]
+  [--dry-run] [--force] [--allow-contract] [--json]
 ```
 
 - 输入：`--run-dir`、`--baseline-dir`、`--target-root`（必需）。
-- `--dry-run`：只计算动作与漂移，不写目标文件。
+- `--dry-run`：只计算动作与漂移，不写目标文件；默认执行复制，`--dry-run` 仅预演。
 - `--force`：目标文件哈希与基线不一致时仍覆盖；否则漂移会阻断。
-- 输出：写发布记录（含 `status`、`files`、`dry_run`、`error`）；默认打印记录路径与
-  状态，`--json` 输出完整记录。
-- 退出码：`0` 记录状态为 `published`；`1` 为 `publish_failed` 或执行错误。
+- contract-scope 基线默认阻断发布；`--allow-contract` 显式放行并在发布记录中写入
+  `assurance_scope`/`assurance_open`。
+- 输出：写发布记录（含 `status`、`files`、`dry_run`、`error`、`assurance_scope`、
+  `assurance_open`）；默认打印记录路径与状态，`--json` 输出完整记录。
+- 退出码：`0` 记录状态为 `published`；`1` 为 `publish_failed` 或执行错误（含
+  未显式允许的 contract 基线）。
 - 门禁（含 E-G5/E-C-G5）不会自动发布；发布必须显式调用本命令。
 
 ## 示例：完整自动化链

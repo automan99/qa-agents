@@ -43,19 +43,44 @@ test('README links the roadmap and command reference documents E-G5 / incrementa
   }
 });
 
-test('README and command reference do not claim E-G5/publish unimplemented', () => {
-  const readme = readFileSync(README, 'utf8');
+test('command reference documents E-G5, approval, seal, publish and contract guard', () => {
   const commands = readFileSync(COMMANDS, 'utf8');
-  for (const text of [readme, commands]) {
-    assert.equal(
-      /E-G5[^\n]{0,30}尚未实现|尚未实现[^\n]{0,30}E-G5/.test(text),
-      false,
-      'E-G5/publish is implemented as CLI; remove stale unimplemented claim',
-    );
+  for (const token of [
+    'E-G5',
+    'E-C-G5',
+    'approve-automation-artifacts',
+    'seal-automation-baseline',
+    'publish-automation-code',
+    '--allow-contract',
+    'assurance_scope',
+    'assurance_open',
+  ]) {
+    assert.ok(commands.includes(token), `command reference missing ${token}`);
   }
-  // 真实非目标仍保留。
-  assert.ok(readme.includes('environment-profile'));
+  // 只否定 E-G5/publish 的过期“未实现”说法；environment-profile 是真实非目标。
+  assert.equal(
+    /(?:E-G5|publish-automation-code)[^\n]{0,40}(?:尚未|仍未|未)实现/.test(commands),
+    false,
+    'E-G5/publish is implemented as CLI; remove stale unimplemented claim',
+  );
   assert.ok(commands.includes('environment-profile'));
+});
+
+test('README documents E-G5/publish as implemented plus the contract publish guard', () => {
+  const readme = readFileSync(README, 'utf8');
+  for (const token of [
+    '--allow-contract',
+    'assurance_scope',
+    'assurance_open',
+  ]) {
+    assert.ok(readme.includes(token), `README missing ${token}`);
+  }
+  assert.equal(
+    /(?:E-G5|publish-automation-code)[^\n]{0,40}(?:尚未|仍未|未)实现/.test(readme),
+    false,
+    'E-G5/publish is implemented as CLI; remove stale unimplemented claim',
+  );
+  assert.ok(readme.includes('environment-profile'));
 });
 
 test('roadmap keeps batch-A requirements in progress after the final review', () => {

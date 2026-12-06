@@ -15,7 +15,7 @@
 - M5：分层 Domain/Project/User 规则加载，带作用域目录校验和结构化的强制冲突报告；用标准库解析 PDF/DOCX/XLSX 并生成 Document IR；`ATD_ALLOWED_ROOTS` 路径允许列表、解析阶段对 secrets/PII 脱敏，以及 Claude Code/DSH 的 pre-tool-use 防护；强制产物按 `draft → validating → review_pending → approved → published` 流转，包含哈希封存和已发布产物不可变；28 篇文档的黄金语料及 CLI 端到端测试；以及录制的模型 prompt/JSON 契约测试。
 - M6：深度 OpenAPI Interface IR（components、本地 `$ref`、循环、请求体、响应 schema、operation 元数据）；黄金语料期望，外加 ORD-001 参考运行和 `run_golden_eval.ts`；带文件锁、日志恢复和 `migrate-run` 的生命周期事务；对评审/回归报告做批准证据检查；自定义脱敏模式与 `--block-on-redactions`；显式拒绝旧式 `.doc/.xls`；DSH 能力检查则采用默认拒绝（fail closed）策略。
 - v2 覆盖义务与质量：受治理的覆盖项目录、确定性义务台账、处置/豁免、双推导独立评审、ISO/IEC/IEEE 29119-3 字段与 ISTQB 九项质量标准、风险分层出闸，以及供旧运行继续校验的 legacy profile。
-- 自动化保障（批次 A）：自动化设计 → 规划 → 骨架 → 代码同步 → 静态校验 → 预检 → 执行 → 归因 → 生产审批（`approve-automation-artifacts`）→ 独立评审（门禁 E-G1–E-G5）→ 封存（`seal-automation-baseline`）；`pytest-local` 与 `mock-pytest` 执行 provider（仅 `common` 场景）；增量门禁 E-C-G1–E-C-G5；发布为显式 `publish-automation-code`。命令与门禁语义见 [`docs/automation-commands.md`](docs/automation-commands.md)，路线图见 [ROADMAP.md](ROADMAP.md)。
+- 自动化保障（批次 A）：自动化设计 → 规划 → 骨架 → 代码同步 → 静态校验 → 预检 → 执行 → 归因 → pre-review 审批（`approve-automation-artifacts`）→ 独立评审 → post-review 审批 → 封存（`seal-automation-baseline`）；门禁 E-G1–E-G5；`pytest-local` 与 `mock-pytest` 执行 provider（仅 `common` 场景）；增量门禁 E-C-G1–E-C-G5；发布为显式 `publish-automation-code`。命令与门禁语义见 [`docs/automation-commands.md`](docs/automation-commands.md)，路线图见 [ROADMAP.md](ROADMAP.md)。
 - Claude Code 打包统一入口 `/atd-test-design:run` 和用例命令 `/atd-test-design:cases`，
   并保留 `/atd-test-design:design` 与 `/atd-test-design:change` 作为显式别名。
 - DSH 为两条流水线打包候选工作流。Profile 组合与真实 `apply()` 已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
@@ -121,7 +121,7 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 - `approve-automation-artifacts`：按各 owning 模块的哈希口径批准自动化产物。`--phase pre-review` 在写评审报告之前批准 `code-manifest` 与 `execution-report-ir`；`--phase post-review` 在 E-G4/E-C-G4 之后、E-G5/E-C-G5 与封存之前批准评审报告与覆盖台账。
 - `set-automation-profile`：设置/更新 `run.json` 的 `capability_profile.automation`（`--enabled`、`--scope full|incremental`、`--scenes`、`--execution-adapter`）。
 - `seal-automation-baseline`：封存自动化基线（要求 `E-G5` 或 `E-C-G5` 已通过，`--gate` 可显式指定），写 `automation-baseline-manifest.json`。
-- `publish-automation-code`：按封存基线把自动化代码复制到 `--target-root`；`--dry-run` 只预演，`--force` 覆盖漂移；仅复制，不做 git 提交。
+- `publish-automation-code`：按封存基线把自动化代码复制到 `--target-root`；`--dry-run` 只预演，`--force` 覆盖漂移；仅复制，不做 git 提交。contract-scope 基线默认阻断发布，`--allow-contract` 显式放行；publish record 记录 `assurance_scope`/`assurance_open`。
 - 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`、`/atd-test-design:automate`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`、`atd_derive_automation_design`、`atd_plan_automation`、`atd_scaffold_automation`、`atd_plan_incremental_automation`、`atd_scaffold_incremental_automation`、`atd_validate_code`、`atd_check_automation_gate`。
 - **仍未实现**：`environment-profile-ir`（E3.5，环境/测试床/凭据建模）、`lingce` 执行适配器与 browser/mcp/desktop 场景（需要真实执行环境与 `automation-session`）。发布不会自动写入目标仓库，需显式执行 `publish-automation-code`；门禁（含 E-G5/E-C-G5）只做计算与封存。
 

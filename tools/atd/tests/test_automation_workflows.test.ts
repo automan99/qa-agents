@@ -12,6 +12,7 @@ interface DagNode {
   id: string;
   name?: string;
   depends_on?: string[];
+  gate_after?: string;
 }
 
 interface DagGate {
@@ -100,10 +101,25 @@ test('automation DAG parses and covers E1-E12', () => {
       'E9',
       'E10',
       'E11',
+      'E11.5',
       'E12',
     ],
     ['E-G1', 'E-G2', 'E-G3', 'E-G4', 'E-G5'],
   );
+});
+
+test('automation DAG orders E-G5 after review and seal/publish after the gate', () => {
+  const dag = loadYaml(AUTOMATION_DAG) as Dag;
+  const gate = dag.gates.find((item) => item.id === 'E-G5');
+  assert.equal(gateAfterIds(gate!)[0], 'E11.5');
+  const gateNode = dag.nodes.find((node) => node.id === 'E11.5');
+  assert.ok(gateNode, 'missing gate checkpoint E11.5');
+  assert.deepEqual(gateNode.depends_on, ['E11']);
+  assert.equal(gateNode.gate_after, 'E-G5');
+  const seal = dag.nodes.find((node) => node.id === 'E12');
+  assert.ok(seal, 'missing seal/publish node E12');
+  assert.deepEqual(seal.depends_on, ['E11.5']);
+  assert.equal(seal.gate_after, undefined);
 });
 
 test('automation-change DAG parses and covers E-C1-E-C6 with E-C-G5 seal', () => {
@@ -111,7 +127,7 @@ test('automation-change DAG parses and covers E-C1-E-C6 with E-C-G5 seal', () =>
   assertDag(
     dag,
     'automation-change',
-    ['E-C1', 'E-C2', 'E-C3', 'E-C4', 'E-C5', 'E-C6'],
+    ['E-C1', 'E-C2', 'E-C3', 'E-C4', 'E-C5', 'E-C5.5', 'E-C6'],
     ['E-C-G1', 'E-C-G2', 'E-C-G3', 'E-C-G4', 'E-C-G5'],
   );
   const seal = dag.nodes.find((node) => node.id === 'E-C6');
@@ -123,9 +139,26 @@ test('automation-change DAG parses and covers E-C1-E-C6 with E-C-G5 seal', () =>
   );
 });
 
+test('automation-change DAG orders E-C-G5 after review and seal after the gate', () => {
+  const dag = loadYaml(AUTOMATION_CHANGE_DAG) as Dag;
+  const gate = dag.gates.find((item) => item.id === 'E-C-G5');
+  assert.equal(gateAfterIds(gate!)[0], 'E-C5.5');
+  const gateNode = dag.nodes.find((node) => node.id === 'E-C5.5');
+  assert.ok(gateNode, 'missing gate checkpoint E-C5.5');
+  assert.deepEqual(gateNode.depends_on, ['E-C5']);
+  assert.equal(gateNode.gate_after, 'E-C-G5');
+  const seal = dag.nodes.find((node) => node.id === 'E-C6');
+  assert.ok(seal);
+  assert.deepEqual(seal.depends_on, ['E-C5.5']);
+  assert.equal(seal.gate_after, undefined);
+});
+
 test('automation DAG notes no longer claim E-G5/publish unimplemented', () => {
   const source = loadText(AUTOMATION_DAG);
   assert.equal(source.includes('尚未实现'), false);
+  // publish 默认执行复制，--dry-run 才是显式预演。
+  assert.equal(/默认 dry-run/.test(source), false);
+  assert.ok(source.includes('默认执行复制'));
   // 真实非目标仍保留：environment-profile-ir 尚未接入工具平面。
   assert.ok(source.includes('environment-profile'));
 });
@@ -143,18 +176,32 @@ test('automation workflow notes acknowledge approval, E-G5, seal and publish', (
   }
 });
 
-test('incremental workflow meta includes E-C-G5 and seal phases', () => {
+test('incremental workflow meta includes E-C-G5 and seal phases in order', () => {
   const source = loadText('packaging/dsh/lib/automation-workflow.js');
   assert.ok(source.includes('E-C-G5'));
-  for (const token of ['E-C 预审批', 'E-C 后审批', '封存增量基线']) {
-    assert.ok(source.includes(token), token);
-  }
+  const position = (needle: string): number => {
+    const index = source.indexOf(needle);
+    assert.ok(index >= 0, `meta must contain ${needle}`);
+    return index;
+  };
+  assert.ok(position('E-C 预审批') < position('E-C5 回归评审'));
+  assert.ok(position('E-C5 回归评审') < position('E-C 后审批'));
+  assert.ok(position('E-C 后审批') < position('E-C-G5 增量封存门禁'));
+  assert.ok(position('E-C-G5 增量封存门禁') < position('封存增量基线'));
 });
 
-test('automation workflow meta documents the E1-E11 path and E12/E-G5 via CLI', () => {
+test('automation workflow meta documents the E1-E9/E11 path and E12/E-G5 via CLI', () => {
   const source = loadText('packaging/dsh/lib/automation-workflow.js');
-  assert.ok(source.includes('E1–E11'));
-  assert.ok(source.includes('E-G5'));
+  assert.ok(source.includes('E1–E9、E11'));
+  assert.ok(source.includes('E10'));
+  assert.ok(source.includes('E12/E-G5'));
+});
+
+test('DSH workflow tool descriptions match the executed workflow range', () => {
+  const source = loadText('packaging/dsh/workflow-tool.js');
+  assert.ok(source.includes('E1–E9、E11'), 'full workflow description');
+  assert.ok(source.includes('E-C-G1–E-C-G5'), 'incremental workflow description');
+  assert.equal(source.includes('ATD E1–E12'), false);
 });
 
 test('runtime contract documents the ExecutionAdapter', () => {

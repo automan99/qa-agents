@@ -19,7 +19,7 @@ export const AUTOMATION_PROMPT_FILES = {
 export const AUTOMATION_WORKFLOW_META = {
   name: 'atd-automation',
   description:
-    '运行 ATD 自动化设计、生成、执行与评审流水线（E1–E11，门禁 E-G1–E-G4；E12/E-G5 封存与发布经 CLI）。',
+    '运行 ATD 自动化设计、生成、执行与评审流水线（E1–E9、E11，门禁 E-G1–E-G4；E10 失败归因未单独编排，E12/E-G5 封存与发布经 CLI）。',
   whenToUse:
     '当首次测试设计已批准，需要生成自动化代码、执行并完成自动化评审时使用。',
   phases: [

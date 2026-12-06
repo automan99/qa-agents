@@ -101,15 +101,20 @@ nodes:
     outputs:
       - automation-review-report.json
     gate_after: E-G4
+  - id: E11.5
+    name: publish-gate
+    agent: tool-plane
+    depends_on:
+      - E11
+    gate_after: E-G5
   - id: E12
     name: seal-and-publish
     agent: tool-plane
     depends_on:
-      - E11
+      - E11.5
     outputs:
       - automation-baseline-manifest.json
       - publish-record.json
-    gate_after: E-G5
 gates:
   - id: E-G1
     after:
@@ -122,7 +127,7 @@ gates:
   - id: E-G4
     after: E11
   - id: E-G5
-    after: E12
+    after: E11.5
 repair_loop:
   after: E11
   max_rounds: 2
@@ -133,6 +138,6 @@ repair_loop:
   gate: E-G4
 notes:
   - E-G4 之后需运行 approve-automation-artifacts --phase post-review（E-G5 要求 code-manifest、执行报告、评审报告与覆盖报告均为 approved）；E-G5、seal-automation-baseline 与 publish-automation-code 均已实现为独立 CLI。
-  - E-G5 通过后由 seal-automation-baseline 写 automation-baseline-manifest.json；publish-automation-code 再按封存基线复制代码并写 publish-record.json，默认 dry-run。
-  - E4/E8/E9 目前由 CLI 驱动（scaffold-automation / preflight-execution / execute-automation），尚未由工具平面编排。
+  - E-G5 通过后由 seal-automation-baseline 写 automation-baseline-manifest.json；publish-automation-code 再按封存基线复制代码并写 publish-record.json。publish-automation-code 默认执行复制，--dry-run 仅预演。
+  - E10 失败归因未在本顺序工作流中单独编排；E4/E8/E9 目前由 CLI 驱动（scaffold-automation / preflight-execution / execute-automation），尚未由工具平面编排。
   - 本 DAG 是目标编排形态；packaging/dsh/workflows/automation.workflow.js 的顺序工作流当前执行到 E11/E-G4，E-G5、封存与发布需显式运行对应 CLI。
