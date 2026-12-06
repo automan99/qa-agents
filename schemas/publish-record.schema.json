@@ -10,8 +10,6 @@
     "published_at",
     "published_by",
     "status",
-    "assurance_scope",
-    "assurance_open",
     "files"
   ],
   "properties": {

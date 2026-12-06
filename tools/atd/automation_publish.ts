@@ -65,19 +65,40 @@ export interface PublishAutomationCodeResult {
   record: Record<string, unknown>;
 }
 
-/** 基线声明的保障范围；缺失/非法按 assurance（fail closed）处理。 */
+/** 基线声明的保障范围；缺失按 assurance（fail closed）处理。 */
 interface AssuranceScope {
   scope: 'contract' | 'assurance';
   open: boolean;
 }
 
 function assuranceScopeOf(manifest: Dict): AssuranceScope {
-  const scope = manifest['assurance_scope'] === 'contract' ? 'contract' : 'assurance';
+  const declaredScope = manifest['assurance_scope'];
+  if (
+    declaredScope !== null &&
+    declaredScope !== undefined &&
+    declaredScope !== 'contract' &&
+    declaredScope !== 'assurance'
+  ) {
+    // 拼写错误/未知值不能静默落回 assurance 而放行发布。
+    throw new ValueError(
+      `基线 assurance_scope 非法：${String(declaredScope)}` +
+        "（只允许 'contract' 或 'assurance'），拒绝发布",
+    );
+  }
+  const scope = declaredScope === 'contract' ? 'contract' : 'assurance';
+
   const declaredOpen = manifest['assurance_open'];
-  // 契约基线即使没有显式 assurance_open 也被视为 open；assurance 基线只有
-  // 显式声明 open 时才阻断（不信任缺失字段给出“已闭合”的假象）。
-  const open =
-    typeof declaredOpen === 'boolean' ? declaredOpen : scope === 'contract';
+  if (
+    declaredOpen !== null &&
+    declaredOpen !== undefined &&
+    typeof declaredOpen !== 'boolean'
+  ) {
+    throw new ValueError(
+      `基线 assurance_open 非法：${String(declaredOpen)}（必须是布尔值），拒绝发布`,
+    );
+  }
+  // contract 基线永远是 open；声明值只能追加开放度，不能把 contract 关闭。
+  const open = scope === 'contract' || declaredOpen === true;
   return { scope, open };
 }
 

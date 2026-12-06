@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
@@ -51,6 +56,17 @@ function recordSchemaErrors(record: Dict): string[] {
     repoPath('schemas', 'publish-record.schema.json'),
     repoPath('schemas'),
   );
+}
+
+/** 直接改写封存 manifest 的 assurance 字段，模拟被篡改/伪造的基线。 */
+function rewriteBaselineManifest(
+  run: SealedRun,
+  mutate: (manifest: Dict) => void,
+): void {
+  const path = join(run.baselineDir, 'automation-baseline-manifest.json');
+  const manifest = JSON.parse(readFileSync(path, 'utf8')) as Dict;
+  mutate(manifest);
+  writeFileSync(path, JSON.stringify(manifest), 'utf8');
 }
 
 test('publish then verify-lifecycle passes', async (t) => {
@@ -111,6 +127,59 @@ test('contract baseline is blocked by default', async (t) => {
     false,
   );
   assert.equal(existsSync(run.targetRoot), false);
+});
+
+test('contract scope cannot be closed by assurance_open:false', async (t) => {
+  const run = await sealedContractRun(t);
+  rewriteBaselineManifest(run, (manifest) => {
+    manifest['assurance_scope'] = 'contract';
+    manifest['assurance_open'] = false;
+  });
+
+  // contract 基线永远是 open；伪造 assurance_open:false 不能绕过守卫。
+  assert.throws(
+    () => publishAutomationCode(publishOptions(run)),
+    /contract/,
+  );
+  assert.equal(
+    existsSync(join(run.runDir, 'artifacts', 'publish-record.json')),
+    false,
+  );
+});
+
+test('unrecognized assurance_scope fails closed', async (t) => {
+  const run = await sealedContractRun(t);
+  rewriteBaselineManifest(run, (manifest) => {
+    manifest['assurance_scope'] = 'assurance-typo';
+  });
+
+  // 拼写错误不能静默落回 assurance 而放行发布。
+  assert.throws(
+    () => publishAutomationCode(publishOptions(run)),
+    /assurance_scope/,
+  );
+  assert.equal(
+    existsSync(join(run.runDir, 'artifacts', 'publish-record.json')),
+    false,
+  );
+});
+
+test('legacy publish record without scope/open still validates', () => {
+  // scope/open 是新增审计字段，但保持 schema_version 1.0 的旧记录仍然合法。
+  assert.deepEqual(
+    recordSchemaErrors({
+      artifact_type: 'publish_record',
+      schema_version: '1.0',
+      run_id: 'RUN-LEGACY',
+      baseline_id: 'BASELINE-LEGACY',
+      target_root: '/tmp/repo',
+      published_at: '2026-12-05T00:00:00Z',
+      published_by: 'operator',
+      status: 'published',
+      files: [],
+    }),
+    [],
+  );
 });
 
 test('explicit allowContract publishes and records contract scope/open', async (t) => {
