@@ -380,6 +380,72 @@ test('E-C-G3 rejects a non-array affected_case_ids as invalid plan', async (t) =
   );
 });
 
+test('E-C-G3 rejects a non-array cases.added as invalid change set', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, { execute: true });
+
+  // present-but-non-array 不得被静默转成 []：否则必测集合会变空。
+  const changeSetPath = join(
+    run.runDir,
+    'artifacts',
+    'automation-change-set.json',
+  );
+  const changeSet = loadJson(changeSetPath) as Dict;
+  (changeSet['cases'] as Dict)['added'] = 'TC-ORDER-004';
+  writeJsonAtomic(changeSetPath, changeSet);
+
+  const result = checkAutomationChangeGate('E-C-G3', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.equal(result.status, 'fail');
+  assert.ok(
+    result.blockers.includes('invalid_change_set'),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G4 rejects a non-string element in cases.changed', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    review: true,
+  });
+
+  // 元素非法同样算 malformed，不能过滤掉后让 E-C-G4 收窄必评审集合。
+  const changeSetPath = join(
+    run.runDir,
+    'artifacts',
+    'automation-change-set.json',
+  );
+  const changeSet = loadJson(changeSetPath) as Dict;
+  (changeSet['cases'] as Dict)['changed'] = [123];
+  writeJsonAtomic(changeSetPath, changeSet);
+
+  const result = checkAutomationChangeGate('E-C-G4', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.equal(result.status, 'fail');
+  assert.ok(
+    result.blockers.includes('invalid_change_set'),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G3 passes with a well-formed change set', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, { execute: true });
+
+  const result = checkAutomationChangeGate('E-C-G3', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.equal(result.status, 'pass', result.blockers.join('; '));
+  assert.equal(
+    result.blockers.includes('invalid_change_set'),
+    false,
+    'valid change set must not be flagged as invalid',
+  );
+});
+
 test('E-C-G3 blocks mock evidence in an assurance run even when allowMock is passed', async (t) => {
   const { run, baseline } = await buildIncrementalRun(t, {
     execute: true,

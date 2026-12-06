@@ -119,6 +119,49 @@ function asStringArray(value: unknown): string[] {
     : [];
 }
 
+interface ChangeSetCases {
+  added: string[];
+  changed: string[];
+  removed: string[];
+  unchanged: string[];
+}
+
+/** 严格解析字符串数组：非数组、非字符串或空字符串一律判为非法。 */
+function parseNonEmptyStringList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const parsed: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || item.trim() === '') return null;
+    parsed.push(item);
+  }
+  return parsed;
+}
+
+/**
+ * 严格解析变更集的 `cases` 分组（与 automation-change-set schema 一致）：
+ * 四个字段必须存在且为字符串数组，每个元素必须是非空字符串。
+ *
+ * 返回 `null` 表示形状非法。调用方必须写 `invalid_change_set`，绝不能像
+ * `asStringArray` 那样把缺失/非法值静默收窄成空数组——否则 E-C-G3 的必测
+ * 集合与 E-C-G4 的必评审目标会被清空，从而可以用空集绕过执行/评审覆盖。
+ */
+function parseChangeSetCases(value: unknown): ChangeSetCases | null {
+  if (!isDict(value)) return null;
+  const added = parseNonEmptyStringList(value['added']);
+  const changed = parseNonEmptyStringList(value['changed']);
+  const removed = parseNonEmptyStringList(value['removed']);
+  const unchanged = parseNonEmptyStringList(value['unchanged']);
+  if (
+    added === null ||
+    changed === null ||
+    removed === null ||
+    unchanged === null
+  ) {
+    return null;
+  }
+  return { added, changed, removed, unchanged };
+}
+
 function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
@@ -660,6 +703,10 @@ function checkIncrementalCodeGate(
 /**
  * 读取变更集：优先磁盘产物，缺失时与 E-C-G1 一样确定性补建。
  * 返回 `null` 时已写入具体 blocker，调用方直接跳过后续比较。
+ *
+ * 这里统一做形状校验：`cases.{added,changed,removed,unchanged}` 非法时返回
+ * `null` 并写 `invalid_change_set`，保证所有消费变更集的门禁（E-C-G1、
+ * E-C-G3、E-C-G4、E-C-G5）都不会把 malformed 变更集当成空集放行。
  */
 function loadChangeSet(
   runDir: string,
@@ -668,21 +715,28 @@ function loadChangeSet(
   blockers: string[],
 ): Dict | null {
   const changeSetPath = resolveChangeSetPath(runDir, options);
+  let changeSet: Dict;
   if (isFile(changeSetPath)) {
     try {
-      return loadJson(changeSetPath);
+      changeSet = loadJson(changeSetPath);
     } catch {
       blockers.push('invalid_change_set');
       return null;
     }
+  } else {
+    try {
+      changeSet = buildAutomationChangeSet({ baselineDir, runDir }).changeSet;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      blockers.push(`change_set_build_failed: ${message}`);
+      return null;
+    }
   }
-  try {
-    return buildAutomationChangeSet({ baselineDir, runDir }).changeSet;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    blockers.push(`change_set_build_failed: ${message}`);
+  if (parseChangeSetCases(changeSet['cases']) === null) {
+    blockers.push('invalid_change_set');
     return null;
   }
+  return changeSet;
 }
 
 interface BaselineCodeProof {
@@ -801,18 +855,18 @@ function resolveIncrementalCases(
 
   let affectedCaseIds: string[];
   if (changeSet !== null) {
-    const cases = changeSet['cases'];
-    if (!isDict(cases)) {
-      // 变更集结构被破坏时不能把必测集合当成“空”而放行。
+    // loadChangeSet 已保证 cases 形状合法；这里仍显式解析而不用会被静默
+    // 过滤的 asStringArray，确保必测集合只来自合法的 added ∪ changed。
+    const cases = parseChangeSetCases(changeSet['cases']);
+    if (cases === null) {
       blockers.push('invalid_change_set');
       affectedCaseIds = planAffectedCaseIds ?? [];
     } else {
-      affectedCaseIds = dedupe([
-        ...asStringArray(cases['added']),
-        ...asStringArray(cases['changed']),
-      ]);
+      affectedCaseIds = dedupe([...cases.added, ...cases.changed]);
     }
   } else {
+    // 变更集非法/不可用时 loadChangeSet 已写 blocker，这里退回计划自报
+    // 集合仅用于让后续检查仍然生效；门禁不会因此变成 pass。
     affectedCaseIds = planAffectedCaseIds ?? [];
   }
 
