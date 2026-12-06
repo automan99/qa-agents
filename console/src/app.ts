@@ -16,6 +16,7 @@ import { ruleRoutes } from './routes/rules.js';
 import { eventRoutes } from './routes/events.js';
 import { settingsRoutes } from './routes/settings.js';
 import { productRoutes } from './routes/product.js';
+import { workbenchRoutes } from './routes/workbench.js';
 import { HttpError } from './errors.js';
 
 export function buildServer(config: ConsoleConfig): FastifyInstance {
@@ -54,6 +55,9 @@ export function buildServer(config: ConsoleConfig): FastifyInstance {
   });
   app.register(async (instance) => {
     await productRoutes(instance, config);
+  });
+  app.register(async (instance) => {
+    await workbenchRoutes(instance, config);
   });
   if (existsSync(config.webRoot)) {
     app.register(fastifyStatic, {
