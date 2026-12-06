@@ -8,6 +8,7 @@ import {
   SkillsCatalogPage,
 } from '../features/assets';
 import { SettingsPage } from '../features/settings';
+import { WorkbenchPage } from '../features/workbench';
 import { EmptyState } from '../ui/EmptyState';
 
 function NotFoundPage() {
@@ -23,6 +24,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/runs" replace />} />
+      <Route path="/workbench" element={<WorkbenchPage />} />
       <Route path="/guide" element={<GuidePage />} />
       <Route path="/runs" element={<RunListPage />} />
       <Route path="/runs/:projectId/:runId/*" element={<RunDetailPage />} />
