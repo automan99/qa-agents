@@ -15,6 +15,9 @@ node --import tsx tools/atd/cli.ts <command> [options]
 - `--json` 输出机器可读 JSON；其余情况输出人类可读文本。
 - 所有门禁结果写入 `gates/<gate>.json`，并（存在 `run.json` 时）更新
   `run.json.gates`。
+- DSH 的 `atd_run_automation_workflow` 顺序工作流执行到 E11/E-G4；E-G5、评审
+  批次审批、封存与发布需按本文命令显式调用。`atd_run_automation_change_workflow`
+  已按 E-C1→…→E-C-G5→封存执行。
 
 ## check-automation-gate
 

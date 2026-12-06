@@ -9,6 +9,7 @@ const COMMANDS = repoPath('docs', 'automation-commands.md');
 const BATCH_A_COMMANDS = [
   'seal-automation-baseline',
   'publish-automation-code',
+  'approve-automation-artifacts',
   'set-automation-profile',
 ];
 
@@ -40,6 +41,21 @@ test('README links the roadmap and command reference documents E-G5 / incrementa
   for (const token of ['E-G5', 'E-C-G1', 'E-C-G5', 'check-automation-gate']) {
     assert.ok(commands.includes(token), `command reference missing ${token}`);
   }
+});
+
+test('README and command reference do not claim E-G5/publish unimplemented', () => {
+  const readme = readFileSync(README, 'utf8');
+  const commands = readFileSync(COMMANDS, 'utf8');
+  for (const text of [readme, commands]) {
+    assert.equal(
+      /E-G5[^\n]{0,30}尚未实现|尚未实现[^\n]{0,30}E-G5/.test(text),
+      false,
+      'E-G5/publish is implemented as CLI; remove stale unimplemented claim',
+    );
+  }
+  // 真实非目标仍保留。
+  assert.ok(readme.includes('environment-profile'));
+  assert.ok(commands.includes('environment-profile'));
 });
 
 test('roadmap keeps batch-A requirements in progress after the final review', () => {

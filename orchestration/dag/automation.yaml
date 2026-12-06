@@ -132,6 +132,7 @@ repair_loop:
     - E10
   gate: E-G4
 notes:
-  - E-G5 与发布（E12）尚未实现；当前工具平面只计算到 E-G4。
+  - E-G4 之后需运行 approve-automation-artifacts --phase post-review（E-G5 要求 code-manifest、执行报告、评审报告与覆盖报告均为 approved）；E-G5、seal-automation-baseline 与 publish-automation-code 均已实现为独立 CLI。
+  - E-G5 通过后由 seal-automation-baseline 写 automation-baseline-manifest.json；publish-automation-code 再按封存基线复制代码并写 publish-record.json，默认 dry-run。
   - E4/E8/E9 目前由 CLI 驱动（scaffold-automation / preflight-execution / execute-automation），尚未由工具平面编排。
-  - 本 DAG 是目标编排形态；当前可执行路径是 packaging/dsh/workflows/automation.workflow.js 的顺序工作流。
+  - 本 DAG 是目标编排形态；packaging/dsh/workflows/automation.workflow.js 的顺序工作流当前执行到 E11/E-G4，E-G5、封存与发布需显式运行对应 CLI。

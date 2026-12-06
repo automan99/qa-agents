@@ -1,4 +1,4 @@
-// 自动化子工作流：E1–E12 的务实顺序版本。
+// 自动化子工作流：E1–E11 的务实顺序版本（E12 封存与发布经 CLI）。
 // 角色提示只负责调用工具平面；门禁、哈希、分类仍由 atd_* 工具计算。
 
 const runDir = args.run_dir
@@ -144,7 +144,9 @@ if (reviewEnabled) {
   notes.push('review=false，跳过 E11 评审与 E-G4 门禁。')
 }
 
-notes.push('E3.5 environment-profile 尚未接入工具平面；E-G5 与发布（E12）尚未实现。')
+notes.push(
+  'E3.5 environment-profile 尚未接入工具平面。approve-automation-artifacts、E-G5、seal-automation-baseline 与 publish-automation-code 均已实现为 CLI；本顺序工作流当前执行到 E11/E-G4，E-G5 封存与发布需显式运行对应 CLI。',
+)
 
 return {
   status: 'completed',

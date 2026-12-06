@@ -10,6 +10,7 @@ type Dict = Record<string, any>;
 
 interface DagNode {
   id: string;
+  name?: string;
   depends_on?: string[];
 }
 
@@ -105,13 +106,55 @@ test('automation DAG parses and covers E1-E12', () => {
   );
 });
 
-test('automation-change DAG parses and covers E-C1-E-C5', () => {
+test('automation-change DAG parses and covers E-C1-E-C6 with E-C-G5 seal', () => {
+  const dag = loadYaml(AUTOMATION_CHANGE_DAG) as Dag;
   assertDag(
-    loadYaml(AUTOMATION_CHANGE_DAG) as Dag,
+    dag,
     'automation-change',
-    ['E-C1', 'E-C2', 'E-C3', 'E-C4', 'E-C5'],
-    ['E-C-G1', 'E-C-G2', 'E-C-G3', 'E-C-G4'],
+    ['E-C1', 'E-C2', 'E-C3', 'E-C4', 'E-C5', 'E-C6'],
+    ['E-C-G1', 'E-C-G2', 'E-C-G3', 'E-C-G4', 'E-C-G5'],
   );
+  const seal = dag.nodes.find((node) => node.id === 'E-C6');
+  assert.ok(seal, 'missing seal node E-C6');
+  assert.match(String(seal.name), /seal/i);
+  assert.ok(
+    loadText(AUTOMATION_CHANGE_DAG).includes('automation-baseline-manifest.json'),
+    'seal node must emit automation-baseline-manifest.json',
+  );
+});
+
+test('automation DAG notes no longer claim E-G5/publish unimplemented', () => {
+  const source = loadText(AUTOMATION_DAG);
+  assert.equal(source.includes('尚未实现'), false);
+  // 真实非目标仍保留：environment-profile-ir 尚未接入工具平面。
+  assert.ok(source.includes('environment-profile'));
+});
+
+test('automation workflow notes acknowledge approval, E-G5, seal and publish', () => {
+  const source = loadText(AUTOMATION_WORKFLOW);
+  assert.equal(source.includes('尚未实现'), false);
+  for (const token of [
+    'approve-automation-artifacts',
+    'E-G5',
+    'seal-automation-baseline',
+    'publish-automation-code',
+  ]) {
+    assert.ok(source.includes(token), token);
+  }
+});
+
+test('incremental workflow meta includes E-C-G5 and seal phases', () => {
+  const source = loadText('packaging/dsh/lib/automation-workflow.js');
+  assert.ok(source.includes('E-C-G5'));
+  for (const token of ['E-C 预审批', 'E-C 后审批', '封存增量基线']) {
+    assert.ok(source.includes(token), token);
+  }
+});
+
+test('automation workflow meta documents the E1-E11 path and E12/E-G5 via CLI', () => {
+  const source = loadText('packaging/dsh/lib/automation-workflow.js');
+  assert.ok(source.includes('E1–E11'));
+  assert.ok(source.includes('E-G5'));
 });
 
 test('runtime contract documents the ExecutionAdapter', () => {
