@@ -102,6 +102,42 @@ test('E-C-G1 blocks a baseline manifest with no files', async (t) => {
   );
 });
 
+test('E-C-G1 blocks a baseline manifest files[] path escaping the baseline', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t);
+  const manifestPath = join(baseline, 'automation-baseline-manifest.json');
+  const manifest = loadJson(manifestPath) as Dict;
+  (manifest['files'] as Dict[])[0]['path'] = '../outside.json';
+  writeJsonAtomic(manifestPath, manifest);
+
+  const result = checkAutomationChangeGate('E-C-G1', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes('baseline_manifest_path_invalid: ../outside.json'),
+    result.blockers.join('; '),
+  );
+});
+
+test('E-C-G3 blocks a baseline manifest code_files[] path escaping the code root', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t);
+  const manifestPath = join(baseline, 'automation-baseline-manifest.json');
+  const manifest = loadJson(manifestPath) as Dict;
+  const entry = (manifest['code_files'] as Dict[])[0];
+  assert.ok(entry, 'fixture must record code_files entries');
+  entry['path'] = '../outside.py';
+  writeJsonAtomic(manifestPath, manifest);
+
+  const result = checkAutomationChangeGate('E-C-G3', {
+    runDir: run.runDir,
+    baselineDir: baseline,
+  });
+  assert.ok(
+    result.blockers.includes('baseline_manifest_path_invalid: ../outside.py'),
+    result.blockers.join('; '),
+  );
+});
+
 test('E-C-G1 blocks missing incremental plan', async (t) => {
   const { run, baseline } = await buildIncrementalRun(t);
 

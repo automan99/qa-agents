@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { cp } from 'node:fs/promises';
+import { appendFile, cp } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { runConformance } from '../../../conformance/run_conformance.js';
 import { evaluateSample } from '../../../evaluation/run_golden_eval.js';
 import { sealAutomationBaseline } from '../automation_baseline.js';
-import { loadJson } from '../common.js';
+import { loadJson, sha256File } from '../common.js';
 import { verifyLifecycle } from '../lifecycle.js';
 import { safeJoinWithin } from '../security.js';
 import { repoPath, runScript, tempDir } from './helpers.js';
@@ -127,6 +127,49 @@ test('golden eval CLI accepts --baseline-dir outside the run', async (t) => {
   );
 });
 
+test('sealed baseline checks hash the run, not the sealed copy (co-tamper)', async (t) => {
+  const run = await productionSealedRun(t);
+  const relative = 'tests/orders/test_tc_auto_001.py';
+  const codeFile = join(run.runDir, 'workspace', 'code', relative);
+  await appendFile(codeFile, '\n# coordinated tamper after seal\n', 'utf8');
+
+  // 协同篡改：同步改写运行代码清单的 content_hash，单看运行清单会自洽；
+  // 只有把封存 baseline manifest 的哈希与 run 目录的实际文件比对才能发现。
+  const manifestPath = join(run.runDir, 'artifacts', 'code-manifest.json');
+  const manifest = loadJson(manifestPath) as Dict;
+  const entry = (manifest['artifacts'] as Dict[]).find(
+    (item) => item['path'] === relative,
+  );
+  assert.ok(entry, 'fixture must contain the tampered code artifact');
+  entry['content_hash'] = sha256File(codeFile);
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
+  const result = evaluateSample(
+    'AUTO-001',
+    run.runDir,
+    THRESHOLDS,
+    'automation',
+    { baselineDir: run.baselineDir },
+  );
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['errors'] as string[]).includes(
+      `baseline code hash mismatch: ${relative}`,
+    ),
+    (result['errors'] as string[]).join('; '),
+  );
+
+  const report = runConformance(run.runDir, {
+    baselineDir: run.baselineDir,
+  });
+  assert.ok(
+    (report['problems'] as string[]).includes(
+      `automation: baseline code hash mismatch: ${relative}`,
+    ),
+    (report['problems'] as string[]).join('; '),
+  );
+});
+
 test('baseline manifest files[] entries with .. are rejected', async (t) => {
   const run = await productionSealedRun(t);
   tamperBaseline(run.baselineDir, (manifest) => {
@@ -143,7 +186,7 @@ test('baseline manifest files[] entries with .. are rejected', async (t) => {
   assert.equal(result['status'], 'fail');
   assert.ok(
     (result['errors'] as string[]).some((error) =>
-      error.includes('baseline file path escapes baseline dir: ../outside.json'),
+      error.includes('baseline file path escapes run dir: ../outside.json'),
     ),
     (result['errors'] as string[]).join('; '),
   );
@@ -157,7 +200,7 @@ test('baseline manifest files[] entries with .. are rejected', async (t) => {
   );
   assert.ok(
     (report['problems'] as string[]).some((problem) =>
-      problem.includes('baseline file path escapes baseline dir: ../outside.json'),
+      problem.includes('baseline file path escapes run dir: ../outside.json'),
     ),
     (report['problems'] as string[]).join('; '),
   );
@@ -184,7 +227,7 @@ test('baseline manifest absolute files[] entries are rejected', async (t) => {
   assert.equal(result['status'], 'fail');
   assert.ok(
     (result['errors'] as string[]).some((error) =>
-      error.includes('baseline file path escapes baseline dir'),
+      error.includes('baseline file path escapes run dir'),
     ),
     (result['errors'] as string[]).join('; '),
   );
@@ -194,7 +237,7 @@ test('baseline manifest absolute files[] entries are rejected', async (t) => {
   });
   assert.ok(
     (report['problems'] as string[]).some((problem) =>
-      problem.includes('baseline file path escapes baseline dir'),
+      problem.includes('baseline file path escapes run dir'),
     ),
     (report['problems'] as string[]).join('; '),
   );
@@ -216,7 +259,7 @@ test('baseline manifest code_files[] source_path with .. is rejected', async (t)
   assert.equal(result['status'], 'fail');
   assert.ok(
     (result['errors'] as string[]).some((error) =>
-      error.includes('baseline code path escapes baseline dir'),
+      error.includes('baseline code path escapes run dir'),
     ),
     (result['errors'] as string[]).join('; '),
   );
@@ -226,7 +269,7 @@ test('baseline manifest code_files[] source_path with .. is rejected', async (t)
   });
   assert.ok(
     (report['problems'] as string[]).some((problem) =>
-      problem.includes('baseline code path escapes baseline dir'),
+      problem.includes('baseline code path escapes run dir'),
     ),
     (report['problems'] as string[]).join('; '),
   );

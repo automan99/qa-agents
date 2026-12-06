@@ -232,6 +232,9 @@ function safeTarget(
  *
  * - `files[]` 的每个路径（产物与代码）与磁盘 sha256 比对；
  * - `code_files[]` 的每个代码文件与磁盘 sha256 比对。
+ *
+ * `baselineDir` 仅用于定位封存 manifest；manifest 中的路径是运行目录布局
+ * 相对路径，必须对 `runDir` 下的实际文件取哈希，不能用封存副本自证。
  */
 function verifyAutomationBaseline(
   runDir: string,
@@ -257,9 +260,9 @@ function verifyAutomationBaseline(
       continue;
     }
     const target = safeTarget(
-      baselineDir,
+      runDir,
       relative,
-      'baseline file path escapes baseline dir',
+      'baseline file path escapes run dir',
       errors,
     );
     if (target === null) continue;
@@ -299,11 +302,12 @@ function verifyAutomationBaseline(
           : '<unknown>';
     let target: string | null = null;
     if (typeof sourcePath === 'string' && sourcePath.trim() !== '') {
-      // source_path 相对封存基线目录。
+      // source_path 与 files[] 一样是运行目录布局相对路径；baselineDir 只用于
+      // 定位 manifest，实际哈希必须取被评估的 run 文件，否则封存副本会自证。
       target = safeTarget(
-        baselineDir,
+        runDir,
         sourcePath,
-        'baseline code path escapes baseline dir',
+        'baseline code path escapes run dir',
         errors,
       );
     } else if (typeof relative === 'string' && relative.trim() !== '') {

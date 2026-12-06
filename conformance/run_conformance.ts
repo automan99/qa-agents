@@ -337,9 +337,9 @@ export function checkAutomationInvariants(
         continue;
       }
       const target = safeTarget(
-        baselineRoot,
+        runDir,
         relative,
-        'automation: baseline file path escapes baseline dir',
+        'automation: baseline file path escapes run dir',
         problems,
       );
       if (target === null) continue;
@@ -375,11 +375,12 @@ export function checkAutomationInvariants(
             : '<unknown>';
       let target: string | null = null;
       if (typeof sourcePath === 'string' && sourcePath.trim() !== '') {
-        // source_path 相对封存基线目录。
+        // source_path 是运行目录布局相对路径；baselineRoot 只用于定位
+        // manifest，哈希必须取被评估的 run 文件，否则封存副本会自证。
         target = safeTarget(
-          baselineRoot,
+          runDir,
           sourcePath,
-          'automation: baseline code path escapes baseline dir',
+          'automation: baseline code path escapes run dir',
           problems,
         );
       } else if (typeof relative === 'string' && relative.trim() !== '') {
