@@ -84,6 +84,22 @@ test('pre-review approval approves manifest and execution with owning hashes', a
     execution['content_hash'],
     executionReportContentHash(execution),
   );
+
+  // 审批必须同时登记 run.json 生命周期台账，且哈希使用 owning 口径；
+  // 否则后续 verify-lifecycle 会报“缺少生命周期记录”。
+  const runJson = loadJson(join(run.runDir, 'run.json')) as Dict;
+  const ledger = runJson['artifacts'] as Dict[];
+  for (const [name, hash] of [
+    [MANIFEST, manifest['content_hash']],
+    [EXECUTION, execution['content_hash']],
+  ] as const) {
+    const entry = ledger.find(
+      (item) => item['path'] === `artifacts/${name}`,
+    );
+    assert.ok(entry, `${name} 必须登记到 run.json.artifacts`);
+    assert.equal(entry['status'], 'approved');
+    assert.equal(entry['content_hash'], hash);
+  }
 });
 
 test('approval before review keeps the review input hash stable', async (t) => {

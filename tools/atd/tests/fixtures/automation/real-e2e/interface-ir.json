@@ -1,0 +1,27 @@
+{
+  "artifact_id": "IFIR-REAL-E2E",
+  "artifact_type": "interface_ir",
+  "schema_version": "1.0",
+  "project_id": "PROJ-E2E",
+  "task_id": "TASK-E2E",
+  "source_refs": [{ "source": "openapi", "path": "docs/openapi.yaml" }],
+  "created_by": "test-fixture",
+  "created_at": "2026-12-06T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+  "status": "draft",
+  "quality_status": "pending",
+  "document_id": "orders-api",
+  "document_version": "v1",
+  "interfaces": [
+    {
+      "id": "IF-ORDERS-CREATE",
+      "path": "/api/orders",
+      "method": "POST",
+      "operation_id": "createOrder",
+      "parameters": [],
+      "responses": ["201"],
+      "source_refs": [{ "source": "openapi", "path": "docs/openapi.yaml#/paths" }]
+    }
+  ]
+}

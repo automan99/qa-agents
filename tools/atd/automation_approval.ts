@@ -17,9 +17,10 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import type { AutomationProfile } from './automation_profile.js';
-import { isDict, loadJson, writeJsonAtomic } from './common.js';
+import { isDict, loadJson, utcNow, writeJsonAtomic } from './common.js';
 import {
   automationArtifactHash,
+  recordLedgerEntry,
   transitionAutomationArtifact as transition,
 } from './lifecycle.js';
 import type { AutomationArtifactKind } from './lifecycle.js';
@@ -167,7 +168,14 @@ export function approveAutomationArtifacts(
         'passed',
       );
       writeJsonAtomic(entry.path, updated);
+      // 与通用生命周期一样登记 run.json 台账；否则 verify-lifecycle 会因
+      // approved 产物缺少生命周期记录而误报。
+      recordLedgerEntry(run, updated, `artifacts/${entry.spec.file}`);
       approved.push(entry.spec.file);
+    }
+    if (pending.length > 0) {
+      run['updated_at'] = utcNow();
+      writeJsonAtomic(join(runDir, 'run.json'), run);
     }
     return { approved, blockers };
   });

@@ -82,6 +82,10 @@ export const ANCILLARY_FILES = new Set([
   // 的状态链，也不使用通用 content_hash 封套。放入 artifacts/ 时必须跳过
   // 通用生命周期校验，否则 publish 之后的 verify-lifecycle 必然误报。
   'publish-record.json',
+  // 静态校验与执行预检报告同样是运行级审计附件：`status` 表达 pass/fail，
+  // 不是 lifecycle 状态，content_hash 也排除 created_at 等易变字段。
+  'code-validation-report.json',
+  'preflight-report-ir.json',
 ]);
 
 export const SCHEMAS_DIR = join(repoRoot(), 'schemas');
@@ -184,6 +188,37 @@ export type AutomationArtifactKind =
   | 'execution_report'
   | 'automation_review_report'
   | 'automation_coverage';
+
+/** artifact_type → owning 哈希口径；未登记的类型继续使用通用封套口径。 */
+const AUTOMATION_HASH_KINDS: Record<string, AutomationArtifactKind> = {
+  code_manifest: 'code_manifest',
+  execution_report_ir: 'execution_report',
+  automation_review_report: 'automation_review_report',
+  automation_coverage_ir: 'automation_coverage',
+};
+
+/**
+ * 按产物族重算 content_hash：自动化产物使用 owning 模块口径，其他产物使用
+ * 通用信封口径。`verifyLifecycle` 必须走这里，否则 code-manifest /
+ * execution-report / coverage 在审批后必然被通用口径误报。
+ */
+export function verifyArtifactContentHash(artifact: Dict): string[] {
+  const artifactType = pyStr(valueOr(artifact, 'artifact_type', ''));
+  const kind = AUTOMATION_HASH_KINDS[artifactType];
+  const expected =
+    kind === undefined
+      ? computeContentHash(artifact)
+      : automationArtifactHash(kind, artifact);
+  const actual = valueOr(artifact, 'content_hash', null);
+  if (actual !== expected) {
+    const artifactId = valueOr(artifact, 'artifact_id', '<unknown>');
+    return [
+      `${pyStr(artifactId)}：content_hash 不匹配` +
+        `（存储值 ${pyRepr(actual)}，期望值 ${pyRepr(expected)}）`,
+    ];
+  }
+  return [];
+}
 
 /** 自动化产物必须使用所属模块的 content_hash 口径，不能统一用通用信封口径。 */
 export function automationArtifactHash(
@@ -490,6 +525,21 @@ function updateLedger(run: Dict, artifact: Dict, relativePath: string): void {
   signLedger(run);
 }
 
+/**
+ * 把已落盘的产物登记进 run.json 的生命周期台账。
+ *
+ * 调用方必须已持有 `runLock`，并在登记后自行写回 run.json；本函数只修改
+ * 传入的内存对象（含 HMAC 签名），不取锁，避免同进程重入死锁。自动化审批
+ * 需要在同一个锁内同时写产物与台账，因此不能复用 `transitionArtifactInRun`。
+ */
+export function recordLedgerEntry(
+  run: Dict,
+  artifact: Dict,
+  relativePath: string,
+): void {
+  updateLedger(run, artifact, relativePath);
+}
+
 function isInside(parent: string, child: string): boolean {
   const relative = child.slice(parent.length);
   if (!child.startsWith(parent)) return false;
@@ -708,7 +758,7 @@ export function verifyLifecycle(
         continue;
       }
       if (status !== 'draft' || strict) {
-        for (const error of verifyContentHash(data)) {
+        for (const error of verifyArtifactContentHash(data)) {
           errors.push(`${name}: ${error}`);
         }
       }

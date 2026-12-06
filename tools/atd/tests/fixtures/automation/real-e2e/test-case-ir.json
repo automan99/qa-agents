@@ -1,0 +1,115 @@
+{
+  "artifact_id": "TCIR-REAL-E2E",
+  "artifact_type": "test_case_ir",
+  "schema_version": "2.0",
+  "project_id": "PROJ-E2E",
+  "task_id": "TASK-E2E",
+  "source_refs": [{ "source": "prd", "path": "docs/prd.md" }],
+  "created_by": "test-fixture",
+  "created_at": "2026-12-06T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+  "status": "draft",
+  "quality_status": "pending",
+  "test_cases": [
+    {
+      "case_id": "TC-E2E-001",
+      "title": "create order",
+      "module": "order",
+      "priority": "P3",
+      "test_type": "functional",
+      "design_method": "equivalence-partitioning",
+      "objective": "verify order creation",
+      "preconditions": ["user logged in"],
+      "test_data": [{ "orderId": "ORDER-001" }],
+      "steps": ["submit order"],
+      "expected_results": ["order created"],
+      "postconditions": ["order persisted"],
+      "environment": ["local"],
+      "pass_fail_criteria": ["201 returned"],
+      "requirement_ids": ["REQ-ORDER-1"],
+      "test_point_ids": ["TP-ORDER-1"],
+      "coverage_obligation_ids": [],
+      "coverage_evidence": [],
+      "quality_self_check": {},
+      "source_refs": [{ "source": "prd", "path": "docs/prd.md" }],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft",
+      "automation_bindings": {
+        "preconditions": ["1. ENV-LOGIN"],
+        "steps": ["1. OPS-01", "2. OPS-02"],
+        "postconditions": ["1. CHK-01"]
+      },
+      "interface_refs": [
+        { "operation_id": "createOrder", "method": "POST", "path": "/api/orders" }
+      ]
+    },
+    {
+      "case_id": "TC-E2E-002",
+      "title": "read order",
+      "module": "order",
+      "priority": "P3",
+      "test_type": "functional",
+      "design_method": "equivalence-partitioning",
+      "objective": "verify order retrieval",
+      "preconditions": ["user logged in"],
+      "test_data": [{ "orderId": "ORDER-002" }],
+      "steps": ["read order"],
+      "expected_results": ["order returned"],
+      "postconditions": ["order unchanged"],
+      "environment": ["local"],
+      "pass_fail_criteria": ["200 returned"],
+      "requirement_ids": ["REQ-ORDER-2"],
+      "test_point_ids": ["TP-ORDER-2"],
+      "coverage_obligation_ids": [],
+      "coverage_evidence": [],
+      "quality_self_check": {},
+      "source_refs": [{ "source": "prd", "path": "docs/prd.md" }],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft",
+      "automation_bindings": {
+        "preconditions": ["1. ENV-LOGIN"],
+        "steps": ["1. OPS-01"],
+        "postconditions": ["1. CHK-01"]
+      },
+      "interface_refs": [
+        { "operation_id": "createOrder", "method": "POST", "path": "/api/orders" }
+      ]
+    },
+    {
+      "case_id": "TC-E2E-003",
+      "title": "cancel order",
+      "module": "order",
+      "priority": "P3",
+      "test_type": "functional",
+      "design_method": "equivalence-partitioning",
+      "objective": "verify order cancellation",
+      "preconditions": ["user logged in"],
+      "test_data": [{ "orderId": "ORDER-003" }],
+      "steps": ["cancel order"],
+      "expected_results": ["order cancelled"],
+      "postconditions": ["order marked cancelled"],
+      "environment": ["local"],
+      "pass_fail_criteria": ["200 returned"],
+      "requirement_ids": ["REQ-ORDER-3"],
+      "test_point_ids": ["TP-ORDER-3"],
+      "coverage_obligation_ids": [],
+      "coverage_evidence": [],
+      "quality_self_check": {},
+      "source_refs": [{ "source": "prd", "path": "docs/prd.md" }],
+      "version": 1,
+      "change_status": "NEW",
+      "status": "draft",
+      "automation_bindings": {
+        "preconditions": ["1. ENV-LOGIN"],
+        "steps": ["1. OPS-02"],
+        "postconditions": ["1. CHK-01"]
+      },
+      "interface_refs": [
+        { "operation_id": "createOrder", "method": "POST", "path": "/api/orders" }
+      ]
+    }
+  ]
+}

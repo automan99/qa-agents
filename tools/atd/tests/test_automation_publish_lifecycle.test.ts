@@ -114,6 +114,27 @@ test('publish adds no lifecycle errors to the producing run', async (t) => {
   );
 });
 
+test('verify-lifecycle checks approved automation artifacts with owning hashes', async (t) => {
+  // 审批后的 code-manifest / execution-report / coverage 使用 owning 哈希口径，
+  // 且已登记 run.json 台账；通用信封校验会把它们误报为哈希不匹配或缺少记录。
+  const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });
+  const verified = verifyLifecycle(run.runDir);
+  const errors = verified.errors as string[];
+  for (const name of [
+    'code-manifest.json',
+    'execution-report-ir.json',
+    'automation-review-report.json',
+    'automation-coverage-ir.json',
+    'code-validation-report.json',
+  ]) {
+    assert.equal(
+      errors.some((error) => error.includes(name)),
+      false,
+      `${name}: ${errors.join('; ')}`,
+    );
+  }
+});
+
 test('contract baseline is blocked by default', async (t) => {
   const run = await sealedContractRun(t);
   assert.equal(run.manifest['assurance_scope'], 'contract');
