@@ -6,6 +6,7 @@ import type {
 } from '../../api/types';
 import { Badge } from '../../ui/Badge';
 import { Card } from '../../ui/Card';
+import { Spinner } from '../../ui/Spinner';
 import { DecisionsPanel } from './DecisionsPanel';
 import {
   formatTime,
@@ -17,6 +18,8 @@ export interface RunOverviewViewProps {
   status: RunStatus;
   overview?: RunOverviewData;
   basePath?: string;
+  loading?: boolean;
+  error?: string | null;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -108,7 +111,31 @@ function CurrentStageCard({
   );
 }
 
-function ExecutionCard({ overview }: { overview?: RunOverviewData }) {
+function ExecutionCard({
+  overview,
+  loading,
+  error,
+}: {
+  overview?: RunOverviewData;
+  loading?: boolean;
+  error?: string | null;
+}) {
+  if (error) {
+    return (
+      <Card title="执行与报告">
+        <p role="alert" className="text-sm text-[var(--danger)]">
+          {error}
+        </p>
+      </Card>
+    );
+  }
+  if (loading) {
+    return (
+      <Card title="执行与报告">
+        <Spinner label="加载运行概览" />
+      </Card>
+    );
+  }
   const execution = overview?.execution;
   if (!execution) {
     return (
@@ -355,20 +382,44 @@ export function RunOverviewView({
   status,
   overview,
   basePath = '',
+  loading = false,
+  error = null,
 }: RunOverviewViewProps) {
+  const warnings = overview?.warnings ?? [];
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <div className="space-y-4">
-        <CurrentStageCard status={status} basePath={basePath} />
-        <ExecutionCard overview={overview} />
-      </div>
-      <div className="space-y-4">
-        <ArtifactSummaryCard
-          status={status}
-          overview={overview}
-          basePath={basePath}
-        />
-        <DecisionsPanel status={status} />
+    <div className="space-y-4">
+      {warnings.length > 0 ? (
+        <div
+          role="status"
+          className="rounded-[var(--radius)] border border-[var(--warning)] bg-[var(--warning-soft)] px-4 py-3 text-sm"
+        >
+          <p className="font-medium">运行概览有 {warnings.length} 条警告</p>
+          <ul className="mt-1 space-y-1 text-xs">
+            {warnings.map((warning) => (
+              <li key={warning} className="break-words">
+                {warning}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-4">
+          <CurrentStageCard status={status} basePath={basePath} />
+          <ExecutionCard
+            overview={overview}
+            loading={loading}
+            error={error}
+          />
+        </div>
+        <div className="space-y-4">
+          <ArtifactSummaryCard
+            status={status}
+            overview={overview}
+            basePath={basePath}
+          />
+          <DecisionsPanel status={status} />
+        </div>
       </div>
     </div>
   );

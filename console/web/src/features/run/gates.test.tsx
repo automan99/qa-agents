@@ -81,4 +81,21 @@ describe('RunGatesView', () => {
     renderWithProviders(<RunGatesView projectId="P1" runId="RUN-1" />);
     expect(await screen.findByText('暂无门禁信息')).toBeInTheDocument();
   });
+
+  it('keeps gate warnings visible when there are no gate rows', async () => {
+    server.use(
+      http.get('/api/runs/P1/RUN-1/gates', () =>
+        HttpResponse.json({
+          items: [],
+          coverage: null,
+          warnings: ['G3.json: Unexpected end of JSON input'],
+        }),
+      ),
+    );
+    renderWithProviders(<RunGatesView projectId="P1" runId="RUN-1" />);
+    expect(
+      await screen.findByText(/G3\.json: Unexpected end of JSON input/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('暂无门禁信息')).not.toBeInTheDocument();
+  });
 });

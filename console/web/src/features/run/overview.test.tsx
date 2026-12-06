@@ -72,4 +72,45 @@ describe('RunOverviewView', () => {
     );
     expect(screen.getByText('本次运行还没有执行报告')).toBeInTheDocument();
   });
+
+  it('shows overview warnings instead of hiding them', () => {
+    renderWithProviders(
+      <RunOverviewView
+        status={STATUS}
+        overview={{
+          ...OVERVIEW,
+          execution: null,
+          warnings: ['execution-report-ir.json: invalid JSON'],
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(/execution-report-ir\.json: invalid JSON/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('本次运行还没有执行报告')).toBeInTheDocument();
+  });
+
+  it('shows a load error instead of the empty-report state', () => {
+    renderWithProviders(
+      <RunOverviewView
+        status={STATUS}
+        overview={undefined}
+        error="运行概览加载失败"
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('运行概览加载失败');
+    expect(
+      screen.queryByText('本次运行还没有执行报告'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('does not show the empty-report state while loading', () => {
+    renderWithProviders(
+      <RunOverviewView status={STATUS} overview={undefined} loading />,
+    );
+    expect(screen.getByText('加载运行概览')).toBeInTheDocument();
+    expect(
+      screen.queryByText('本次运行还没有执行报告'),
+    ).not.toBeInTheDocument();
+  });
 });

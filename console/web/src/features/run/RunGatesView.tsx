@@ -195,7 +195,7 @@ export function RunGatesView({ projectId, runId }: RunGatesViewProps) {
   const items = query.data?.items ?? [];
   const coverage = query.data?.coverage ?? null;
   const warnings = query.data?.warnings ?? [];
-  if (items.length === 0 && coverage === null) {
+  if (items.length === 0 && coverage === null && warnings.length === 0) {
     return (
       <EmptyState
         title="暂无门禁信息"

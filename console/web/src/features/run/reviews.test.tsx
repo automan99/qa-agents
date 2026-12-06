@@ -336,6 +336,38 @@ describe('RunReviewView', () => {
     expect(await screen.findByText('TC-001')).toBeInTheDocument();
   });
 
+  it('defaults to the pending stage instead of an approved older stage', async () => {
+    const approvedRequirement = requirementReview({
+      review_id: 'REV-REQ',
+      status: 'approved',
+      active: true,
+    });
+    const openCases = review({
+      review_id: 'REV-TC',
+      status: 'open',
+      active: true,
+    });
+    server.use(
+      http.get('/api/runs/P1/RUN-1/reviews', () =>
+        HttpResponse.json({
+          items: [approvedRequirement, openCases],
+          errors: [],
+        }),
+      ),
+      http.get('/api/runs/P1/RUN-1/reviews/:reviewId', ({ params }) =>
+        HttpResponse.json(
+          params.reviewId === 'REV-REQ' ? approvedRequirement : openCases,
+        ),
+      ),
+      testCasesHandler([testCase('TC-001', '登录成功返回会话')]),
+    );
+
+    renderReview();
+
+    expect(await screen.findByText(/评审 · 用例/)).toBeInTheDocument();
+    expect(await screen.findByText('TC-001')).toBeInTheDocument();
+  });
+
   it('filters review items to the selected tree node', async () => {
     server.use(
       ...reviewsHandler(() => review()),

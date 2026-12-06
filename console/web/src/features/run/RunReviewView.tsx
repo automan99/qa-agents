@@ -151,7 +151,9 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
     ? reviews.filter((item) => item.active)
     : reviews;
   const [chosenStage, setChosenStage] = useState<HitlStage | null>(null);
-  const stage = chosenStage ?? firstActiveStage(activeReviews) ?? 'cases';
+  const pendingStage = firstActiveStage(activeReviews.filter(isActive));
+  const stage =
+    chosenStage ?? pendingStage ?? firstActiveStage(activeReviews) ?? 'cases';
   const stageReviews = activeReviews.filter((item) => item.stage === stage);
   const candidate = stageReviews.find(isActive) ?? stageReviews[0] ?? null;
   const historyReviews = hasActiveFlags

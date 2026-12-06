@@ -147,6 +147,9 @@ export function RunDetailPage() {
       (item) => item.id === status.dag,
     ) ?? null;
   const requirement = overviewQuery.data?.requirement ?? null;
+  const overviewError = overviewQuery.isError
+    ? errorMessage(overviewQuery.error)
+    : null;
   const resumeCommand = `继续运行 ${status.run_id}。run 目录：${status.runDir}`;
 
   async function copyResumeCommand(): Promise<void> {
@@ -212,6 +215,8 @@ export function RunDetailPage() {
                 status={status}
                 overview={overviewQuery.data}
                 basePath={basePath}
+                loading={overviewQuery.isPending}
+                error={overviewError}
               />
             }
           />
@@ -222,6 +227,8 @@ export function RunDetailPage() {
                 status={status}
                 overview={overviewQuery.data}
                 basePath={basePath}
+                loading={overviewQuery.isPending}
+                error={overviewError}
               />
             }
           />
