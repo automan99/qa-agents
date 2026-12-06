@@ -21,7 +21,18 @@
 - 所有产品 API 都要求 `x-atd-token`；相对路径经安全校验，拒绝 `..` 和符号链接逃逸。
 - P0 不做入库 / promotion；`draftCount` / `publishedCount` / `linkedRun` 为 `null`，页面显示
   「未知 / 未关联」。
-- 内容区全宽；默认首页暂为运行列表，P1 会切到工作台。
+- 内容区全宽；默认首页是工作台。
+
+## 工作台与运行信号
+
+- 默认首页 `/workbench`；工作台聚合跨运行的待评审、待决策、失败门禁，以及进行中、最近完成和仓库健康。
+- 服务端 `GET /api/workbench`；`GET /api/runs` 每行带 `signals`（待评审 / 待决策 / 失败门禁与合并计数）。
+- 工具面只读批量命令：`node tools/atd/cli.js run-status-batch --root <productRoot>/.atd --json`。
+  控制台缓存 5–10 秒，不逐运行 spawn。
+- 待办口径：待评审 = `pending_reviews`；待决策 = `decisions.status === 'open'`；失败门禁 =
+  `gates` 中 `fail/failed/blocked`。
+- 运行列表默认按项目分组，可切平铺；支持项目 / 状态 / DAG / 阶段 / 只看有待办筛选与运行 ID / 项目搜索。
+  不提供控制台新建运行。
 
 ## 规则来源与写入
 
