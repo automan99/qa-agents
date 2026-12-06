@@ -13,6 +13,7 @@ import { GuidePage } from '../features/guide';
 import { ProductPage, RequirementPage } from '../features/product';
 import { AgentsCatalogPage, SkillsCatalogPage } from '../features/assets';
 import { SettingsPage } from '../features/settings';
+import { WorkbenchPage } from '../features/workbench';
 
 const emptyOverview = {
   productRoot: '/product',
@@ -39,6 +40,16 @@ const emptyOverview = {
   warnings: [],
 };
 
+const emptyWorkbench = {
+  inbox: [],
+  running: [],
+  completed: [],
+  health: { items: [], warnings: [] },
+  counts: { pending: 0, running: 0, completed: 0, uncommitted: 0 },
+  generatedAt: '2026-12-06T00:00:00Z',
+  warnings: [],
+};
+
 function renderUi(ui: ReactElement, route = '/') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -62,8 +73,9 @@ describe('app routes and shell', () => {
     ).toBeInTheDocument();
   });
 
-  it('redirects / to the run list and opens the product page from the sidebar', async () => {
+  it('lands on the workbench and opens the product page from the sidebar', async () => {
     server.use(
+      http.get('/api/workbench', () => HttpResponse.json(emptyWorkbench)),
       http.get('/api/product/overview', () =>
         HttpResponse.json(emptyOverview),
       ),
@@ -71,8 +83,13 @@ describe('app routes and shell', () => {
     renderUi(<App />, '/');
 
     expect(
-      await screen.findByRole('heading', { name: '运行列表' }),
+      await screen.findByRole('heading', { name: '工作台' }),
     ).toBeInTheDocument();
+    const sidebar = screen.getByRole('navigation', { name: '主导航' });
+    expect(
+      within(sidebar).getByRole('link', { name: '工作台' }),
+    ).toHaveAttribute('aria-current', 'page');
+
     fireEvent.click(screen.getByRole('link', { name: '产品' }));
     expect(
       await screen.findByRole('heading', { name: '产品' }),
@@ -93,6 +110,7 @@ describe('app routes and shell', () => {
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
     const dialog = screen.getByRole('dialog', { name: '命令面板' });
     expect(within(dialog).queryByText('产物库')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('工作台')).toBeInTheDocument();
     expect(within(dialog).getByText('产品')).toBeInTheDocument();
     expect(within(dialog).getByText('设置')).toBeInTheDocument();
 
@@ -125,6 +143,7 @@ describe('app routes and shell', () => {
     expect(typeof SkillsCatalogPage).toBe('function');
     expect(typeof ProductPage).toBe('function');
     expect(typeof RequirementPage).toBe('function');
+    expect(typeof WorkbenchPage).toBe('function');
     expect(typeof SettingsPage).toBe('function');
     expect(typeof ArtifactsPanel).toBe('function');
   });

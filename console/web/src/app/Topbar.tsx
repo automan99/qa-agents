@@ -7,6 +7,7 @@ interface TopbarProps {
 }
 
 function pageLabel(pathname: string): string {
+  if (pathname.startsWith('/workbench')) return '工作台';
   if (pathname.startsWith('/product/requirement')) return '需求详情';
   if (pathname.startsWith('/product')) return '产品';
   if (pathname.startsWith('/runs/')) return '运行详情';

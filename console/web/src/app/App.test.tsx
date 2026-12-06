@@ -10,7 +10,7 @@ function renderApp() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/']}>
+      <MemoryRouter initialEntries={['/runs']}>
         <App />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -30,6 +30,7 @@ describe('App shell', () => {
       expect(within(sidebar).getByText(label)).toBeInTheDocument();
     }
     expect(within(sidebar).getByText('产品')).toBeInTheDocument();
+    expect(within(sidebar).getByText('工作台')).toBeInTheDocument();
   });
 
   it('defaults to dark and toggles to light', () => {

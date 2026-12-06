@@ -2,6 +2,7 @@ import {
   BookOpen,
   Compass,
   Layers,
+  LayoutDashboard,
   ListChecks,
   Play,
   Settings2,
@@ -25,6 +26,7 @@ const GROUPS: NavGroup[] = [
   {
     label: '工作',
     items: [
+      { to: '/workbench', label: '工作台', icon: LayoutDashboard },
       { to: '/runs', label: '运行', icon: Play },
       { to: '/product', label: '产品', icon: Layers },
     ],

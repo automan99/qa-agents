@@ -23,7 +23,7 @@ function NotFoundPage() {
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/runs" replace />} />
+      <Route path="/" element={<Navigate to="/workbench" replace />} />
       <Route path="/workbench" element={<WorkbenchPage />} />
       <Route path="/guide" element={<GuidePage />} />
       <Route path="/runs" element={<RunListPage />} />

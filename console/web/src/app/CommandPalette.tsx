@@ -8,6 +8,7 @@ export interface PaletteRoute {
 }
 
 export const PALETTE_ROUTES: PaletteRoute[] = [
+  { id: 'workbench', label: '工作台', path: '/workbench' },
   { id: 'runs', label: '运行', path: '/runs' },
   { id: 'product', label: '产品', path: '/product' },
   { id: 'agents', label: 'Agent', path: '/agents' },
