@@ -9,6 +9,10 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 
 import { buildAutomationChangeSet } from './automation_change.js';
 import {
+  seedPreservedCode,
+  seedRunManifestFromBaseline,
+} from './automation_seed.js';
+import {
   ValueError,
   loadJson,
   pyJsonDumps,
@@ -124,6 +128,21 @@ export function planIncrementalAutomation(
     throw new ValueError(`codeRoot 必须位于 runDir 内：${codeRoot}`);
   }
 
+  // ---- 计划与代码清单 ----
+  const planPath = join(runDir, 'artifacts', 'automation-plan-ir.json');
+  const plan = loadJson(planPath);
+
+  const baselinePlan = loadJson(
+    join(baselineDir, 'artifacts', 'automation-plan-ir.json'),
+  );
+  const baselineManifest = loadJson(
+    join(baselineDir, 'artifacts', 'code-manifest.json'),
+  );
+  // 生产种子：fresh init-run 没有 run-local 清单，先从封存基线复制。必须在
+  // 构建变更集与计算 runHashes 之前完成，否则变更集构建和未变用例判定都会
+  // 缺少本次运行的代码清单。
+  const runManifest = seedRunManifestFromBaseline(runDir, baselineDir);
+
   // ---- 变更集：优先读取，缺失时按基线/新运行构建 ----
   const requestedChangeSetPath =
     options.changeSetPath !== undefined
@@ -138,21 +157,6 @@ export function planIncrementalAutomation(
     changeSetPath = built.changeSetPath;
     changeSet = built.changeSet;
   }
-
-  // ---- 计划与代码清单 ----
-  const planPath = join(runDir, 'artifacts', 'automation-plan-ir.json');
-  const plan = loadJson(planPath);
-
-  const baselinePlan = loadJson(
-    join(baselineDir, 'artifacts', 'automation-plan-ir.json'),
-  );
-  const baselineManifest = loadJson(
-    join(baselineDir, 'artifacts', 'code-manifest.json'),
-  );
-  const runManifestPath = join(runDir, 'artifacts', 'code-manifest.json');
-  const runManifest = existsSync(runManifestPath)
-    ? loadJson(runManifestPath)
-    : {};
 
   const cases = isDict(changeSet['cases']) ? changeSet['cases'] : {};
   const added = sortedUnique(asStringArray(cases['added']));
@@ -211,6 +215,38 @@ export function planIncrementalAutomation(
   shards.sort(compareByShardId);
 
   preserved.sort(compareByCaseId);
+
+  // 生产种子：把保留用例与未映射代码资产（如 conftest.py）从基线复制进本次
+  // 运行。E-C-G1 会按运行清单比对全部 unaffected 文件的磁盘哈希，因此不能只
+  // 复制与用例绑定的文件；受影响文件由脚手架重写，移除文件由脚手架删除。
+  const affectedArtifacts = new Set(
+    affectedItems
+      .map((item) => nonEmptyString(item['code_artifact']))
+      .filter((artifact): artifact is string => artifact !== null),
+  );
+  const removedArtifacts = new Set(removedCode);
+  const seedEntries: Dict[] = [...preserved];
+  const seededArtifacts = new Set(
+    preserved
+      .map((entry) => nonEmptyString(entry['code_artifact']))
+      .filter((artifact): artifact is string => artifact !== null),
+  );
+  for (const artifact of asDictArray(baselineManifest['artifacts'])) {
+    const path = nonEmptyString(artifact['path']);
+    if (
+      path === null ||
+      seededArtifacts.has(path) ||
+      affectedArtifacts.has(path) ||
+      removedArtifacts.has(path)
+    ) {
+      continue;
+    }
+    seedEntries.push({
+      code_artifact: path,
+      content_hash: nonEmptyString(artifact['content_hash']),
+    });
+  }
+  seedPreservedCode(runDir, baselineDir, codeRoot, seedEntries);
 
   const affectedCodeCount = sortedUnique(
     affectedItems

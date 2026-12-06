@@ -124,6 +124,35 @@ const e3 = requirePass(
 )
 gates.E_G3 = e3.gate || 'E-G3'
 
+phase('E 预审批')
+const preApproval = requirePass(
+  parseJson(
+    await ask(
+      'E-pre-approval',
+      `${common}\n调用 atd_approve_automation_artifacts --run-dir ${runDir} --phase pre-review，` +
+        `按 owning hash 口径批准 code-manifest（E-G2）与 execution-report（E-G3）。` +
+        `批准会在写评审报告之前冻结评审输入哈希，顺序不能调换。` +
+        `返回 {"status":"pass|fail","blockers":[]}。`,
+    ),
+  ),
+  'E pre-review 审批',
+)
+gates.E_PRE_APPROVAL = preApproval.status || 'pass'
+
+phase('E 覆盖台账')
+requirePass(
+  parseJson(
+    await ask(
+      'E-coverage',
+      `${common}\n调用 atd_build_automation_coverage --run-dir ${runDir}，` +
+        `在写评审报告之前生成 automation-coverage-ir.json；` +
+        `E-G4 与 post-review 审批都要求该产物存在。` +
+        `成功时返回 {"status":"pass"}，失败时返回 {"status":"fail","blockers":[...]}。`,
+    ),
+  ),
+  'E build-automation-coverage',
+)
+
 if (reviewEnabled) {
   phase('E11 评审')
   const e4 = requirePass(
@@ -145,7 +174,7 @@ if (reviewEnabled) {
 }
 
 notes.push(
-  'E3.5 environment-profile 尚未接入工具平面。approve-automation-artifacts、E-G5、seal-automation-baseline 与 publish-automation-code 均已实现为 CLI；本顺序工作流当前执行到 E11/E-G4，E10 失败归因未单独编排，E-G5 封存与发布需显式运行对应 CLI。',
+  'E3.5 environment-profile 尚未接入工具平面。本顺序工作流已编排 pre-review 审批与覆盖台账（E11 之前），当前执行到 E11/E-G4；post-review 审批、E-G5 封存（seal-automation-baseline）与 publish-automation-code 发布仍需显式运行对应 CLI，E10 失败归因未单独编排。',
 )
 
 return {

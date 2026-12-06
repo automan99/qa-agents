@@ -229,6 +229,9 @@ node --import tsx tools/atd/cli.ts publish-automation-code \
   `assurance_open`）；默认打印记录路径与状态，`--json` 输出完整记录。
 - 退出码：`0` 记录状态为 `published`；`1` 为 `publish_failed` 或执行错误（含
   未显式允许的 contract 基线）。
+- 写目标前被拒绝的发布（如未显式允许的 contract 基线、路径越界、基线被篡改）
+  不写 `publish-record.json`、不触碰目标仓库，但会在 `logs/audit.jsonl` 追加
+  `automation_publish_refused` 事件（含 `target_writes: false`）。
 - 门禁（含 E-G5/E-C-G5）不会自动发布；发布必须显式调用本命令。
 
 ## 示例：完整自动化链

@@ -26,6 +26,7 @@ import { userInfo } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { AUTOMATION_BASELINE_MANIFEST } from './automation_baseline.js';
+import { appendEvent } from './audit.js';
 import {
   isDict,
   loadJson,
@@ -388,14 +389,35 @@ export function publishAutomationCode(
   const runDir = resolve(options.runDir);
   const baselineDir = resolve(options.baselineDir);
   const targetRoot = resolve(options.targetRoot);
-  return runLock(runDir, () =>
-    publishLocked(
-      runDir,
-      baselineDir,
-      targetRoot,
-      options.force === true,
-      options.dryRun === true,
-      options.allowContract === true,
-    ),
-  );
+  try {
+    return runLock(runDir, () =>
+      publishLocked(
+        runDir,
+        baselineDir,
+        targetRoot,
+        options.force === true,
+        options.dryRun === true,
+        options.allowContract === true,
+      ),
+    );
+  } catch (error) {
+    // 拒绝发布（如未显式 `--allow-contract` 的契约基线、路径越界、基线被篡改）
+    // 在写目标之前抛出，不会留下 publish-record。审计日志必须记录这次拒绝，
+    // 否则发布阻断不可追溯；refusal 明确标记没有发生目标写入。
+    try {
+      appendEvent(runDir, {
+        event: 'automation_publish_refused',
+        phase: 'publish',
+        baseline_dir: baselineDir,
+        target_root: targetRoot,
+        baseline_id: basename(baselineDir),
+        reason: error instanceof Error ? error.message : String(error),
+        dry_run: options.dryRun === true,
+        target_writes: false,
+      });
+    } catch {
+      /* 审计不可写时不掩盖原始发布拒绝原因 */
+    }
+    throw error;
+  }
 }

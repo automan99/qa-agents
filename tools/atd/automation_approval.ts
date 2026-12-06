@@ -82,17 +82,24 @@ function selectedSpecs(phases: ApprovalPhase): ArtifactSpec[] {
   return [...PRE_REVIEW, ...POST_REVIEW];
 }
 
-/** run.json.gates 或 gates/<gate>.json 任一为 pass 即视为门禁通过。 */
+/**
+ * 门禁通过判定：以 `gates/<gate>.json` 产物为准（它记录 input_hash 等证据），
+ * 只有门禁产物缺失时才回退 `run.json.gates`。
+ *
+ * 先看 run.json 会让“门禁产物已失败、run.json 仍是旧 pass”的运行被批准，
+ * 因此产物存在时无论 status 如何都不再回退。
+ */
 function gatePassed(runDir: string, run: Dict, gate: string): boolean {
-  const gates = run['gates'];
-  if (isDict(gates) && gates[gate] === 'pass') return true;
   const path = join(runDir, 'gates', `${gate}.json`);
-  if (!existsSync(path)) return false;
-  try {
-    return loadJson(path)['status'] === 'pass';
-  } catch {
-    return false;
+  if (existsSync(path)) {
+    try {
+      return loadJson(path)['status'] === 'pass';
+    } catch {
+      return false;
+    }
   }
+  const gates = run['gates'];
+  return isDict(gates) && gates[gate] === 'pass';
 }
 
 function readRun(runDir: string): Dict | null {

@@ -115,7 +115,7 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 - `derive-automation-design`：从 `test-case-ir.json`、Interface IR 和可选关键字注册表推导 `automation-design-ir.json` 与 `keyword-ir.json`；默认写入，`--dry-run` 只计算。
 - `plan-automation`：把能力绑定映射为确定性的代码目标、场景、环境与分片，写 `automation-plan-ir.json`。
 - `scaffold-automation`：在 run-local staging workspace（默认 `<run>/workspace/code`）生成可导入的 pytest 骨架与 `code-manifest.json`；不写入目标仓库。
-- `plan-incremental-automation`：基于 `automation-change-set` 计算增量计划（`automation-plan-incremental-ir.json`），只带出受影响用例，未变用例保留基线哈希，移除用例的代码进入 `removed_code`。
+- `plan-incremental-automation`：基于 `automation-change-set` 计算增量计划（`automation-plan-incremental-ir.json`），只带出受影响用例，未变用例保留基线哈希，移除用例的代码进入 `removed_code`；不要求手工复制，缺失 run-local 清单时从 `--baseline-dir` 的生产种子复制保留用例代码与 `code-manifest.json`。
 - `scaffold-incremental-automation`：按增量计划只重写受影响文件、保留未受影响文件及其哈希，并删除已移除用例的生成代码；必须有基线。
 - `validate-code`：静态校验生成代码（哈希、结构、危险调用、硬编码密钥、恒真断言），写 `code-validation-report.json`。
 - `check-automation-gate`：运行 `E-G1`–`E-G5` 或增量 `E-C-G1`–`E-C-G5`，写 `gates/<gate>.json` 并更新 `run.json.gates`。`E-C-G1`–`E-C-G5` 需要 `--baseline-dir`（可选 `--change-set`）；`E-G5` 不读取基线。`E-G3` 支持 `--allow-mock`/`--allow-flaky`；`E-C-G3` 的 mock 放行由 `run.json.assurance_scope` 决定。

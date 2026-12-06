@@ -86,16 +86,25 @@ test('README documents E-G5/publish as implemented plus the contract publish gua
   assert.ok(readme.includes('environment-profile'));
 });
 
-test('roadmap keeps batch-A requirements in progress after the final review', () => {
+test('roadmap records batch A and batch A.1 as complete after the real E2E', () => {
   const roadmap = readFileSync(repoPath('ROADMAP.md'), 'utf8');
+  // A.1 关闭最终评审项后，批次 A 的三条需求也应转为已完成。
   for (const id of ['R-003', 'R-005', 'R-007']) {
     assert.match(
       roadmap,
-      new RegExp(`\\| ${id} \\|[^\\n]*\\| 进行中 \\|`),
-      `${id} must stay 进行中 until batch A.1 lands`,
+      new RegExp(`\\| ${id} \\|[^\\n]*\\| 已完成 \\|`),
+      `${id} must be 已完成 after batch A.1 lands`,
     );
   }
-  // 决策日志必须记录“实现已提交、最终评审不可合并、由 A.1 关闭”。
+  for (let number = 12; number <= 25; number += 1) {
+    const id = `R-${String(number).padStart(3, '0')}`;
+    assert.match(
+      roadmap,
+      new RegExp(`\\| ${id} \\|[^\\n]*\\| 已完成 \\|`),
+      `${id} must be 已完成 after batch A.1 lands`,
+    );
+  }
+  // 决策日志必须保留历史：实现已提交、最终评审不可合并、由 A.1 关闭。
   assert.ok(
     roadmap.includes('批次 A 实现已提交'),
     'roadmap missing batch-A implementation-submitted entry',
@@ -103,5 +112,10 @@ test('roadmap keeps batch-A requirements in progress after the final review', ()
   assert.ok(
     roadmap.includes('不可合并'),
     'roadmap missing final-review not-mergeable entry',
+  );
+  assert.match(
+    roadmap,
+    /批次 A\.1[^\n]{0,40}完成/,
+    'roadmap missing batch A.1 completion entry',
   );
 });

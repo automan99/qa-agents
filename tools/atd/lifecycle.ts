@@ -221,6 +221,18 @@ function classifyArtifactByFile(
 }
 
 /**
+ * 按产物族计算应有的 content_hash：自动化产物使用 owning 模块口径，其他
+ * 产物使用通用信封口径。迁移/校验必须共用该函数，避免用错口径重封存。
+ */
+export function expectedArtifactContentHash(artifact: Dict): string {
+  const artifactType = pyStr(valueOr(artifact, 'artifact_type', ''));
+  const kind = AUTOMATION_HASH_KINDS[artifactType];
+  return kind === undefined
+    ? computeContentHash(artifact)
+    : automationArtifactHash(kind, artifact);
+}
+
+/**
  * 按产物族重算 content_hash：自动化产物使用 owning 模块口径，其他产物使用
  * 通用信封口径。`verifyLifecycle` 必须走这里，否则 code-manifest /
  * execution-report / coverage 在审批后必然被通用口径误报。

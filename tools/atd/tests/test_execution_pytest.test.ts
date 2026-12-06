@@ -342,6 +342,41 @@ test('execute scopes pytest to affected plan item selections', async (t) => {
   );
 });
 
+test('execute refuses a code artifact that escapes the code root', async (t) => {
+  const { runDir, codeRoot } = await makeDirs(t);
+  const { run } = makeRunner({ junitFixture: 'junit-mixed.xml' });
+  const adapter = new PytestLocalAdapter({ runProcess: run });
+  const items = planItems([
+    { caseId: 'TC-A1', artifact: '../outside/test_tc_a1.py' },
+  ]);
+
+  assert.throws(
+    () => adapter.execute(executeInput(runDir, codeRoot, items)),
+    /路径越界/,
+  );
+});
+
+test('execute refuses an empty selection instead of running the whole code root', async (t) => {
+  const { runDir, codeRoot } = await makeDirs(t);
+  const { run, calls } = makeRunner({ junitFixture: 'junit-mixed.xml' });
+  const adapter = new PytestLocalAdapter({ runProcess: run });
+
+  assert.throws(
+    () => adapter.execute(executeInput(runDir, codeRoot, [])),
+    /no code artifacts selected/,
+  );
+  assert.equal(
+    calls.some(
+      (call) =>
+        call.args.includes('-m') &&
+        call.args.includes('pytest') &&
+        !call.args.includes('--version'),
+    ),
+    false,
+    'pytest must not run without a selection',
+  );
+});
+
 test('execute records unmapped JUnit tests in metadata', async (t) => {
   const { runDir, codeRoot } = await makeDirs(t);
   const { run } = makeRunner({ junitFixture: 'junit-mixed.xml' });

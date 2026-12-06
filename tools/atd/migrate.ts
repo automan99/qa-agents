@@ -23,11 +23,12 @@ import {
   load_catalog,
 } from './coverage.js';
 import {
-  computeContentHash,
+  ANCILLARY_FILES,
+  expectedArtifactContentHash,
   LEDGER_KEY_ENV,
   sealArtifact,
   TRANSACTION_FILE,
-  verifyContentHash,
+  verifyArtifactContentHash,
 } from './lifecycle.js';
 import { runLock } from './locking.js';
 
@@ -41,16 +42,9 @@ export const COVERAGE_LEDGER_FILE = 'coverage-obligation-ir.json';
 export const COVERAGE_LEDGER_ARTIFACT = 'coverage_obligation_ir';
 
 export const MIGRATION_NAME = 'lifecycle-hash-v1';
-export const ANCILLARY_FILES = new Set([
-  'module-groups.json',
-  'module-plan.json',
-  'module-progress.json',
-  'change-plan.json',
-  'assembly-narrative.json',
-  'rule-conflicts.json',
-  // 与 lifecycle.ANCILLARY_FILES 保持一致：发布记录没有 lifecycle 封套。
-  'publish-record.json',
-]);
+// 单一来源：发布记录、静态校验、预检报告等附件必须与 lifecycle 的
+// ANCILLARY_FILES 完全一致，否则迁移会把附件当生命周期产物重封存。
+export { ANCILLARY_FILES };
 
 function relativePosix(parent: string, child: string): string {
   let relative = child.slice(parent.length);
@@ -245,7 +239,9 @@ export function migrate_run(runDir: string, apply = false): Obj {
         continue;
       }
 
-      const expected = computeContentHash(data);
+      // owning 口径：自动化产物的 content_hash 由所属模块计算，不能统一用
+      // 通用信封口径，否则迁移会重封存成永久不匹配的哈希。
+      const expected = expectedArtifactContentHash(data);
       let current = data['content_hash'];
       const entry = ledger[String(artifactId)];
       if (current !== expected) {
@@ -314,7 +310,7 @@ export function verify_run(runDir: string): string[] {
       continue;
     }
     if (data['artifact_type']) {
-      for (const error of verifyContentHash(data)) {
+      for (const error of verifyArtifactContentHash(data)) {
         errors.push(`${name}: ${error}`);
       }
     }

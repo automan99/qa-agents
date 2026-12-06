@@ -180,12 +180,17 @@ function verifyAutomationCodeHashes(
   const manifest = artifacts['code_manifest'];
   if (manifest === undefined) return; // 缺失已由必需产物检查报告。
   const declaredRoot = manifest['code_root'];
-  const codeRoot = resolve(
-    runDir,
+  const rootRelative =
     typeof declaredRoot === 'string' && declaredRoot.trim() !== ''
       ? declaredRoot
-      : DEFAULT_CODE_ROOT,
+      : DEFAULT_CODE_ROOT;
+  const codeRoot = safeTarget(
+    runDir,
+    rootRelative,
+    'code_root escapes run dir',
+    errors,
   );
+  if (codeRoot === null) return;
   for (const entry of list(manifest['artifacts'])) {
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
       errors.push('code-manifest entry is not an object');
@@ -197,8 +202,15 @@ function verifyAutomationCodeHashes(
       errors.push('code-manifest entry missing path');
       continue;
     }
+    const target = safeTarget(
+      codeRoot,
+      relative,
+      'code-manifest path escapes code root',
+      errors,
+    );
+    if (target === null) continue;
     const expected = row['content_hash'];
-    const actual = fileSha256(join(codeRoot, relative));
+    const actual = fileSha256(target);
     if (
       typeof expected !== 'string' ||
       expected.trim() === '' ||
@@ -280,11 +292,13 @@ function verifyAutomationBaseline(
 
   const manifest = artifacts['code_manifest'];
   const declaredRoot = manifest?.['code_root'];
-  const codeRoot = resolve(
+  const codeRoot = safeTarget(
     runDir,
     typeof declaredRoot === 'string' && declaredRoot.trim() !== ''
       ? declaredRoot
       : DEFAULT_CODE_ROOT,
+    'code_root escapes run dir',
+    errors,
   );
   for (const item of list(baseline['code_files'])) {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) {
@@ -310,7 +324,11 @@ function verifyAutomationBaseline(
         'baseline code path escapes run dir',
         errors,
       );
-    } else if (typeof relative === 'string' && relative.trim() !== '') {
+    } else if (
+      codeRoot !== null &&
+      typeof relative === 'string' &&
+      relative.trim() !== ''
+    ) {
       // 旧格式无 source_path 时，path 相对运行目录的 code root。
       target = safeTarget(
         codeRoot,

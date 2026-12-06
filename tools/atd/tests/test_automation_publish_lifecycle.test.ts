@@ -11,6 +11,7 @@ import type { TestContext } from 'node:test';
 
 import { sealAutomationBaseline } from '../automation_baseline.js';
 import { publishAutomationCode } from '../automation_publish.js';
+import { readEvents } from '../audit.js';
 import { verifyLifecycle } from '../lifecycle.js';
 import { validateArtifact } from '../validate.js';
 import { buildDeliveryRun } from './automation_delivery_helpers.js';
@@ -143,6 +144,27 @@ test('contract baseline is blocked by default', async (t) => {
     () => publishAutomationCode(publishOptions(run)),
     /contract/,
   );
+  assert.equal(
+    existsSync(join(run.runDir, 'artifacts', 'publish-record.json')),
+    false,
+  );
+  assert.equal(existsSync(run.targetRoot), false);
+});
+
+test('blocked contract publish writes an audit refusal and no target files', async (t) => {
+  const run = await sealedContractRun(t);
+
+  assert.throws(
+    () => publishAutomationCode(publishOptions(run)),
+    /contract/,
+  );
+
+  const refusal = readEvents(run.runDir).find(
+    (event) => event['event'] === 'automation_publish_refused',
+  );
+  assert.ok(refusal, 'blocked publish must leave an audit refusal record');
+  assert.equal(refusal['target_writes'], false);
+  assert.match(String(refusal['reason']), /contract/);
   assert.equal(
     existsSync(join(run.runDir, 'artifacts', 'publish-record.json')),
     false,

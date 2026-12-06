@@ -182,6 +182,31 @@ test('pre-review blocks when E-G2/E-G3 gates are not passing', async (t) => {
   assert.equal(manifest['status'], 'draft');
 });
 
+test('a failing gate artifact overrides a stale run.json pass', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });
+  resetToDraft(run.runDir, MANIFEST, 'code_manifest');
+  resetToDraft(run.runDir, EXECUTION, 'execution_report');
+
+  // run.json.gates 仍是夹具记录的 pass；新的门禁产物已经 fail。审批必须以
+  // 带 input_hash 的门禁产物为准，不能回退到陈旧的 run.json 状态。
+  writeGate(run.runDir, 'E-G2', 'fail');
+
+  const result = approveAutomationArtifacts({
+    runDir: run.runDir,
+    profile: profileOf(run.runDir),
+    phases: 'pre-review',
+  });
+  assert.ok(
+    result.blockers.includes('gate_not_pass: E-G2'),
+    result.blockers.join('; '),
+  );
+  assert.deepEqual(result.approved, []);
+  assert.equal(
+    (loadJson(artifactPath(run.runDir, MANIFEST)) as Dict)['status'],
+    'draft',
+  );
+});
+
 test('post-review blocks when the review gate is not passing', async (t) => {
   const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });
   removeGate(run.runDir, 'E-G4');

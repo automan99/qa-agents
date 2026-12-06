@@ -17,6 +17,7 @@ import {
   utcNow,
   writeTextAtomic,
 } from './common.js';
+import { safeJoinWithin } from './security.js';
 import type {
   ExecuteInput,
   ExecutionAdapter,
@@ -159,7 +160,9 @@ function pytestSelections(
   for (const item of items) {
     const artifact = normalizePathText(String(item.code_artifact ?? ''));
     if (artifact === '') continue;
-    selections.add(resolve(codeRoot, artifact));
+    // 代码产物必须是 codeRoot 内的相对路径；绝对路径或 `..` 越界直接拒绝，
+    // 不能悄悄把 pytest 指向 codeRoot 之外。
+    selections.add(safeJoinWithin(codeRoot, artifact));
   }
   return [...selections].sort();
 }
@@ -364,6 +367,16 @@ export class PytestLocalAdapter implements ExecutionAdapter {
       };
     }
 
+    // 空计划没有可执行选择项时显式报错，绝不退回 codeRoot：那会收集并执行
+    // 未受影响用例，破坏增量执行语义。
+    const selections = pytestSelections(input.codeRoot, planItems);
+    if (selections.length === 0) {
+      throw new Error(
+        'no code artifacts selected for execution: refusing to run the whole code root',
+      );
+    }
+    const targets = selections;
+
     const logDir =
       this.logDir !== null
         ? resolve(this.logDir)
@@ -373,9 +386,6 @@ export class PytestLocalAdapter implements ExecutionAdapter {
     const junitPath = join(logDir, 'junit.xml');
     const stdoutPath = join(logDir, 'stdout.log');
     const stderrPath = join(logDir, 'stderr.log');
-    const selections = pytestSelections(input.codeRoot, planItems);
-    // 空计划没有可执行选择项时退回 codeRoot，保持既有空计划行为。
-    const targets = selections.length > 0 ? selections : [input.codeRoot];
     const args = [
       '-m',
       'pytest',

@@ -166,14 +166,18 @@ export function checkAutomationInvariants(
   /* 1. code-manifest 文件哈希与磁盘一致 ---------------------------- */
   const manifest = artifacts['code_manifest'];
   const declaredRoot = isObj(manifest) ? manifest['code_root'] : undefined;
-  const codeRoot = resolve(
-    runDir,
+  const rootRelative =
     typeof declaredRoot === 'string' && declaredRoot.trim() !== ''
       ? declaredRoot
-      : join('workspace', 'code'),
+      : join('workspace', 'code');
+  const codeRoot = safeTarget(
+    runDir,
+    rootRelative,
+    'automation: code_root escapes run dir',
+    problems,
   );
   const knownArtifacts = new Set<string>();
-  if (isObj(manifest)) {
+  if (isObj(manifest) && codeRoot !== null) {
     for (const item of list(manifest['artifacts'])) {
       if (!isObj(item)) {
         problems.push('automation: code-manifest entry is not an object');
@@ -184,9 +188,16 @@ export function checkAutomationInvariants(
         problems.push('automation: code-manifest entry missing path');
         continue;
       }
+      const target = safeTarget(
+        codeRoot,
+        relative,
+        'automation: code-manifest path escapes code root',
+        problems,
+      );
+      if (target === null) continue;
       knownArtifacts.add(relative);
       const expected = item['content_hash'];
-      const actual = fileSha256(join(codeRoot, relative));
+      const actual = fileSha256(target);
       if (
         typeof expected !== 'string' ||
         expected.trim() === '' ||
@@ -383,7 +394,11 @@ export function checkAutomationInvariants(
           'automation: baseline code path escapes run dir',
           problems,
         );
-      } else if (typeof relative === 'string' && relative.trim() !== '') {
+      } else if (
+        codeRoot !== null &&
+        typeof relative === 'string' &&
+        relative.trim() !== ''
+      ) {
         target = safeTarget(
           codeRoot,
           relative,

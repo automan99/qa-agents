@@ -433,6 +433,65 @@ test('removed code outside codeRoot is refused', async (t) => {
   assert.ok(!existsSync(join(runDir, 'workspace', 'escape.py')));
 });
 
+test('fresh incremental run seeds preserved code and manifest from the baseline', async (t) => {
+  const { baselineDir } = await makeBaseline(t);
+  const runCases = clone(await loadBaselineCases());
+  patchCase(runCases, 'TC-INC-1', {
+    title: '登录成功（再次更新）',
+    steps: ['打开登录页'],
+  });
+  // 与 makeRun 不同：不复制 workspace 或 code-manifest，模拟真实的 fresh
+  // init-run 增量运行，只依赖生产种子。
+  const runDir = await makeTempDir(t, 'atd-inc-fresh-');
+  await writeCaseIr(runDir, runCases);
+  planAutomation({ runDir, projectId: PROJECT, taskId: TASK });
+
+  const manifestPath = join(runDir, 'artifacts', 'code-manifest.json');
+  assert.equal(existsSync(manifestPath), false, 'seed must happen in plan step');
+
+  const { plan } = planIncrementalAutomation({ runDir, baselineDir });
+
+  assert.deepEqual(plan['affected_case_ids'], ['TC-INC-1']);
+  const seededManifest = await loadJsonFile(manifestPath);
+  const baselineManifest = await loadJsonFile(
+    join(baselineDir, 'artifacts', 'code-manifest.json'),
+  );
+  assert.equal(seededManifest['content_hash'], baselineManifest['content_hash']);
+
+  const preserved = plan['preserved'] as Dict[];
+  assert.deepEqual(
+    preserved.map((entry) => entry['case_id']),
+    ['TC-INC-2', 'TC-INC-3', 'TC-INC-4'],
+  );
+  for (const entry of preserved) {
+    const artifact = String(entry['code_artifact']);
+    const target = join(runDir, 'workspace', 'code', artifact);
+    assert.ok(existsSync(target), `seeded preserved code missing: ${artifact}`);
+    assert.equal(sha256File(target), entry['content_hash']);
+    assert.equal(
+      await readFile(target, 'utf8'),
+      await readFile(join(baselineDir, 'workspace', 'code', artifact), 'utf8'),
+    );
+  }
+
+  // 种子后的增量脚手架可以正常保留未受影响文件并重写受影响文件。
+  const result = scaffoldIncrementalAutomation({ runDir, baselineDir });
+  const affectedPath = join(
+    runDir,
+    'workspace',
+    'code',
+    'tests',
+    'auth',
+    'test_tc_inc_1.py',
+  );
+  assert.ok(result.files.includes(affectedPath));
+  assert.equal(
+    (await loadJsonFile(manifestPath))['status'],
+    'draft',
+    'scaffold 后清单回到 draft 等待生产审批',
+  );
+});
+
 test('incremental plan validates against its schema', async (t) => {
   const { baselineDir } = await makeBaseline(t);
   const runCases = clone(await loadBaselineCases());

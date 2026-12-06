@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { verifyLifecycle } from '../lifecycle.js';
+import { expectedArtifactContentHash, computeContentHash } from '../lifecycle.js';
 import { migrateRun } from '../migrate.js';
 import { runCli, tempDir } from './helpers.js';
 
@@ -121,6 +122,66 @@ test('tampered ledgered artifact is refused', async (t) => {
   assert.ok(report['errors'].length > 0);
   const data = JSON.parse(readFileSync(path, 'utf8'));
   assert.equal(data['content_hash'], HASH);
+});
+
+test('migrate skips ancillary reports from the shared lifecycle set', async (t) => {
+  const temp = await tempDir(t);
+  const runDir = join(temp.path, 'run');
+  writeRun(runDir);
+  const reports = {
+    'code-validation-report.json': { status: 'pass', artifact_type: 'code_validation_report' },
+    'preflight-report-ir.json': { status: 'pass', artifact_type: 'preflight_report_ir' },
+  };
+  for (const [name, payload] of Object.entries(reports)) {
+    writeFileSync(
+      join(runDir, 'artifacts', name),
+      JSON.stringify({ ...payload, content_hash: HASH }),
+      'utf8',
+    );
+  }
+
+  const report = migrateRun(runDir, true);
+  assert.equal(report['status'], 'pass', JSON.stringify(report['errors']));
+  assert.deepEqual(report['actions'], []);
+  for (const name of Object.keys(reports)) {
+    const data = JSON.parse(
+      readFileSync(join(runDir, 'artifacts', name), 'utf8'),
+    );
+    assert.equal(data['content_hash'], HASH, `${name} must stay ancillary`);
+  }
+});
+
+test('migrate re-seals automation artifacts with their owning hash recipe', async (t) => {
+  const temp = await tempDir(t);
+  const runDir = join(temp.path, 'run');
+  writeRun(runDir);
+  const manifest = {
+    artifact_id: 'CM-IR-1',
+    artifact_type: 'code_manifest',
+    schema_version: '1.0',
+    project_id: 'P1',
+    task_id: 'T1',
+    source_refs: [],
+    created_by: 'legacy',
+    created_at: '2026-12-04T10:00:00Z',
+    version: 1,
+    content_hash: HASH,
+    status: 'approved',
+    quality_status: 'passed',
+    lineage: [],
+    supersedes: null,
+    code_root: 'workspace/code',
+    artifacts: [],
+  };
+  const path = join(runDir, 'artifacts', 'code-manifest.json');
+  writeFileSync(path, JSON.stringify(manifest), 'utf8');
+
+  const report = migrateRun(runDir, true);
+  assert.equal(report['status'], 'pass', JSON.stringify(report['errors']));
+  const migrated = JSON.parse(readFileSync(path, 'utf8'));
+  assert.equal(migrated['content_hash'], expectedArtifactContentHash(migrated));
+  assert.notEqual(migrated['content_hash'], computeContentHash(migrated));
+  assert.equal(verifyLifecycle(runDir)['status'], 'pass');
 });
 
 test('migrate CLI', async (t) => {

@@ -167,7 +167,8 @@ test('automation workflow notes acknowledge approval, E-G5, seal and publish', (
   const source = loadText(AUTOMATION_WORKFLOW);
   assert.equal(source.includes('尚未实现'), false);
   for (const token of [
-    'approve-automation-artifacts',
+    'atd_approve_automation_artifacts',
+    'atd_build_automation_coverage',
     'E-G5',
     'seal-automation-baseline',
     'publish-automation-code',
@@ -239,11 +240,37 @@ test('automation workflow file references the expected atd tools', () => {
     'atd_preflight_execution',
     'atd_execute_automation',
     'atd_analyze_flakes',
+    'atd_approve_automation_artifacts',
+    'atd_build_automation_coverage',
     'atd_automation_review_input',
   ]) {
     assert.ok(source.includes(name), name);
   }
   assert.ok(source.includes("provider || 'mock-pytest'"));
+});
+
+test('automation workflow orders pre-approval and coverage before the review', () => {
+  const source = loadText(AUTOMATION_WORKFLOW);
+  const position = (needle: string): number => {
+    const index = source.indexOf(needle);
+    assert.ok(index >= 0, `workflow must contain ${needle}`);
+    return index;
+  };
+
+  const execution = position('phase(\'E8-E9');
+  const preApproval = position('--phase pre-review');
+  const coverage = position('atd_build_automation_coverage');
+  const review = position('automation-review-report.json');
+  const eg4 = position('--gate E-G4');
+
+  assert.ok(execution < preApproval, 'pre-review approval must follow execution');
+  assert.ok(preApproval < review, 'pre-review approval must precede the review report');
+  assert.ok(
+    preApproval < coverage,
+    'pre-review approval must precede the coverage build',
+  );
+  assert.ok(coverage < review, 'coverage must be built before the review report');
+  assert.ok(review < eg4, 'E-G4 must run after the review report');
 });
 
 test('automation-change workflow file references the expected atd tools', () => {

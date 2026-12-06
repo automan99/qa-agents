@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
@@ -529,7 +529,7 @@ test('real product path reaches E-G5, seal, publish and verify-lifecycle', async
     );
   }
 
-  const verified = verifyLifecycle(run.runDir);
+  const verified = verifyLifecycle(run.runDir, { baselineDir });
   assert.deepEqual(verified['errors'], []);
   assert.equal(verified['status'], 'pass');
 });
@@ -630,7 +630,7 @@ test('affected-only incremental path reaches E-C-G5 without publishing', async (
     baselineDir,
   ]);
 
-  // ---- 2. 增量运行：从基线复制代码与清单，只重生成受影响用例 ----
+  // ---- 2. 增量运行：fresh init-run，由生产种子从基线复制保留代码与清单 ----
   const incrementalInput = incrementalCaseIr(baselineInput.caseIr);
   const incremental = await initRealRun(t, {
     runId: 'RUN-E2E-INC',
@@ -638,27 +638,17 @@ test('affected-only incremental path reaches E-C-G5 without publishing', async (
     caseIr: incrementalInput.caseIr,
     obligations: incrementalInput.obligations,
   });
-  await mkdir(join(incremental.runDir, 'workspace'), { recursive: true });
-  await cp(
-    join(baselineDir, 'workspace', 'code'),
-    join(incremental.runDir, 'workspace', 'code'),
-    { recursive: true },
-  );
-  await cp(
-    join(baselineDir, 'artifacts', 'code-manifest.json'),
-    join(incremental.runDir, 'artifacts', 'code-manifest.json'),
-  );
   const manifestPath = join(
     incremental.runDir,
     'artifacts',
     'code-manifest.json',
   );
-  // 种子必须是从已批准基线复制来的 approved 清单，才能证明增量路径确实
-  // 把清单从 draft 重新批准，而不是“再次批准一个已经 approved 的对象”。
+  // 种子前不存在 run-local 清单与代码；plan-incremental-automation 必须自己
+  // 从封存基线播种，不能依赖测试手工复制。
+  assert.equal(existsSync(manifestPath), false);
   assert.equal(
-    (loadJson(manifestPath) as Dict)['status'],
-    'approved',
-    '增量种子清单应来自已批准基线',
+    existsSync(join(incremental.runDir, 'workspace', 'code')),
+    false,
   );
 
   await expectCli([
@@ -693,6 +683,22 @@ test('affected-only incremental path reaches E-C-G5 without publishing', async (
     '--baseline-dir',
     baselineDir,
   ]);
+
+  // 生产种子必须从已批准基线复制 approved 清单与保留用例代码，才能证明增量
+  // 路径确实把清单从 draft 重新批准，而不是“再次批准一个 already approved 对象”。
+  const seededManifest = loadJson(manifestPath) as Dict;
+  assert.equal(seededManifest['status'], 'approved', '增量种子清单应来自已批准基线');
+  const incrementalPlan = loadJson(
+    join(incremental.runDir, INCREMENTAL_PLAN_RELATIVE),
+  ) as Dict;
+  for (const entry of incrementalPlan['preserved'] as Dict[]) {
+    assert.ok(
+      existsSync(
+        join(incremental.runDir, 'workspace', 'code', String(entry['code_artifact'])),
+      ),
+      `保留代码必须由生产种子复制：${entry['code_artifact']}`,
+    );
+  }
 
   const eg1 = await expectCliJson([
     'check-automation-gate',

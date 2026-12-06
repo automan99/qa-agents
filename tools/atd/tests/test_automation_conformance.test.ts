@@ -170,6 +170,50 @@ test('conformance rejects an empty baseline files list', async (t) => {
   );
 });
 
+test('conformance contains code-manifest paths and code_root', async (t) => {
+  for (const mutate of [
+    {
+      label: 'artifact path',
+      mutate: (manifest: Dict) => {
+        (manifest['artifacts'] as Dict[])[0]['path'] = '../escape.py';
+      },
+      expected: 'automation: code-manifest path escapes code root',
+    },
+    {
+      label: 'code_root',
+      mutate: (manifest: Dict) => {
+        manifest['code_root'] = '../outside';
+      },
+      expected: 'automation: code_root escapes run dir',
+    },
+  ] as const) {
+    const dir = await tempDir(t);
+    const copy = join(dir.path, 'AUTO-001');
+    await cp(REFERENCE, copy, { recursive: true });
+    const manifestPath = join(copy, 'artifacts', 'code-manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Dict;
+    mutate.mutate(manifest);
+    writeFileSync(
+      manifestPath,
+      JSON.stringify(manifest, null, 2) + '\n',
+      'utf8',
+    );
+
+    const result = await runScript('conformance/run_conformance.ts', [
+      '--run-dir',
+      copy,
+    ]);
+    assert.notEqual(result.status, 0, mutate.label);
+    const report = JSON.parse(result.stdout) as Dict;
+    assert.ok(
+      (report['problems'] as string[]).some((problem) =>
+        problem.includes(mutate.expected),
+      ),
+      `${mutate.label}: ${(report['problems'] as string[]).join('; ')}`,
+    );
+  }
+});
+
 test('conformance rejects a tampered baseline code_files entry', async (t) => {
   const dir = await tempDir(t);
   const copy = join(dir.path, 'AUTO-001');

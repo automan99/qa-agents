@@ -19,7 +19,7 @@ export const AUTOMATION_PROMPT_FILES = {
 export const AUTOMATION_WORKFLOW_META = {
   name: 'atd-automation',
   description:
-    '运行 ATD 自动化设计、生成、执行与评审流水线（E1–E9、E11，门禁 E-G1–E-G4；E10 失败归因未单独编排，E12/E-G5 封存与发布经 CLI）。',
+    '运行 ATD 自动化设计、生成、执行、审批与评审流水线（E1–E9、E11，门禁 E-G1–E-G4；E10 失败归因未单独编排，E12/E-G5 封存与发布经 CLI）。',
   whenToUse:
     '当首次测试设计已批准，需要生成自动化代码、执行并完成自动化评审时使用。',
   phases: [
@@ -27,6 +27,8 @@ export const AUTOMATION_WORKFLOW_META = {
     { title: 'E3-E4 规划与脚手架' },
     { title: 'E5-E7 代码生成与静态校验' },
     { title: 'E8-E9 预检与执行' },
+    { title: 'E 预审批' },
+    { title: 'E 覆盖台账' },
     { title: 'E11 评审' },
   ],
 }

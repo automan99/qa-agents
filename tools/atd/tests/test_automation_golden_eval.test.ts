@@ -158,6 +158,42 @@ test('golden eval rejects an artifact that no longer matches the sealed baseline
   );
 });
 
+test('golden eval contains code-manifest paths and code_root', async (t) => {
+  for (const mutate of [
+    {
+      label: 'artifact path',
+      mutate: (manifest: Dict) => {
+        (manifest['artifacts'] as Dict[])[0]['path'] = '../escape.py';
+      },
+      expected: 'code-manifest path escapes code root',
+    },
+    {
+      label: 'code_root',
+      mutate: (manifest: Dict) => {
+        manifest['code_root'] = '../outside';
+      },
+      expected: 'code_root escapes run dir',
+    },
+  ] as const) {
+    const dir = await tempDir(t);
+    const copy = join(dir.path, 'AUTO-001');
+    await cp(REFERENCE, copy, { recursive: true });
+    const manifestPath = join(copy, 'artifacts', 'code-manifest.json');
+    const manifest = loadJson(manifestPath) as Dict;
+    mutate.mutate(manifest);
+    writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
+    const result = evaluateSample('AUTO-001', copy, THRESHOLDS, 'automation');
+    assert.equal(result['status'], 'fail', mutate.label);
+    assert.ok(
+      (result['errors'] as string[]).some((error) =>
+        error.includes(mutate.expected),
+      ),
+      `${mutate.label}: ${(result['errors'] as string[]).join('; ')}`,
+    );
+  }
+});
+
 test('golden eval requires the sealed baseline manifest', async (t) => {
   const dir = await tempDir(t);
   const copy = join(dir.path, 'AUTO-001');

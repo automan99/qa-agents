@@ -7,6 +7,7 @@
 import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
+import { seedRunManifestFromBaseline } from './automation_seed.js';
 import {
   canonicalJson,
   loadJson,
@@ -124,6 +125,10 @@ export function buildAutomationChangeSet(
 ): AutomationChangeResult {
   const runDir = resolve(options.runDir);
   const baselineDir = resolve(options.baselineDir);
+
+  // fresh 增量运行没有 run-local 清单；在生产入口播种，使变更集能按基线哈希
+  // 判定未变用例，而不是要求调用方手工复制 code-manifest.json。
+  seedRunManifestFromBaseline(runDir, baselineDir);
 
   // 先读取全部六个产物：任一缺失都立即失败，避免半套输入产生误导性变更集。
   const baselineCasesIr = requireArtifact(baselineDir, 'test-case-ir.json', '基线');
