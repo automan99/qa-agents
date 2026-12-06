@@ -4,6 +4,7 @@ import type {
   ArtifactEntry,
   CapabilitiesView,
   DecisionRecord,
+  GateView,
   HitlConfig,
   ProductCaseDetail,
   ProductCaseSummary,
@@ -21,6 +22,7 @@ import type {
   RuleView,
   RunEvent,
   RunListItem,
+  RunOverviewView,
   RunStatus,
   SettingsView,
   StrategyView,
@@ -47,6 +49,20 @@ export function getRun(
   runId: string,
 ): Promise<RunStatus & { runDir: string }> {
   return apiGet(runPath(projectId, runId));
+}
+
+export function getRunGates(
+  projectId: string,
+  runId: string,
+): Promise<GateView> {
+  return apiGet(`${runPath(projectId, runId)}/gates`);
+}
+
+export function getRunOverview(
+  projectId: string,
+  runId: string,
+): Promise<RunOverviewView> {
+  return apiGet(`${runPath(projectId, runId)}/overview`);
 }
 
 export function getDecisions(

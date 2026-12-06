@@ -637,3 +637,88 @@ export interface ProductOverview {
   requirements: RequirementSummary[];
   warnings: string[];
 }
+
+export interface GateDetailView {
+  id: string;
+  status: string;
+  checked_at: string | null;
+  blockers: string[];
+  warnings: string[];
+}
+
+export interface CoverageObligationRowView {
+  id: string;
+  coverageItem: string;
+  riskLevel: string;
+  status: string;
+  testPointIds: string[];
+  testCaseIds: string[];
+}
+
+export interface CoverageSummaryView {
+  counts: {
+    covered: number;
+    waived: number;
+    notApplicable: number;
+    uncovered: number;
+    pending: number;
+    stale: number;
+  };
+  items: CoverageObligationRowView[];
+}
+
+export interface GateView {
+  items: GateDetailView[];
+  coverage: CoverageSummaryView | null;
+  warnings: string[];
+}
+
+export interface ExecutionModuleSummaryView {
+  name: string;
+  total: number;
+  passed: number;
+  failed: number;
+}
+
+export interface ExecutionFailureView {
+  caseId: string;
+  message: string | null;
+}
+
+export interface ExecutionSummaryView {
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  error: number;
+  blocked: number;
+  passRate: number;
+  coverageRate: number | null;
+  modules: ExecutionModuleSummaryView[];
+  failures: ExecutionFailureView[];
+  reportPaths: string[];
+  startedAt: string | null;
+  finishedAt: string | null;
+  durationMs: number;
+}
+
+export interface TestPointSummaryView {
+  total: number;
+  covered: number;
+  notApplicable: number;
+  uncovered: number;
+}
+
+export interface RequirementRefView {
+  path: string;
+  name: string;
+}
+
+export interface RunOverviewView {
+  execution: ExecutionSummaryView | null;
+  testPoints: TestPointSummaryView | null;
+  testCaseCount: number | null;
+  automationFileCount: number | null;
+  requirement: RequirementRefView | null;
+  warnings: string[];
+}
