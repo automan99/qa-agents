@@ -75,6 +75,12 @@
 | R-023 | change-set 数组校验 | `cases.added/changed` 非数组时 `invalid_change_set`，不得静默收窄 | P1 | 已完成 | R-015 | malformed change set 阻断 E-C-G3/G4；补测试 |
 | R-024 | 真实端到端测试 | `init-run → derive → gates → 审批 → E-G5 → seal → publish → verify-lifecycle`，禁止直改 status | P1 | 已完成 | R-012–R-020 | 一条真实链路测试通过；不使用 fixture 伪造 `approved` |
 | R-025 | DAG/文档一致 | 修正 `automation.yaml`/workflow 中「E-G5/发布未实现」、E-C-G5 节点、workflow meta phases 等过期描述 | P2 | 已完成 | R-012–R-024 | DAG notes、meta、README 与代码一致 |
+| R-026 | 自动化实现统一 | 以 A.1 分支为自动化 canonical，退役 main 的并行模块（旧 `automation_change_gates` / `automation_baseline` / `automation_publish` 实现），统一模块与 schema | P0 | 待排期 | A.1 分支 | 只保留一套自动化实现；无重复模块；全链路测试通过 |
+| R-027 | 保留 main 非重叠能力 | 保留 main 的 `environment_profile`、`case_set_manifest`、`keyword_registry`、console workbench/product | P0 | 待排期 | 无 | 这些能力在整合后仍可用；console 测试通过 |
+| R-028 | CLI/schema/工具注册整合 | 合并两套 CLI 命令、schema（`publish-record-ir` vs `publish-record`、`automation-baseline-ir` vs `automation-baseline-manifest`）和 DSH 工具表/计数 | P0 | 待排期 | R-026 | 命令无重复/无缺失；`test_dsh_tool_count` 通过；schema 兼容 |
+| R-029 | conformance 合并 | 把 main 的 `automation_invariants` 与 A.1 的 `run_conformance` 自动化分支合成一条权威路径 | P1 | 待排期 | R-026 | AUTO-001 conformance pass；检查不重复、不互相矛盾 |
+| R-030 | main 工作树治理 | 整合前由 main 所有者提交/清理未提交的 console workbench / `versions.lock` 改动 | P0 | 待排期 | 无 | main worktree clean；整合分支从干净 commit 开始 |
+| R-031 | 合入 main 全链路复验 | 在整合分支跑全量、E2E、conformance、golden、console 测试，再合入 main | P0 | 待排期 | R-026–R-030 | 全绿；真实 E2E；console 构建/测试通过；最终评审 clean |
 
 ## 三、建议交付批次
 
@@ -87,8 +93,9 @@
 | C. 环境基础 | R-004 | 为后续真实场景预留统一环境建模（R-006 已取消） |
 | D. 文档与收敛 | R-008、R-010 | 文档同步与编排收尾（R-009 已取消），可穿插进行 |
 | A.1 可信闭环修复 | R-012–R-024（R-025 可穿插） | 关闭最终评审的 4 Critical + 12 Important，使批次 A 的真实产品路径可合并 |
+| A.2 main 整合 | R-026–R-031 | 把 A.1 的自动化 canonical 与 main 的并行自动化/控制台能力合成一条可合入 main 的实现 |
 
-> 批次 A.1 必须先于任何「批次 A 已完成」的对外声明；A.1 通过真实 `init-run → … → publish → verify-lifecycle` 端到端测试后才可合并。**2026-12-06：A.1 已通过该端到端测试，批次 A 可合并。**
+> 批次 A.1 必须先于任何「批次 A 已完成」的对外声明；A.1 通过真实 `init-run → … → publish → verify-lifecycle` 端到端测试后才可合并。**2026-12-06：A.1 已通过该端到端测试；但 main 上存在并行的自动化/控制台实现，直接合并产生 20+ 冲突，合并已中止。需先做 A.2 整合，A.1 才可合入 main。**
 
 建议先做 **批次 A**：E1–E11 已经能跑，但「验证完怎么交付、变更怎么回归」还没闭环；补完后自动化才是可交付能力。批次 B 与 A 独立，可并行启动。
 
@@ -197,3 +204,5 @@
 | 2026-12-06 | 批次 A 最终评审：不可合并 | R-003/R-005/R-007 转为进行中；A.1 范围 R-012–R-025 | 4 Critical：正常入口无法启用 automation；无生产审批路径；`--gate` 可绕过；增量工作流非增量。另有覆盖证据/发布/路径等 12 Important |
 | 2026-12-06 | E-G3 assurance mock 守卫缺口转为后续项 | R-011（批次 A 之外） | E-G3 直通 `--allow-mock`，`assurance_scope=assurance` 时仍可放行 mock；后续按 `run.json.assurance_scope` 收口并补回归测试 |
 | 2026-12-06 | 批次 A.1 修复完成，批次 A 可合并 | R-003/R-005/R-007、R-012–R-025 已完成 | 生产入口/profile、自动化审批、门禁防绕过、增量执行与生产种子、发布守卫/拒绝审计、路径包含、DAG/文档一致均落地；R-024 真实 E2E（含 `verifyLifecycle({ baselineDir })`）通过 |
+| 2026-12-06 | A.1 最终评审通过；本地合并 main 冲突中止 | R-026–R-031；main 改动已恢复 | main 有并行的 `automation_baseline`/`automation_publish`/`automation_change_gates` 与 console workbench；A.1 分支 `fix/hitl-low-risk` @ `0e43129` 保留，未合并、未推送 |
+| 2026-12-06 | A.2：以 A.1 为自动化 canonical | R-026–R-031 | 保留 main 的 `environment_profile`/`case_set_manifest`/`keyword_registry`/console；统一模块、schema、CLI 与工具注册 |
