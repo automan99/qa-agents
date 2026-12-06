@@ -187,6 +187,8 @@ test('workbench aggregates inbox, running, completed, and health', async () => {
   assert.equal(gate?.tone, 'danger');
   assert.match(gate?.reason ?? '', /G3/);
   assert.equal(gate?.href, '/runs/P1/RUN-1/gates');
+  const decision = view.inbox.find((item) => item.kind === 'decision');
+  assert.equal(decision?.href, '/runs/P1/RUN-1/overview');
   const review = view.inbox.find((item) => item.kind === 'review');
   assert.equal(review?.href, '/runs/P1/RUN-1/review');
 
