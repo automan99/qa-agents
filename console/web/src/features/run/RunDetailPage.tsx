@@ -1,29 +1,43 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { getRun } from '../../api/endpoints';
-import { ArtifactsPanel } from '../artifacts';
+import {
+  Link,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router-dom';
+import {
+  getCapabilities,
+  getRun,
+  getRunOverview,
+} from '../../api/endpoints';
 import { Badge } from '../../ui/Badge';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
 import { PageHeader } from '../../ui/PageHeader';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
-import { RunAgentsView } from './RunAgentsView';
+import { copyText } from '../product/copy';
+import { RunArtifactsView } from './RunArtifactsView';
+import { RunGatesView } from './RunGatesView';
 import { RunLogsView } from './RunLogsView';
+import { RunOverviewView } from './RunOverviewView';
 import { RunReviewView } from './RunReviewView';
-import { RunStageView } from './RunStageView';
+import { StageRibbon } from './StageRibbon';
 import { formatTime, statusLabel, statusTone } from './status';
 import { useDecisionEvents } from './useDecisionEvents';
 import { useReviewEvents } from './useReviewEvents';
 
-const TAB_IDS = ['stage', 'review', 'agents', 'artifacts', 'logs'];
+const TAB_IDS = ['overview', 'review', 'artifacts', 'gates', 'logs'];
 
-const BASE_TABS = [
-  { id: 'stage', label: '阶段' },
-  { id: 'agents', label: '代理' },
-  { id: 'artifacts', label: '产物' },
-  { id: 'logs', label: '日志' },
-];
+function isFailedGate(status: string | undefined): boolean {
+  return ['fail', 'failed', 'blocked', 'error'].includes(
+    (status ?? '').toLowerCase(),
+  );
+}
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) {
@@ -41,6 +55,16 @@ export function RunDetailPage() {
     queryFn: () => getRun(projectId, runId),
     enabled: Boolean(projectId && runId),
   });
+  const overviewQuery = useQuery({
+    queryKey: ['run-overview', projectId, runId],
+    queryFn: () => getRunOverview(projectId, runId),
+    enabled: Boolean(projectId && runId),
+  });
+  const capabilitiesQuery = useQuery({
+    queryKey: ['capabilities'],
+    queryFn: getCapabilities,
+  });
+  const [copied, setCopied] = useState(false);
   useDecisionEvents(projectId, runId);
   useReviewEvents(projectId, runId);
 
@@ -80,29 +104,58 @@ export function RunDetailPage() {
   const rest = location.pathname.startsWith(basePath)
     ? location.pathname.slice(basePath.length)
     : '';
-  const segment = rest.split('/').filter(Boolean)[0] ?? 'stage';
-  const activeTab = TAB_IDS.includes(segment) ? segment : 'stage';
+  const segment = rest.split('/').filter(Boolean)[0] ?? 'overview';
+  if (segment === 'stage' || segment === 'agents') {
+    return <Navigate to={`${basePath}/overview`} replace />;
+  }
+  const activeTab = TAB_IDS.includes(segment) ? segment : 'overview';
 
-  const hitl = status.hitl;
-  const hitlEnabled = Boolean(
-    hitl &&
-      (hitl.requirement ||
-        hitl.strategy ||
-        hitl.test_points ||
-        hitl.cases),
-  );
   const pendingReviews = status.pending_reviews?.length ?? 0;
-  const showReviewTab = hitlEnabled || (status.reviews?.length ?? 0) > 0;
-  const tabs = showReviewTab
-    ? [
-        BASE_TABS[0],
-        {
-          id: 'review',
-          label: pendingReviews > 0 ? `评审 ${pendingReviews}` : '评审',
-        },
-        ...BASE_TABS.slice(1),
-      ]
-    : BASE_TABS;
+  const failedGates = Object.values(status.gates ?? {}).filter(
+    isFailedGate,
+  ).length;
+  const tabs = [
+    { id: 'overview', label: '概览' },
+    {
+      id: 'review',
+      label:
+        pendingReviews > 0 ? (
+          <>
+            评审 <Badge tone="warning">{pendingReviews}</Badge>
+          </>
+        ) : (
+          '评审'
+        ),
+    },
+    { id: 'artifacts', label: '产物' },
+    {
+      id: 'gates',
+      label:
+        failedGates > 0 ? (
+          <>
+            门禁 <Badge tone="danger">{failedGates}</Badge>
+          </>
+        ) : (
+          '门禁'
+        ),
+    },
+    { id: 'logs', label: '日志' },
+  ];
+
+  const pipeline =
+    capabilitiesQuery.data?.pipelines.find(
+      (item) => item.id === status.dag,
+    ) ?? null;
+  const requirement = overviewQuery.data?.requirement ?? null;
+  const resumeCommand = `继续运行 ${status.run_id}。run 目录：${status.runDir}`;
+
+  async function copyResumeCommand(): Promise<void> {
+    const ok = await copyText(resumeCommand);
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    }
+  }
 
   return (
     <div className="min-w-0">
@@ -115,11 +168,34 @@ export function RunDetailPage() {
           </span>
         }
         actions={
-          <Badge tone={statusTone(status.state)}>
-            {statusLabel(status.state)}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={statusTone(status.state)}>
+              {statusLabel(status.state)}
+            </Badge>
+            {requirement ? (
+              <Link
+                to={`/product/requirement?path=${encodeURIComponent(
+                  requirement.path,
+                )}`}
+                className="inline-flex h-9 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--text)] hover:bg-[var(--surface-muted)]"
+              >
+                打开需求
+              </Link>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                void copyResumeCommand();
+              }}
+              className="inline-flex h-9 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-[12px] text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              {copied ? '已复制' : '复制继续命令'}
+            </button>
+          </div>
         }
       />
+
+      <StageRibbon status={status} pipeline={pipeline} />
 
       <Tabs
         tabs={tabs}
@@ -129,8 +205,26 @@ export function RunDetailPage() {
 
       <div className="mt-4 min-w-0">
         <Routes>
-          <Route index element={<RunStageView status={status} />} />
-          <Route path="stage" element={<RunStageView status={status} />} />
+          <Route
+            index
+            element={
+              <RunOverviewView
+                status={status}
+                overview={overviewQuery.data}
+                basePath={basePath}
+              />
+            }
+          />
+          <Route
+            path="overview"
+            element={
+              <RunOverviewView
+                status={status}
+                overview={overviewQuery.data}
+                basePath={basePath}
+              />
+            }
+          />
           <Route
             path="review"
             element={
@@ -138,15 +232,19 @@ export function RunDetailPage() {
             }
           />
           <Route
-            path="agents"
+            path="artifacts"
             element={
-              <RunAgentsView projectId={projectId} runId={runId} />
+              <RunArtifactsView
+                projectId={projectId}
+                runId={runId}
+                overview={overviewQuery.data}
+              />
             }
           />
           <Route
-            path="artifacts"
+            path="gates"
             element={
-              <ArtifactsPanel projectId={projectId} runId={runId} />
+              <RunGatesView projectId={projectId} runId={runId} />
             }
           />
           <Route

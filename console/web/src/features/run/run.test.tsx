@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { fireEvent, screen } from '@testing-library/react';
 import { Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
@@ -7,10 +7,6 @@ import { server } from '../../test/msw';
 import { renderWithProviders } from '../../test/render';
 import { RunDetailPage } from './RunDetailPage';
 import { RunListPage } from './RunListPage';
-
-vi.mock('../artifacts', () => ({
-  ArtifactsPanel: () => <div>artifact panel test double</div>,
-}));
 
 const RUN_1: RunListItem = {
   projectId: 'P1',
@@ -157,24 +153,75 @@ describe('RunListPage', () => {
 });
 
 describe('RunDetailPage', () => {
-  it('renders the header and all four tab buttons', async () => {
+  it('renders the prototype tabs, stage ribbon, and header actions', async () => {
     server.use(
       http.get('/api/runs/P1/RUN-1', () =>
         HttpResponse.json({ ...runStatus(), runDir: '/tmp/run-1' }),
+      ),
+      http.get('/api/runs/P1/RUN-1/overview', () =>
+        HttpResponse.json({
+          execution: null,
+          testPoints: null,
+          testCaseCount: null,
+          automationFileCount: null,
+          requirement: { path: '交易/退款', name: '退款' },
+          warnings: [],
+        }),
+      ),
+      http.get('/api/capabilities', () =>
+        HttpResponse.json({
+          pipelines: [
+            {
+              id: 'first-design',
+              description: '',
+              phases: [
+                {
+                  id: 'A1',
+                  name: 'requirement-analysis',
+                  agent: 'a',
+                  dependsOn: [],
+                  gates: ['G1'],
+                },
+                {
+                  id: 'A5',
+                  name: 'test-point-design',
+                  agent: 'b',
+                  dependsOn: ['A1'],
+                  gates: ['G3'],
+                },
+              ],
+            },
+          ],
+          skills: [],
+          methods: [],
+          agents: [],
+          rulesSummary: { total: 0, byScope: {}, byType: {} },
+        }),
       ),
     );
 
     renderDetail('/runs/P1/RUN-1');
 
-    expect(await screen.findByRole('heading', { name: 'RUN-1' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'RUN-1' }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/DAG：first-design/)).toBeInTheDocument();
-    expect(screen.getAllByText('进行中').length).toBeGreaterThan(0);
     expect(screen.getByText(/最近更新/)).toBeInTheDocument();
-    expect(screen.getAllByText(/A5/).length).toBeGreaterThan(0);
-
-    for (const label of ['阶段', '代理', '产物', '日志']) {
-      expect(screen.getByRole('tab', { name: label })).toBeInTheDocument();
+    for (const label of ['概览', '评审', '产物', '门禁', '日志']) {
+      expect(
+        await screen.findByRole('tab', { name: label }),
+      ).toBeInTheDocument();
     }
+    expect(screen.queryByRole('tab', { name: '代理' })).not.toBeInTheDocument();
+    expect(await screen.findByText('A1 需求分析')).toBeInTheDocument();
+    expect(screen.getByText('A5 测试点设计')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '打开需求' })).toHaveAttribute(
+      'href',
+      '/product/requirement?path=%E4%BA%A4%E6%98%93%2F%E9%80%80%E6%AC%BE',
+    );
+    expect(
+      screen.getByRole('button', { name: '复制继续命令' }),
+    ).toBeInTheDocument();
   });
 
   it('routes each tab under the run path', async () => {
@@ -182,18 +229,91 @@ describe('RunDetailPage', () => {
       http.get('/api/runs/P1/RUN-1', () =>
         HttpResponse.json({ ...runStatus(), runDir: '/tmp/run-1' }),
       ),
+      http.get('/api/runs/P1/RUN-1/artifacts', () =>
+        HttpResponse.json({
+          items: [
+            {
+              key: 'test-point-ir.json',
+              file: 'test-point-ir.json',
+              artifactType: 'test_point_ir',
+              size: 1024,
+              modifiedAt: '2026-12-06T01:00:00Z',
+            },
+          ],
+        }),
+      ),
+      http.get('/api/runs/P1/RUN-1/views/test-points', () =>
+        HttpResponse.json({ kind: 'test_points', items: [] }),
+      ),
+      http.get('/api/runs/P1/RUN-1/views/test-cases', () =>
+        HttpResponse.json({ kind: 'test_cases', items: [] }),
+      ),
     );
 
     renderDetail('/runs/P1/RUN-1');
 
     fireEvent.click(await screen.findByRole('tab', { name: '产物' }));
 
+    expect(await screen.findByText('运行产物')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '产物' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('redirects the legacy stage URL to overview', async () => {
+    server.use(
+      http.get('/api/runs/P1/RUN-1', () =>
+        HttpResponse.json({ ...runStatus(), runDir: '/tmp/run-1' }),
+      ),
+      http.get('/api/capabilities', () =>
+        HttpResponse.json({
+          pipelines: [],
+          skills: [],
+          methods: [],
+          agents: [],
+          rulesSummary: { total: 0, byScope: {}, byType: {} },
+        }),
+      ),
+    );
+
+    renderDetail('/runs/P1/RUN-1/stage');
     expect(
-      await screen.findByText('artifact panel test double'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('tab', { name: '产物' }),
+      await screen.findByRole('tab', { name: '概览' }),
     ).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('redirects the removed agents URL to overview', async () => {
+    server.use(
+      http.get('/api/runs/P1/RUN-1', () =>
+        HttpResponse.json({ ...runStatus(), runDir: '/tmp/run-1' }),
+      ),
+      http.get('/api/capabilities', () =>
+        HttpResponse.json({
+          pipelines: [],
+          skills: [],
+          methods: [],
+          agents: [],
+          rulesSummary: { total: 0, byScope: {}, byType: {} },
+        }),
+      ),
+    );
+
+    renderDetail('/runs/P1/RUN-1/agents');
+    expect(
+      await screen.findByRole('tab', { name: '概览' }),
+    ).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('renders the unknown-view state for an unrecognized segment', async () => {
+    server.use(
+      http.get('/api/runs/P1/RUN-1', () =>
+        HttpResponse.json({ ...runStatus(), runDir: '/tmp/run-1' }),
+      ),
+    );
+
+    renderDetail('/runs/P1/RUN-1/nope');
+    expect(await screen.findByText('未知视图')).toBeInTheDocument();
   });
 
   it('renders the server message for a missing run (404)', async () => {

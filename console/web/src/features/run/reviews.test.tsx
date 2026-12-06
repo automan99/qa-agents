@@ -653,7 +653,7 @@ function summary(overrides: Partial<ReviewSummary> = {}): ReviewSummary {
 }
 
 describe('review entry points', () => {
-  it('shows the review tab and links pending reviews from the stage view', async () => {
+  it('shows the review tab and links pending reviews from the overview', async () => {
     server.use(
       http.get('/api/runs/P1/RUN-1', () =>
         HttpResponse.json({
@@ -670,15 +670,15 @@ describe('review entry points', () => {
       <Routes>
         <Route path="/runs/:projectId/:runId/*" element={<RunDetailPage />} />
       </Routes>,
-      { route: '/runs/P1/RUN-1/stage' },
+      { route: '/runs/P1/RUN-1/overview' },
     );
 
     expect(
       await screen.findByRole('tab', { name: /评审/ }),
     ).toBeInTheDocument();
     expect(
-      await screen.findByRole('link', { name: '去评审' }),
+      await screen.findByRole('link', { name: /去评审/ }),
     ).toHaveAttribute('href', '/runs/P1/RUN-1/review');
-    expect(screen.getByRole('heading', { name: '待评审' })).toBeInTheDocument();
+    expect(screen.getByText('产物审核')).toBeInTheDocument();
   });
 });

@@ -133,7 +133,7 @@ function inboxFor(summary: RunSignalSummary): InboxItem[] {
       phase: first?.phase ?? summary.current_phase,
       count: summary.open_decisions.length,
       reason: `有 ${summary.open_decisions.length} 个决策等你回答`,
-      href: runHref(summary.project_id, summary.run_id, 'stage'),
+      href: runHref(summary.project_id, summary.run_id, 'overview'),
       tone: blocked ? 'danger' : 'warning',
       updatedAt,
     });
@@ -149,7 +149,7 @@ function inboxFor(summary: RunSignalSummary): InboxItem[] {
       phase: summary.current_phase,
       count: summary.failed_gates.length,
       reason: `${summary.failed_gates.map((gate) => gate.gate).join('、')} 未通过`,
-      href: runHref(summary.project_id, summary.run_id, 'stage'),
+      href: runHref(summary.project_id, summary.run_id, 'gates'),
       tone: 'danger',
       updatedAt,
     });

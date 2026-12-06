@@ -15,5 +15,18 @@ export const server = setupServer(
   http.get('/api/runs/:projectId/:runId/tree', () =>
     HttpResponse.json({ kind: 'tree', type: 'test_points', roots: [] }),
   ),
+  http.get('/api/runs/:projectId/:runId/overview', () =>
+    HttpResponse.json({
+      execution: null,
+      testPoints: null,
+      testCaseCount: null,
+      automationFileCount: null,
+      requirement: null,
+      warnings: [],
+    }),
+  ),
+  http.get('/api/runs/:projectId/:runId/gates', () =>
+    HttpResponse.json({ items: [], coverage: null, warnings: [] }),
+  ),
   http.get('/api/rules', () => HttpResponse.json({ items: [] })),
 );
