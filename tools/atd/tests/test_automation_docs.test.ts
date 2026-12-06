@@ -42,17 +42,22 @@ test('README links the roadmap and command reference documents E-G5 / incrementa
   }
 });
 
-test('roadmap marks batch-A requirements complete', () => {
+test('roadmap keeps batch-A requirements in progress after the final review', () => {
   const roadmap = readFileSync(repoPath('ROADMAP.md'), 'utf8');
   for (const id of ['R-003', 'R-005', 'R-007']) {
     assert.match(
       roadmap,
-      new RegExp(`\\| ${id} \\|[^\\n]*\\| 已完成 \\|`),
-      `${id} must be 已完成`,
+      new RegExp(`\\| ${id} \\|[^\\n]*\\| 进行中 \\|`),
+      `${id} must stay 进行中 until batch A.1 lands`,
     );
   }
+  // 决策日志必须记录“实现已提交、最终评审不可合并、由 A.1 关闭”。
   assert.ok(
-    roadmap.includes('批次 A 交付完成'),
-    'roadmap missing batch-A decision log entry',
+    roadmap.includes('批次 A 实现已提交'),
+    'roadmap missing batch-A implementation-submitted entry',
+  );
+  assert.ok(
+    roadmap.includes('不可合并'),
+    'roadmap missing final-review not-mergeable entry',
   );
 });
