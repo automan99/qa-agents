@@ -127,6 +127,20 @@ const ec3 = requirePass(
 )
 gates.E_C_G3 = ec3.gate || 'E-C-G3'
 
+phase('E-C 预审批')
+const preApproval = requirePass(
+  parseJson(
+    await ask(
+      'E-C-pre-approval',
+      `${common}\n调用 atd_approve_automation_artifacts --run-dir ${runDir} --phase pre-review，` +
+        `按 owning hash 口径批准 code-manifest（E-C-G2）与 execution-report（E-C-G3）。` +
+        `返回 {"status":"pass|fail","blockers":[]}。`,
+    ),
+  ),
+  'E-C pre-review 审批',
+)
+gates.E_C_PRE_APPROVAL = preApproval.status || 'pass'
+
 if (reviewEnabled) {
   phase('E-C5 回归评审')
   const ec4 = requirePass(
@@ -149,6 +163,20 @@ if (reviewEnabled) {
 
 let sealedBaseline = null
 if (reviewEnabled) {
+  phase('E-C 后审批')
+  const postApproval = requirePass(
+    parseJson(
+      await ask(
+        'E-C-post-approval',
+        `${common}\n调用 atd_approve_automation_artifacts --run-dir ${runDir} --phase post-review，` +
+          `在 E-C-G4 之后按 owning hash 口径批准 review report 与 coverage。` +
+          `返回 {"status":"pass|fail","blockers":[]}。`,
+      ),
+    ),
+    'E-C post-review 审批',
+  )
+  gates.E_C_POST_APPROVAL = postApproval.status || 'pass'
+
   phase('E-C-G5 增量封存门禁')
   const ec5 = requirePass(
     parseJson(

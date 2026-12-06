@@ -26,6 +26,9 @@ import {
   automationGateFor,
   readAutomationProfile,
 } from './automation_profile.js';
+import { automationCoverageContentHash } from './automation_coverage.js';
+import { manifestContentHash } from './code_sync.js';
+import { executionReportContentHash } from './execution_record.js';
 import { runLock } from './locking.js';
 import { schemaForArtifact, validateArtifact } from './validate.js';
 
@@ -170,6 +173,75 @@ export function verifyContentHash(artifact: Dict): string[] {
   return [];
 }
 
+export type AutomationArtifactKind =
+  | 'code_manifest'
+  | 'execution_report'
+  | 'automation_review_report'
+  | 'automation_coverage';
+
+/** 自动化产物必须使用所属模块的 content_hash 口径，不能统一用通用信封口径。 */
+export function automationArtifactHash(
+  kind: AutomationArtifactKind,
+  artifact: Dict,
+): string {
+  switch (kind) {
+    case 'code_manifest':
+      return manifestContentHash(artifact);
+    case 'execution_report':
+      return executionReportContentHash(artifact);
+    case 'automation_coverage':
+      return automationCoverageContentHash(artifact);
+    case 'automation_review_report':
+      return computeContentHash(artifact);
+  }
+}
+
+/**
+ * 自动化产物专用状态迁移：直接进入 approved，并用 owning 口径重算哈希。
+ * 通用 `transitionArtifact` 会用 `computeContentHash` 重封存，破坏
+ * code-manifest/execution-report/coverage 的既有哈希口径。
+ */
+export function transitionAutomationArtifact(
+  artifact: Dict,
+  kind: AutomationArtifactKind,
+  target: string,
+  qualityStatus?: string | null,
+): Dict {
+  if (target !== 'approved') {
+    throw new ValueError(`自动化产物只支持迁移到 approved：${target}`);
+  }
+  const current = pyStr(valueOr(artifact, 'status', null));
+  if (['published', 'superseded', 'deprecated'].includes(current)) {
+    throw new ValueError(`自动化产物当前状态不可批准：${current}`);
+  }
+  const quality = qualityStatus ?? valueOr(artifact, 'quality_status', null);
+  if (quality !== 'passed') {
+    throw new ValueError(
+      "批准要求 quality_status 为 'passed'，" + `实际为 ${pyRepr(quality)}`,
+    );
+  }
+  const currentHash = automationArtifactHash(kind, artifact);
+  const declared = valueOr(artifact, 'content_hash', null);
+  if (declared !== currentHash) {
+    throw new ValueError(
+      `自动化产物 ${kind} 的 content_hash 与所属模块口径不一致` +
+        `（存储值 ${pyRepr(declared)}，期望值 ${pyRepr(currentHash)}）`,
+    );
+  }
+  const result = deepCopyPreservingNumbers(artifact) as Dict;
+  result['status'] = 'approved';
+  result['quality_status'] = 'passed';
+  result['content_hash'] = automationArtifactHash(kind, result);
+  return result;
+}
+
+/** 这些自动化产物的哈希口径与通用 `computeContentHash` 不同，禁止通用迁移。 */
+const AUTOMATION_OWNING_HASH_TYPES = new Set([
+  'code_manifest',
+  'execution_report_ir',
+  'automation_coverage_ir',
+]);
+
 export function validateTransition(current: string, target: string): string[] {
   if (!(current in TRANSITIONS)) {
     return [`未知的当前状态：${pyRepr(current)}`];
@@ -188,6 +260,13 @@ export function transitionArtifact(
   target: string,
   qualityStatus?: string | null,
 ): Dict {
+  const artifactType = pyStr(valueOr(artifact, 'artifact_type', ''));
+  if (AUTOMATION_OWNING_HASH_TYPES.has(artifactType)) {
+    throw new ValueError(
+      `自动化产物 ${artifactType} 必须使用 approve-automation-artifacts ` +
+        '按所属模块口径批准；通用 transitionArtifact 会用错哈希口径',
+    );
+  }
   const current = pyStr(valueOr(artifact, 'status', null));
   const errors = validateTransition(current, target);
   if (errors.length > 0) {

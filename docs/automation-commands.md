@@ -87,6 +87,33 @@ node --import tsx tools/atd/cli.ts check-automation-gate \
   “已重新验证”，其证明来自封存基线 manifest 的哈希。`E-C-G5` 只封存新基线，
   不自动发布。
 
+## approve-automation-artifacts
+
+按各 owning 模块的 `content_hash` 口径批准自动化产物（不经过设计/变更的通用
+lifecycle 重封存）：
+
+```bash
+node --import tsx tools/atd/cli.ts approve-automation-artifacts \
+  --run-dir <run> \
+  [--phase pre-review|post-review|all] \
+  [--json]
+```
+
+- `pre-review`：批准 `code-manifest`（要求 E-G2/E-C-G2 pass）与
+  `execution-report-ir`（要求 E-G3/E-C-G3 pass），**必须在写评审报告之前**执行，
+  这样评审绑定的 `input_manifest_hash` 在批准后保持稳定。
+- `post-review`：批准 `automation-review-report` 与 `automation-coverage-ir`
+  （要求 E-G4/E-C-G4 pass），必须在 E-G4 之后、E-G5/E-C-G5 与封存之前执行。
+- 哈希口径：`code-manifest` → `manifestContentHash`；`execution-report-ir` →
+  `executionReportContentHash`；`automation-coverage-ir` →
+  `automationCoverageContentHash`；`automation-review-report` →
+  `computeContentHash`。
+- `all`（默认）依次执行两个 phase；任一 blocker 存在时不写任何产物（fail closed）。
+- 输出：`{ status: "pass"|"fail", approved: string[], blockers: string[] }`。
+- 退出码：`0` 全部批准；`1` 存在 blocker 或运行期错误。
+- 通用 `transition-artifact` 拒绝 `code_manifest`/`execution_report_ir`/
+  `automation_coverage_ir`，必须使用本命令，避免通用重封存破坏 owning 哈希。
+
 ## set-automation-profile
 
 设置/更新 `run.json` 的 `capability_profile.automation`：
@@ -158,7 +185,10 @@ node --import tsx tools/atd/cli.ts validate-code --run-dir <run> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G1 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G2 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G3 --run-dir <run> --json
+node --import tsx tools/atd/cli.ts approve-automation-artifacts --run-dir <run> --phase pre-review --json
+# 写 automation-review-report.json（绑定 automation-review-input 的哈希）
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G4 --run-dir <run> --json
+node --import tsx tools/atd/cli.ts approve-automation-artifacts --run-dir <run> --phase post-review --json
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G5 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts seal-automation-baseline --run-dir <run> --baseline-dir <baseline> --gate E-G5 --json
 node --import tsx tools/atd/cli.ts publish-automation-code --run-dir <run> --baseline-dir <baseline> --target-root <repo> --dry-run --json

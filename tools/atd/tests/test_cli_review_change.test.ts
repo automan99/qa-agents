@@ -174,8 +174,8 @@ function reviewReport(
     version: 1,
     content_hash:
       'sha256:' + 'd'.repeat(64),
-    status: 'approved',
-    quality_status: 'passed',
+    status: 'draft',
+    quality_status: 'pending',
     reviewer_role: 'independent-reviewer',
     verdict: 'pass',
     input_manifest_hash: inputManifestHash,

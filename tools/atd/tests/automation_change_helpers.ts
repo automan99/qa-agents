@@ -13,6 +13,7 @@ import { cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 
+import { approveAutomationArtifacts } from '../automation_approval.js';
 import { sealAutomationBaseline } from '../automation_baseline.js';
 import { buildAutomationChangeSet } from '../automation_change.js';
 import { checkAutomationChangeGate } from '../automation_change_gate.js';
@@ -20,6 +21,7 @@ import { buildAutomationCoverage } from '../automation_coverage.js';
 import { deriveAutomationDesign } from '../automation_design.js';
 import { planIncrementalAutomation } from '../automation_incremental.js';
 import { planAutomation } from '../automation_plan.js';
+import { readAutomationProfile } from '../automation_profile.js';
 import { automationReviewInputHash } from '../automation_review.js';
 import {
   scaffoldIncrementalAutomation,
@@ -27,6 +29,7 @@ import {
 import { syncAutomationCode } from '../code_sync.js';
 import { validateCode } from '../code_validate.js';
 import { loadJson, writeJsonAtomic } from '../common.js';
+import { computeContentHash } from '../lifecycle.js';
 import { recordExecution } from '../execution_record.js';
 import type { RawExecutionResult } from '../execution_types.js';
 import { recordGate } from '../run_state.js';
@@ -54,13 +57,6 @@ const CHANGED_CASE_ID = 'TC-ORDER-001';
 const UNCHANGED_CASE_ID = 'TC-ORDER-002';
 const REMOVED_CASE_ID = 'TC-ORDER-003';
 const ADDED_CASE_ID = 'TC-ORDER-004';
-
-const APPROVED_ARTIFACTS = [
-  'code-manifest.json',
-  'execution-report-ir.json',
-  'automation-review-report.json',
-  'automation-coverage-ir.json',
-];
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -98,8 +94,8 @@ function caseIrWith(cases: Dict[]): Dict {
     version: 1,
     content_hash:
       'sha256:1111111111111111111111111111111111111111111111111111111111111111',
-    status: 'approved',
-    quality_status: 'passed',
+    status: 'draft',
+    quality_status: 'pending',
     test_cases: cases,
   };
 }
@@ -303,13 +299,39 @@ function recordExecutionResults(
   recordExecution({ runDir, raw });
 }
 
-/** 写评审报告、构建覆盖并批准自动化产物，最后写 E-C-G1–E-C-G4 门禁。 */
+/** 写评审报告、构建覆盖，经生产审批命令批准产物并写 E-C-G1–E-C-G4 门禁。 */
 async function writeReview(
   runDir: string,
   baselineDir: string,
   incrementalPlan: Dict,
   provider: 'mock-pytest' | 'pytest-local',
 ): Promise<void> {
+  const profile = readAutomationProfile(loadJson(join(runDir, 'run.json')));
+  if (profile === null) {
+    throw new Error('fixture run.json 缺少 automation profile');
+  }
+
+  // E-C-G1–E-C-G3 必须先于 pre-review 审批产出。
+  for (const gateName of ['E-C-G1', 'E-C-G2', 'E-C-G3'] as const) {
+    const gate = checkAutomationChangeGate(gateName, {
+      runDir,
+      baselineDir,
+      allowMock: provider === 'mock-pytest',
+    });
+    writeJsonAtomic(join(runDir, 'gates', `${gateName}.json`), gate);
+    recordGate(runDir, gateName, gate.status);
+  }
+
+  // pre-review 审批在写评审前完成，评审输入哈希因此保持稳定。
+  const pre = approveAutomationArtifacts({
+    runDir,
+    profile,
+    phases: 'pre-review',
+  });
+  if (pre.blockers.length > 0) {
+    throw new Error(`pre-review 审批失败：${pre.blockers.join('; ')}`);
+  }
+
   buildAutomationCoverage({ runDir });
 
   const reviewInput = automationReviewInputHash(runDir);
@@ -320,7 +342,7 @@ async function writeReview(
     .map((item) => item['code_artifact'])
     .filter((path): path is string => typeof path === 'string');
 
-  writeJsonAtomic(join(runDir, 'artifacts', 'automation-review-report.json'), {
+  const reviewReport: Dict = {
     artifact_id: 'ARR-INCREMENTAL',
     artifact_type: 'automation_review_report',
     schema_version: '1.0',
@@ -344,29 +366,28 @@ async function writeReview(
     findings: [],
     target_artifacts: targetArtifacts,
     checked_at: FIXED_TIME,
+  };
+  reviewReport['content_hash'] = computeContentHash(reviewReport);
+  writeJsonAtomic(
+    join(runDir, 'artifacts', 'automation-review-report.json'),
+    reviewReport,
+  );
+
+  // E-C-G4 之后执行 post-review 审批（review report + coverage）。
+  const eg4 = checkAutomationChangeGate('E-C-G4', {
+    runDir,
+    baselineDir,
+    allowMock: provider === 'mock-pytest',
   });
+  writeJsonAtomic(join(runDir, 'gates', 'E-C-G4.json'), eg4);
+  recordGate(runDir, 'E-C-G4', eg4.status);
 
-  for (const name of APPROVED_ARTIFACTS) {
-    const path = join(runDir, 'artifacts', name);
-    const artifact = loadJson(path);
-    artifact['status'] = 'approved';
-    artifact['quality_status'] = 'passed';
-    writeJsonAtomic(path, artifact);
-  }
-
-  // 由变更门禁自身产生 E-C-G1–E-C-G4 结果，保证 E-C-G5 前置链与门禁口径一致。
-  for (const gateName of [
-    'E-C-G1',
-    'E-C-G2',
-    'E-C-G3',
-    'E-C-G4',
-  ] as const) {
-    const gate = checkAutomationChangeGate(gateName, {
-      runDir,
-      baselineDir,
-      allowMock: provider === 'mock-pytest',
-    });
-    writeJsonAtomic(join(runDir, 'gates', `${gateName}.json`), gate);
-    recordGate(runDir, gateName, gate.status);
+  const post = approveAutomationArtifacts({
+    runDir,
+    profile,
+    phases: 'post-review',
+  });
+  if (post.blockers.length > 0) {
+    throw new Error(`post-review 审批失败：${post.blockers.join('; ')}`);
   }
 }

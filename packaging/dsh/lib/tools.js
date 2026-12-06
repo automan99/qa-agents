@@ -1226,6 +1226,25 @@ export const TOOL_SPECS = [
     },
   },
   {
+    name: 'atd_approve_automation_artifacts',
+    description:
+      '按各 owning 模块的 content_hash 口径批准自动化产物。pre-review：code-manifest（E-G2/E-C-G2）与 execution-report（E-G3/E-C-G3），必须在写评审前执行；post-review：automation-review-report 与 automation-coverage（E-G4/E-C-G4），必须在 E-G4 之后执行。',
+    parameters: {
+      run_dir: { type: 'string', required: true, description: '运行目录' },
+      phase: {
+        type: 'string',
+        description: 'pre-review、post-review 或 all（默认）',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = ['approve-automation-artifacts', '--run-dir', args.run_dir]
+      pushOptional(argv, '--phase', args.phase)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
     name: 'atd_analyze_flakes',
     description:
       '读取 execution-report-ir 的多次 runs，按代码哈希与环境指纹判定 flaky 并写 flake-report-ir；高风险 flaky 会被 E-G3/E-G4 阻断。',

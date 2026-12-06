@@ -10,6 +10,7 @@ import { buildAutomationChangeSet } from './automation_change.js';
 import { checkAutomationChangeGate } from './automation_change_gate.js';
 import type { AutomationChangeGate } from './automation_change_gate.js';
 import { sealAutomationBaseline } from './automation_baseline.js';
+import { approveAutomationArtifacts } from './automation_approval.js';
 import { publishAutomationCode } from './automation_publish.js';
 import { buildAutomationCoverage } from './automation_coverage.js';
 import { deriveAutomationDesign, checkAutomationDesignGate } from './automation_design.js';
@@ -17,6 +18,7 @@ import { planIncrementalAutomation } from './automation_incremental.js';
 import { planAutomation } from './automation_plan.js';
 import {
   ensureAutomationProfile,
+  readAutomationProfile,
   writeAutomationProfile,
 } from './automation_profile.js';
 import {
@@ -2562,6 +2564,40 @@ function _cmd_transition_artifact(args: Args): number {
   return 0;
 }
 
+function _cmd_approve_automation_artifacts(args: Args): number {
+  try {
+    const runDir = String(args.run_dir);
+    const runPath = join(runDir, 'run.json');
+    if (!existsSync(runPath)) {
+      throw new ValueError(`缺少 run.json：${runPath}`);
+    }
+    const profile = readAutomationProfile(loadJson(runPath));
+    if (profile === null) {
+      throw new ValueError('run.json 缺少 automation profile');
+    }
+    const phase = String(args.phase ?? 'all') as
+      | 'pre-review'
+      | 'post-review'
+      | 'all';
+    const result = approveAutomationArtifacts({
+      runDir,
+      profile,
+      phases: phase,
+    });
+    // status 供 DSH 工作流的 requirePass 直接消费；blockers 仍为权威细节。
+    const output = {
+      status: result.blockers.length === 0 ? 'pass' : 'fail',
+      approved: result.approved,
+      blockers: result.blockers,
+    };
+    console.log(pyJsonDumps(output, { indent: 2 }));
+    return result.blockers.length === 0 ? 0 : 1;
+  } catch (error) {
+    console.error(`approve-automation-artifacts：${errText(error)}`);
+    return 1;
+  }
+}
+
 function _cmd_verify_lifecycle(args: Args): number {
   const result = verifyLifecycle(String(args.run_dir), {
     strict: Boolean(args.strict),
@@ -4648,6 +4684,19 @@ const COMMANDS: CliCommand[] = [
       opt('to', { required: true, choices: [...STATUSES] }),
       opt('quality-status', { choices: ['pending', 'passed', 'failed'] }),
       opt('gate'),
+    ],
+  },
+  {
+    name: 'approve-automation-artifacts',
+    help: '按 owning hash 口径批准自动化产物（pre-review/post-review/all）',
+    run: _cmd_approve_automation_artifacts,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('phase', {
+        choices: ['pre-review', 'post-review', 'all'],
+        default: 'all',
+      }),
+      opt('json', { kind: 'flag' }),
     ],
   },
   {

@@ -4,6 +4,11 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { loadJson, writeJsonAtomic } from '../common.js';
+import {
+  approveAutomationArtifacts,
+  automationArtifactHash,
+} from '../automation_approval.js';
+import { readAutomationProfile } from '../automation_profile.js';
 import { checkAutomationPublishGate } from '../automation_publish_gate.js';
 import { buildDeliveryRun } from './automation_delivery_helpers.js';
 import { runCli } from './helpers.js';
@@ -93,6 +98,8 @@ test('E-G5 blocks review hash mismatch, unapproved artifacts, and open decisions
   const manifestPath = join(artifacts, 'code-manifest.json');
   const manifest = readJson(manifestPath);
   manifest['status'] = 'draft';
+  manifest['quality_status'] = 'pending';
+  manifest['content_hash'] = automationArtifactHash('code_manifest', manifest);
   writeJsonAtomic(manifestPath, manifest);
   const unapproved = checkAutomationPublishGate({
     runDir: run.runDir,
@@ -102,8 +109,15 @@ test('E-G5 blocks review hash mismatch, unapproved artifacts, and open decisions
     unapproved.blockers.includes('artifact_not_approved: code-manifest.json'),
   );
 
-  manifest['status'] = 'approved';
-  writeJsonAtomic(manifestPath, manifest);
+  // 恢复批准：走生产审批命令，不直接写 approved。
+  const profile = readAutomationProfile(readJson(join(run.runDir, 'run.json')));
+  assert.ok(profile !== null);
+  const restored = approveAutomationArtifacts({
+    runDir: run.runDir,
+    profile,
+    phases: 'pre-review',
+  });
+  assert.deepEqual(restored.blockers, []);
 
   // 3. 存在 open decision。
   await mkdir(join(run.runDir, 'decisions'), { recursive: true });

@@ -2,7 +2,7 @@
  * 共享交付测试夹具（Task 3 起由 Task 4–10 复用）。
  *
  * 构造一个已走完 设计 → 计划 → 骨架 → 执行 → 覆盖 → 评审 的自动化 run，
- * 并预先写好 E-G3 / E-G4 门禁与已批准状态。
+ * 并通过生产审批命令（pre-review / post-review）批准产物后写 E-G5 门禁。
  *
  * ⚠️ `provider: 'pytest-local'` 分支只写入**录制好的**执行结果（provider 字段
  * 标为 `pytest-local`），不会启动 Python，也不会真的运行 pytest。它在测试里
@@ -12,18 +12,21 @@ import { copyFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 
+import { approveAutomationArtifacts } from '../automation_approval.js';
 import { deriveAutomationDesign } from '../automation_design.js';
 import { buildAutomationCoverage } from '../automation_coverage.js';
 import { planAutomation } from '../automation_plan.js';
+import { readAutomationProfile } from '../automation_profile.js';
 import { checkAutomationPublishGate } from '../automation_publish_gate.js';
 import {
   automationReviewInputHash,
   checkAutomationReviewGate,
 } from '../automation_review.js';
 import { scaffoldAutomation } from '../automation_scaffold.js';
-import { validateCode } from '../code_validate.js';
+import { checkAutomationCodeGate, validateCode } from '../code_validate.js';
 import { syncAutomationCode } from '../code_sync.js';
 import { isDict, loadJson, writeJsonAtomic } from '../common.js';
+import { computeContentHash } from '../lifecycle.js';
 import { checkExecutionGate, recordExecution } from '../execution_record.js';
 import type { RawExecutionResult } from '../execution_types.js';
 import { recordGate } from '../run_state.js';
@@ -40,12 +43,6 @@ const DESIGN_FIXTURES = repoPath(
   'automation',
   'design',
 );
-const APPROVED_ARTIFACTS = [
-  'code-manifest.json',
-  'execution-report-ir.json',
-  'automation-review-report.json',
-  'automation-coverage-ir.json',
-];
 
 export interface BuildDeliveryRunOptions {
   assuranceScope?: 'contract' | 'assurance';
@@ -131,6 +128,11 @@ export async function buildDeliveryRun(
   syncAutomationCode({ runDir });
   validateCode({ runDir });
 
+  // E-G2：代码侧门禁（pre-review 审批要求）。
+  const eg2 = checkAutomationCodeGate(runDir);
+  writeJsonAtomic(join(runDir, 'gates', 'E-G2.json'), eg2);
+  recordGate(runDir, 'E-G2', eg2.status);
+
   const plan = loadJson(join(artifactsDir, 'automation-plan-ir.json'));
   const items = Array.isArray(plan['items']) ? plan['items'].filter(isDict) : [];
   const results: RawExecutionResult['results'] = items.map((item) => ({
@@ -161,6 +163,32 @@ export async function buildDeliveryRun(
   };
   recordExecution({ runDir, raw });
 
+  // E-G3：contract 允许 mock；assurance 使用录制夹具的 pytest-local 证据。
+  const eg3 = checkExecutionGate(runDir, {
+    allowMock: assuranceScope === 'contract',
+  });
+  writeJsonAtomic(join(runDir, 'gates', 'E-G3.json'), eg3);
+  recordGate(runDir, 'E-G3', eg3.status);
+
+  const profile = readAutomationProfile(loadJson(join(runDir, 'run.json')));
+  if (profile === null) {
+    throw new Error('fixture run.json 缺少 automation profile');
+  }
+  // pre-review 审批在写评审前完成，评审输入哈希因此保持稳定。
+  // 夹具可能刻意构造“门禁未过”的场景（如 assurance + mock 证据），此时产物
+  // 必须保持未批准，不能伪造 lifecycle 状态；只有非门禁类错误才是夹具 bug。
+  const pre = approveAutomationArtifacts({
+    runDir,
+    profile,
+    phases: 'pre-review',
+  });
+  const preErrors = pre.blockers.filter(
+    (blocker) => !blocker.startsWith('gate_not_pass:'),
+  );
+  if (preErrors.length > 0) {
+    throw new Error(`pre-review 审批失败：${preErrors.join('; ')}`);
+  }
+
   buildAutomationCoverage({ runDir });
 
   const reviewInput = automationReviewInputHash(runDir);
@@ -168,7 +196,7 @@ export async function buildDeliveryRun(
     throw new Error(`评审输入缺失：${reviewInput.missing.join(', ')}`);
   }
   const reviewHash = reviewInput.hash;
-  writeJsonAtomic(reviewInput.path, {
+  const reviewReport: Dict = {
     artifact_id: 'ARR-DELIVERY',
     artifact_type: 'automation_review_report',
     schema_version: '1.0',
@@ -192,26 +220,25 @@ export async function buildDeliveryRun(
     findings: [],
     target_artifacts: items.map((item) => item['code_artifact']),
     checked_at: FIXED_TIME,
-  });
-
-  // E-G3：contract 允许 mock；assurance 使用录制夹具的 pytest-local 证据。
-  const eg3 = checkExecutionGate(runDir, {
-    allowMock: assuranceScope === 'contract',
-  });
-  writeJsonAtomic(join(runDir, 'gates', 'E-G3.json'), eg3);
-  recordGate(runDir, 'E-G3', eg3.status);
+  };
+  reviewReport['content_hash'] = computeContentHash(reviewReport);
+  writeJsonAtomic(reviewInput.path, reviewReport);
 
   const eg4 = checkAutomationReviewGate(runDir);
   writeJsonAtomic(join(runDir, 'gates', 'E-G4.json'), eg4);
   recordGate(runDir, 'E-G4', eg4.status);
 
-  // 测试夹具直接构造已批准状态；声明的内容哈希保持不变，评审哈希仍匹配。
-  for (const name of APPROVED_ARTIFACTS) {
-    const path = join(artifactsDir, name);
-    const artifact: Dict = loadJson(path);
-    artifact['status'] = 'approved';
-    artifact['quality_status'] = 'passed';
-    writeJsonAtomic(path, artifact);
+  // post-review 审批在 E-G4 之后、E-G5 之前完成。
+  const post = approveAutomationArtifacts({
+    runDir,
+    profile,
+    phases: 'post-review',
+  });
+  const postErrors = post.blockers.filter(
+    (blocker) => !blocker.startsWith('gate_not_pass:'),
+  );
+  if (postErrors.length > 0) {
+    throw new Error(`post-review 审批失败：${postErrors.join('; ')}`);
   }
 
   // E-G5：完成后写入发布门禁，供封存/发布切片直接读取（失败时如实记录）。
