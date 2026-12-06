@@ -54,6 +54,21 @@
 
 ## 工具与门禁
 
+先确认 pre-review 审批已完成，然后生成覆盖台账；`E-G4` 与 post-review 审批都要求
+`automation-coverage-ir.json` 存在：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" build-automation-coverage \
+  --run-dir "<run_dir>" \
+  --json
+```
+
+- 覆盖台账由工具平面从 `test-case-ir`、`automation-design-ir`、
+  `automation-plan-ir` 与 `code-manifest` 推导；缺失必需输入时退出码为 1，
+  先修复输入再继续。
+
+然后取得评审输入哈希：
+
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" automation-review-input \
   --run-dir "<run_dir>" \
@@ -76,6 +91,14 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
 - E-G4 校验报告结构、输入哈希一致性、`verdict`、blocker findings、P0/P1 执行结果、
   高风险 skip、flake 与覆盖义务证据。
 - E-G4 失败时报告 `blockers` 并停止；修复后重新计算输入哈希并重跑，不得把评审标记为通过。
+
+E-G4 通过后，自动化产物还需按 owning 哈希口径审批（post-review 批准 review report
+与 coverage），不得直接改 `status`：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" approve-automation-artifacts \
+  --run-dir "<run_dir>" --phase post-review --json
+```
 
 ## 交接
 

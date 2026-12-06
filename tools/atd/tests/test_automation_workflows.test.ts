@@ -218,6 +218,28 @@ test('automation-change DAG and workflow no longer claim E-C gates are unimpleme
   }
 });
 
+test('automation-change workflow orders pre-approval, coverage, review, post-approval, E-C-G5, seal', () => {
+  const source = loadText(AUTOMATION_CHANGE_WORKFLOW);
+  const position = (needle: string): number => {
+    const index = source.indexOf(needle);
+    assert.ok(index >= 0, `workflow must contain ${needle}`);
+    return index;
+  };
+
+  const preApproval = position('--phase pre-review');
+  const coverage = position('atd_build_automation_coverage');
+  const review = position('automation-review-report.json');
+  const postApproval = position('--phase post-review');
+  const ecg5 = position('--gate E-C-G5');
+  const seal = position('atd_seal_automation_baseline');
+
+  assert.ok(preApproval < coverage, 'pre-review approval must precede coverage build');
+  assert.ok(coverage < review, 'coverage must be built before the review report');
+  assert.ok(review < postApproval, 'post-review approval must follow the review');
+  assert.ok(postApproval < ecg5, 'post-review approval must precede E-C-G5');
+  assert.ok(ecg5 < seal, 'E-C-G5 must precede seal');
+});
+
 test('workflow definitions stay static and start no processes', () => {
   const self = readFileSync(new URL(import.meta.url), 'utf8');
   const sources = [

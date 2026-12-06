@@ -224,6 +224,33 @@ test('incremental profile requires E-C-G2/E-C-G3 gates', async (t) => {
   assert.deepEqual(ok.blockers, []);
 });
 
+test('approval reports automation_not_enabled for a disabled profile', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });
+  const result = approveAutomationArtifacts({
+    runDir: run.runDir,
+    profile: { ...profileOf(run.runDir), enabled: false },
+    phases: 'pre-review',
+  });
+  assert.deepEqual(result.approved, []);
+  assert.ok(result.blockers.includes('automation_not_enabled'));
+});
+
+test('post-review blocks when automation coverage is missing', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });
+  rmSync(artifactPath(run.runDir, COVERAGE), { force: true });
+
+  const result = approveAutomationArtifacts({
+    runDir: run.runDir,
+    profile: profileOf(run.runDir),
+    phases: 'post-review',
+  });
+  assert.deepEqual(result.approved, []);
+  assert.ok(
+    result.blockers.includes(`missing_artifact: ${COVERAGE}`),
+    result.blockers.join('; '),
+  );
+});
+
 test('CLI approve-automation-artifacts reports a pass status and approved files', async (t) => {
   const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });
   resetToDraft(run.runDir, MANIFEST, 'code_manifest');

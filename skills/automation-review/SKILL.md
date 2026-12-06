@@ -22,7 +22,18 @@ version: 1.0.0
 
 ## 执行
 
-1. 取得评审输入哈希：
+1. 确认 pre-review 审批已完成，生成覆盖台账（`E-G4` 与 post-review 审批都要求
+   `automation-coverage-ir.json` 存在）：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" build-automation-coverage \
+  --run-dir "<run_dir>" --json
+```
+
+覆盖台账由工具平面从 `test-case-ir`、`automation-design-ir`、
+`automation-plan-ir` 与 `code-manifest` 推导；失败时先修复输入。
+
+2. 取得评审输入哈希：
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" automation-review-input \
@@ -31,7 +42,7 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" automation-review-input \
 
 把输出的 `input_manifest_hash` 原样写入评审报告；不要自己拼哈希。
 
-2. 独立审查代码与证据，产出 `<run_dir>/artifacts/automation-review-report.json`：
+3. 独立审查代码与证据，产出 `<run_dir>/artifacts/automation-review-report.json`：
 
 ```json
 {
@@ -53,11 +64,19 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" automation-review-input \
 }
 ```
 
-3. 运行门禁：
+4. 运行门禁：
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
   --gate E-G4 --run-dir "<run_dir>"
+```
+
+5. E-G4 通过后，按 owning 哈希口径执行 post-review 审批（批准 review report 与
+   coverage），不要直接改写 `status`：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" approve-automation-artifacts \
+  --run-dir "<run_dir>" --phase post-review --json
 ```
 
 ## 评审要点

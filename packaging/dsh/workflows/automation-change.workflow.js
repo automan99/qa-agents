@@ -141,6 +141,20 @@ const preApproval = requirePass(
 )
 gates.E_C_PRE_APPROVAL = preApproval.status || 'pass'
 
+phase('E-C 覆盖台账')
+requirePass(
+  parseJson(
+    await ask(
+      'E-C-coverage',
+      `${common}\n调用 atd_build_automation_coverage --run-dir ${runDir}，` +
+        `在写评审报告之前生成 automation-coverage-ir.json；` +
+        `E-C-G4 与 post-review 审批都要求该产物存在。` +
+        `成功时返回 {"status":"pass"}，失败时返回 {"status":"fail","blockers":[...]}。`,
+    ),
+  ),
+  'E-C build-automation-coverage',
+)
+
 if (reviewEnabled) {
   phase('E-C5 回归评审')
   const ec4 = requirePass(
