@@ -95,6 +95,27 @@ function ArtifactRenderer({
   }
 }
 
+export interface ArtifactPreviewProps {
+  projectId: string;
+  runId: string;
+  kind: ArtifactRenderKind;
+  artifactKey: string;
+}
+
+/** Render one artifact with the existing read/JSON switch. */
+export function ArtifactPreview({
+  projectId,
+  runId,
+  kind,
+  artifactKey,
+}: ArtifactPreviewProps) {
+  return (
+    <RawJsonToggle projectId={projectId} runId={runId} artifactKey={artifactKey}>
+      <ArtifactRenderer kind={kind} projectId={projectId} runId={runId} />
+    </RawJsonToggle>
+  );
+}
+
 function buildRails(items: ArtifactEntry[]): Rail[] {
   return ARTIFACT_KINDS.map((def) => {
     const entries = items.filter(
