@@ -9,6 +9,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { isDict, loadJson, utcNow } from './common.js';
+import { validateAutomationCoverageReport } from './automation_coverage.js';
 import {
   automationGateFor,
   readAutomationProfile,
@@ -62,15 +63,40 @@ const APPROVED_ARTIFACTS: ReadonlyArray<readonly [string, string]> = [
   ['automation_coverage_ir', 'automation-coverage-ir.json'],
 ];
 
-/** 可替代 `verified` 的处置/人工证据；`pending` / `unresolved` 不算完成。 */
-const WAIVER_KEYS = [
+/**
+ * 可替代 `verified` 的合法豁免/人工证据。
+ *
+ * `covered` / `point_covered` 等 disposition 只是台账结论，不能反过来充当
+ * “未验证义务已经处置”的证据；必须存在显式 waiver 引用/对象，或带责任人
+ * 与时间的人工执行证据。
+ */
+const WAIVER_REF_KEYS = [
   'waiver',
   'waiver_id',
   'waiver_ref',
   'waiver_evidence',
+];
+const MANUAL_EVIDENCE_KEYS = [
   'manual_evidence',
   'manual_execution',
   'human_evidence',
+];
+const OWNER_KEYS = [
+  'responsible_person',
+  'residual_risk_owner',
+  'manual_owner',
+  'owner',
+  'executed_by',
+  'executor',
+  'approved_by',
+];
+const TIME_KEYS = [
+  'executed_at',
+  'manual_executed_at',
+  'recorded_at',
+  'approved_at',
+  'timestamp',
+  'at',
 ];
 
 function isFile(path: string): boolean {
@@ -101,21 +127,85 @@ function nonEmpty(value: unknown): boolean {
   return value !== null && value !== undefined;
 }
 
-function hasDispositionEvidence(obligation: Dict): boolean {
-  const disposition = obligation['disposition'];
-  if (typeof disposition === 'string') {
-    const value = disposition.trim().toLowerCase();
-    if (value !== '' && !['pending', 'unresolved'].includes(value)) return true;
-  } else if (nonEmpty(disposition)) {
-    return true;
+function firstNonEmptyString(record: Dict, keys: string[]): string | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim() !== '') return value;
   }
-  for (const key of WAIVER_KEYS) {
-    if (nonEmpty(obligation[key])) return true;
+  return null;
+}
+
+function firstTimestamp(record: Dict, keys: string[]): Date | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value !== 'string' || value.trim() === '') continue;
+    const parsed = Date.parse(value);
+    if (!Number.isNaN(parsed)) return new Date(parsed);
   }
-  for (const row of dictArray(obligation['evidence'])) {
-    const kind = String(row['kind'] ?? '').toLowerCase();
-    if (kind === 'manual' || kind === 'human') return true;
+  return null;
+}
+
+function approverNames(value: unknown): string[] {
+  if (typeof value === 'string') {
+    return value.trim() === '' ? [] : [value.trim()];
   }
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (item): item is string => typeof item === 'string' && item.trim() !== '',
+  );
+}
+
+function riskLevelOf(obligation: Dict): string {
+  return String(
+    obligation['risk_level'] ?? obligation['risk'] ?? '',
+  ).toUpperCase();
+}
+
+/** 合法 waiver 对象：责任人/时间/补偿性验证齐备，CRITICAL 需两名批准人。 */
+function isLegalWaiverObject(waiver: Dict, risk: string): boolean {
+  if (!nonEmpty(waiver['waiver_id'] ?? waiver['id'])) return false;
+  const approvers = approverNames(waiver['approved_by']);
+  if (approvers.length === 0) return false;
+  if (risk === 'CRITICAL' && new Set(approvers).size < 2) return false;
+  if (firstTimestamp(waiver, ['approved_at']) === null) return false;
+  if (!nonEmpty(waiver['compensating_verification'])) return false;
+  const expiresAt = firstTimestamp(waiver, ['expires_at']);
+  if (expiresAt !== null && expiresAt.getTime() <= Date.now()) return false;
+  return true;
+}
+
+function hasLegalCoverageEvidence(obligation: Dict): boolean {
+  const risk = riskLevelOf(obligation);
+
+  for (const key of WAIVER_REF_KEYS) {
+    const value = obligation[key];
+    if (isDict(value)) {
+      if (isLegalWaiverObject(value, risk)) return true;
+    } else if (typeof value === 'string' && value.trim() !== '') {
+      // 已登记 waiver 的引用；签名校验属于 waiver 工具平面。
+      return true;
+    }
+  }
+
+  for (const key of MANUAL_EVIDENCE_KEYS) {
+    const value = obligation[key];
+    if (isDict(value)) {
+      const owner = firstNonEmptyString(value, OWNER_KEYS);
+      const at = firstTimestamp(value, TIME_KEYS);
+      const detail =
+        nonEmpty(value['evidence']) ||
+        nonEmpty(value['description']) ||
+        nonEmpty(value['evidence_ref']) ||
+        nonEmpty(value['result']);
+      if (owner !== null && at !== null && detail) return true;
+    } else if (typeof value === 'string' && value.trim() !== '') {
+      // 字符串引用必须由义务本身补足责任人与时间。
+      const owner = firstNonEmptyString(obligation, OWNER_KEYS);
+      const at = firstTimestamp(obligation, TIME_KEYS);
+      if (owner !== null && at !== null) return true;
+    }
+  }
+
   return false;
 }
 
@@ -362,29 +452,41 @@ export function checkAutomationPublishGate(
   const coverage = readJsonIfFile(join(runDir, ARTIFACTS_DIR, COVERAGE));
   if (coverage === null) {
     blockers.push('missing_automation_coverage_ir');
-  } else if (assuranceScope === 'assurance') {
-    // E-C-G5：只有与受影响用例关联的义务需要在本次增量中重新核实；
-    // 未受影响义务的保障由已封存基线承担，不要求重跑。
-    const affectedCases =
-      gate === 'E-C-G5' && requiredCaseIds !== undefined
-        ? new Set(requiredCaseIds)
-        : null;
-    for (const obligation of dictArray(coverage['obligations'])) {
-      if (
-        affectedCases !== null &&
-        !obligationAffectsCases(obligation, affectedCases)
-      ) {
-        continue;
+  } else {
+    // 完整性/锚定对两种 scope 都成立：content_hash、source_refs、summary
+    // 与明细、执行/清单证据必须自洽；contract 只是不要求 verified=true。
+    const coverageIssues = validateAutomationCoverageReport(coverage, {
+      manifest: readJsonIfFile(
+        join(runDir, ARTIFACTS_DIR, 'code-manifest.json'),
+      ),
+      execution: readJsonIfFile(
+        join(runDir, ARTIFACTS_DIR, 'execution-report-ir.json'),
+      ),
+    });
+    blockers.push(...coverageIssues.map((issue) => issue.code));
+
+    if (assuranceScope === 'assurance') {
+      // E-C-G5：只有与受影响用例关联的义务需要在本次增量中重新核实；
+      // 未受影响义务的保障由已封存基线承担，不要求重跑。
+      const affectedCases =
+        gate === 'E-C-G5' && requiredCaseIds !== undefined
+          ? new Set(requiredCaseIds)
+          : null;
+      for (const obligation of dictArray(coverage['obligations'])) {
+        if (
+          affectedCases !== null &&
+          !obligationAffectsCases(obligation, affectedCases)
+        ) {
+          continue;
+        }
+        const risk = riskLevelOf(obligation);
+        if (!HIGH_RISK.has(risk) || obligation['verified'] === true) continue;
+        if (hasLegalCoverageEvidence(obligation)) continue;
+        const obligationId = String(
+          obligation['obligation_id'] ?? obligation['id'] ?? '<unknown>',
+        );
+        blockers.push(`coverage_unverified: ${obligationId}`);
       }
-      const risk = String(
-        obligation['risk_level'] ?? obligation['risk'] ?? '',
-      ).toUpperCase();
-      if (!HIGH_RISK.has(risk) || obligation['verified'] === true) continue;
-      if (hasDispositionEvidence(obligation)) continue;
-      const obligationId = String(
-        obligation['obligation_id'] ?? obligation['id'] ?? '<unknown>',
-      );
-      blockers.push(`coverage_unverified: ${obligationId}`);
     }
   }
 

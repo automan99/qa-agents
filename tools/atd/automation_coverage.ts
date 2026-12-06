@@ -186,9 +186,205 @@ export function automationCoverageContentHash(report: Dict): string {
   return sha256Text(canonicalJson(stripHashFields(report)));
 }
 
+export interface AutomationCoverageIssue {
+  code: string;
+  detail?: string;
+}
+
+export interface ValidateAutomationCoverageOptions {
+  /** 当前 code-manifest；提供时校验义务代码产物确实在册且有哈希。 */
+  manifest?: Dict | null;
+  /** 当前 execution-report-ir；提供时校验执行证据可追溯到通过的运行结果。 */
+  execution?: Dict | null;
+}
+
+function manifestHashIndex(manifest: Dict): Map<string, boolean> {
+  const index = new Map<string, boolean>();
+  for (const artifact of dictArray(manifest['artifacts'])) {
+    const path = nonEmptyString(artifact['path']);
+    if (path === null) continue;
+    index.set(path, nonEmptyString(artifact['content_hash']) !== null);
+  }
+  return index;
+}
+
+/** run_id -> 该轮通过的 case_id 集合。 */
+function passedResultIndex(execution: Dict): Map<string, Set<string>> {
+  const index = new Map<string, Set<string>>();
+  for (const run of dictArray(execution['runs'])) {
+    const runId = nonEmptyString(run['run_id']);
+    if (runId === null) continue;
+    let passed = index.get(runId);
+    if (passed === undefined) {
+      passed = new Set<string>();
+      index.set(runId, passed);
+    }
+    for (const result of dictArray(run['results'])) {
+      const caseId = nonEmptyString(result['case_id']);
+      if (caseId !== null && result['status'] === 'passed') passed.add(caseId);
+    }
+  }
+  return index;
+}
+
+/**
+ * 校验覆盖台账自身的完整性，并尽量把它锚定到当前执行/清单：
+ * - `content_hash` 必须与文件字节（按 coverage 自身口径）一致；
+ * - `source_refs` 不得为空，`obligations` 不得为空；
+ * - `summary` 必须与义务明细重算结果完全一致；
+ * - `verified=true` 必须有可追溯到通过结果的 `execution_evidence`；
+ * - `automated=true` 的 `code_artifacts` 必须出现在当前清单且有哈希。
+ *
+ * 返回稳定的 blocker 码，供 E-G5 / E-C-G5 直接写入 blockers。
+ */
+export function validateAutomationCoverageReport(
+  report: Dict,
+  options: ValidateAutomationCoverageOptions = {},
+): AutomationCoverageIssue[] {
+  const issues: AutomationCoverageIssue[] = [];
+
+  if (automationCoverageContentHash(report) !== report['content_hash']) {
+    issues.push({ code: 'coverage_content_hash_mismatch' });
+  }
+
+  const sourceRefs = report['source_refs'];
+  if (!Array.isArray(sourceRefs) || sourceRefs.length === 0) {
+    issues.push({ code: 'coverage_source_refs_missing' });
+  }
+
+  const rawObligations = report['obligations'];
+  const obligations = dictArray(rawObligations);
+  if (!Array.isArray(rawObligations) || rawObligations.length === 0) {
+    issues.push({ code: 'coverage_obligations_empty' });
+    return issues;
+  }
+
+  const summary = report['summary'];
+  const expected = automationCoverageSummaryFromObligations(obligations);
+  if (!isDict(summary) || canonicalJson(summary) !== canonicalJson(expected)) {
+    issues.push({ code: 'coverage_summary_mismatch' });
+  }
+
+  const manifestIndex =
+    options.manifest === undefined || options.manifest === null
+      ? null
+      : manifestHashIndex(options.manifest);
+  const executionIndex =
+    options.execution === undefined || options.execution === null
+      ? null
+      : passedResultIndex(options.execution);
+
+  const seen = new Set<string>();
+  obligations.forEach((obligation, position) => {
+    const obligationId = nonEmptyString(obligation['obligation_id']);
+    const label = obligationId ?? `#${position}`;
+    if (obligationId === null) {
+      issues.push({ code: `coverage_obligation_invalid: ${label}` });
+    } else if (seen.has(obligationId)) {
+      issues.push({ code: `coverage_obligation_duplicate: ${obligationId}` });
+    } else {
+      seen.add(obligationId);
+    }
+    if (normalizeRisk(obligation['risk_level']) === null) {
+      issues.push({ code: `coverage_obligation_invalid: ${label}` });
+    }
+
+    const automated = obligation['automated'] === true;
+    const verified = obligation['verified'] === true;
+    const caseIds = stringArray(obligation['case_ids']);
+    const codeArtifacts = stringArray(obligation['code_artifacts']);
+    const evidence = stringArray(obligation['execution_evidence']);
+
+    if (automated) {
+      if (codeArtifacts.length === 0) {
+        issues.push({ code: `coverage_manifest_unbound: ${label}` });
+      } else if (manifestIndex !== null) {
+        for (const artifactPath of codeArtifacts) {
+          if (manifestIndex.get(artifactPath) !== true) {
+            issues.push({ code: `coverage_manifest_unbound: ${label}` });
+            break;
+          }
+        }
+      }
+    }
+
+    if (!verified) return;
+
+    let bound = automated && caseIds.length > 0 && evidence.length > 0;
+    if (bound && executionIndex !== null) {
+      for (const entry of evidence) {
+        const separator = entry.lastIndexOf('/');
+        if (separator <= 0) {
+          bound = false;
+          break;
+        }
+        const runId = entry.slice(0, separator);
+        const caseId = entry.slice(separator + 1);
+        if (!caseIds.includes(caseId)) {
+          bound = false;
+          break;
+        }
+        if (executionIndex.get(runId)?.has(caseId) !== true) {
+          bound = false;
+          break;
+        }
+      }
+    }
+    if (!bound) {
+      issues.push({ code: `coverage_evidence_unbound: ${label}` });
+    }
+  });
+
+  return issues;
+}
+
 function ratio(numerator: number, denominator: number): number {
   if (denominator <= 0) return 1.0;
   return Math.round((numerator / denominator) * 10000) / 10000;
+}
+
+/**
+ * 从义务明细重算 summary。构建与门禁校验共用同一口径，避免“明细一套、
+ * summary 另一套”的伪造产物通过。
+ */
+export function automationCoverageSummaryFromObligations(
+  obligations: Dict[],
+): Dict {
+  const byRisk: Record<RiskLevel, { total: number; verified: number }> = {
+    CRITICAL: { total: 0, verified: 0 },
+    HIGH: { total: 0, verified: 0 },
+    MEDIUM: { total: 0, verified: 0 },
+    LOW: { total: 0, verified: 0 },
+  };
+  let designedCount = 0;
+  let automatedCount = 0;
+  let verifiedCount = 0;
+
+  for (const obligation of obligations) {
+    const risk = normalizeRisk(obligation['risk_level']) ?? 'MEDIUM';
+    const bucket = byRisk[risk];
+    bucket.total += 1;
+    if (obligation['designed'] === true) designedCount += 1;
+    if (obligation['automated'] === true) automatedCount += 1;
+    if (obligation['verified'] === true) {
+      verifiedCount += 1;
+      bucket.verified += 1;
+    }
+  }
+
+  const total = obligations.length;
+  return {
+    total,
+    designed: ratio(designedCount, total),
+    automated: ratio(automatedCount, total),
+    verified: ratio(verifiedCount, total),
+    by_risk: {
+      CRITICAL: { ...byRisk.CRITICAL },
+      HIGH: { ...byRisk.HIGH },
+      MEDIUM: { ...byRisk.MEDIUM },
+      LOW: { ...byRisk.LOW },
+    },
+  };
 }
 
 /** 最新一轮执行：按 finished_at 选择；缺失或相同时取后出现者。 */
@@ -458,15 +654,6 @@ export function buildAutomationCoverage(
   const dispositions = dispositionIndex(coverageDispositions);
 
   const obligations: Dict[] = [];
-  const byRisk: Record<RiskLevel, { total: number; verified: number }> = {
-    CRITICAL: { total: 0, verified: 0 },
-    HIGH: { total: 0, verified: 0 },
-    MEDIUM: { total: 0, verified: 0 },
-    LOW: { total: 0, verified: 0 },
-  };
-  let designedCount = 0;
-  let automatedCount = 0;
-  let verifiedCount = 0;
 
   for (const seed of seeds) {
     const caseIds = [...seed.case_ids].sort(compareStrings);
@@ -499,13 +686,6 @@ export function buildAutomationCoverage(
     const disposition =
       explicitDisposition ?? (verified ? 'covered' : 'pending');
 
-    const bucket = byRisk[seed.risk_level];
-    bucket.total += 1;
-    if (verified) bucket.verified += 1;
-    if (designed) designedCount += 1;
-    if (automated) automatedCount += 1;
-    if (verified) verifiedCount += 1;
-
     obligations.push({
       obligation_id: seed.obligation_id,
       risk_level: seed.risk_level,
@@ -523,19 +703,7 @@ export function buildAutomationCoverage(
     compareStrings(String(a['obligation_id']), String(b['obligation_id'])),
   );
 
-  const total = obligations.length;
-  const summary: Dict = {
-    total,
-    designed: ratio(designedCount, total),
-    automated: ratio(automatedCount, total),
-    verified: ratio(verifiedCount, total),
-    by_risk: {
-      CRITICAL: { ...byRisk.CRITICAL },
-      HIGH: { ...byRisk.HIGH },
-      MEDIUM: { ...byRisk.MEDIUM },
-      LOW: { ...byRisk.LOW },
-    },
-  };
+  const summary = automationCoverageSummaryFromObligations(obligations);
 
   const projectId = nonEmptyString(testCaseIr['project_id']) ?? 'unknown';
   const taskId = nonEmptyString(testCaseIr['task_id']) ?? 'unknown';
