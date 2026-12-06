@@ -31,6 +31,7 @@ import { automationCoverageContentHash } from './automation_coverage.js';
 import { manifestContentHash } from './code_sync.js';
 import { executionReportContentHash } from './execution_record.js';
 import { runLock } from './locking.js';
+import { safeJoinWithin } from './security.js';
 import { schemaForArtifact, validateArtifact } from './validate.js';
 
 export const ENVELOPE_FIELDS = new Set([
@@ -750,8 +751,14 @@ export function verifyLifecycle(
         for (const entry of files) {
           if (!isDict(entry) || !entry['path']) continue;
           const relative = pyStr(entry['path']);
+          let target: string;
+          try {
+            target = safeJoinWithin(baselineRoot, relative);
+          } catch {
+            errors.push(`基线 manifest 路径越界：${relative}`);
+            continue;
+          }
           listed.add(relative);
-          const target = join(baselineRoot, relative);
           if (!existsSync(target) || !statSync(target).isFile()) {
             errors.push(`基线 manifest 引用了缺失文件：${relative}`);
           } else if (entry['sha256'] !== sha256File(target)) {

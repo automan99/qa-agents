@@ -10,6 +10,7 @@ import { loadRunArtifacts } from '../tools/atd/artifacts.js';
 import { pyFloat, pyJsonDumps, sha256File } from '../tools/atd/common.js';
 import { evaluate_run } from '../tools/atd/evaluate.js';
 import { check_gate } from '../tools/atd/gate.js';
+import { safeJoinWithin } from '../tools/atd/security.js';
 import { schemaForArtifact, validateArtifact } from '../tools/atd/validate.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -209,6 +210,21 @@ function verifyAutomationCodeHashes(
   }
 }
 
+/** 安全拼接：越过 root 的 manifest 路径记录错误并返回 null。 */
+function safeTarget(
+  root: string,
+  relative: string,
+  label: string,
+  errors: string[],
+): string | null {
+  try {
+    return safeJoinWithin(root, relative);
+  } catch {
+    errors.push(`${label}: ${relative}`);
+    return null;
+  }
+}
+
 /**
  * 自动化运行必须锚定封存的 `automation-baseline-manifest.json`，不能把
  * `code-manifest.json` 单独当作权威：协同篡改（改代码后同步改清单哈希）
@@ -221,8 +237,9 @@ function verifyAutomationBaseline(
   runDir: string,
   artifacts: Record<string, Obj>,
   errors: string[],
+  baselineDir: string,
 ): void {
-  const baseline = readJsonIfPresent(join(runDir, BASELINE_MANIFEST));
+  const baseline = readJsonIfPresent(join(baselineDir, BASELINE_MANIFEST));
   if (baseline === null) {
     errors.push(`missing ${BASELINE_MANIFEST}`);
     return;
@@ -239,8 +256,15 @@ function verifyAutomationBaseline(
       errors.push('baseline manifest files entry missing path');
       continue;
     }
+    const target = safeTarget(
+      baselineDir,
+      relative,
+      'baseline file path escapes baseline dir',
+      errors,
+    );
+    if (target === null) continue;
     const expected = entry['sha256'];
-    const actual = fileSha256(join(runDir, relative));
+    const actual = fileSha256(target);
     if (
       typeof expected !== 'string' ||
       expected.trim() === '' ||
@@ -273,14 +297,35 @@ function verifyAutomationBaseline(
         : typeof sourcePath === 'string' && sourcePath.trim() !== ''
           ? sourcePath
           : '<unknown>';
-    const target =
-      typeof sourcePath === 'string' && sourcePath.trim() !== ''
-        ? join(runDir, sourcePath)
-        : typeof relative === 'string' && relative.trim() !== ''
-          ? join(codeRoot, relative)
-          : null;
+    let target: string | null = null;
+    if (typeof sourcePath === 'string' && sourcePath.trim() !== '') {
+      // source_path 相对封存基线目录。
+      target = safeTarget(
+        baselineDir,
+        sourcePath,
+        'baseline code path escapes baseline dir',
+        errors,
+      );
+    } else if (typeof relative === 'string' && relative.trim() !== '') {
+      // 旧格式无 source_path 时，path 相对运行目录的 code root。
+      target = safeTarget(
+        codeRoot,
+        relative,
+        'baseline code path escapes code root',
+        errors,
+      );
+    }
+    if (target === null) {
+      if (
+        !(typeof sourcePath === 'string' && sourcePath.trim() !== '') &&
+        !(typeof relative === 'string' && relative.trim() !== '')
+      ) {
+        errors.push(`baseline code hash mismatch: ${label}`);
+      }
+      continue;
+    }
     const expected = entry['sha256'];
-    const actual = target === null ? null : fileSha256(target);
+    const actual = fileSha256(target);
     if (
       typeof expected !== 'string' ||
       expected.trim() === '' ||
@@ -320,6 +365,7 @@ function verifyExecutionTrace(
   runDir: string,
   artifacts: Record<string, Obj>,
   errors: string[],
+  baselineDir: string,
 ): void {
   const execution = artifacts['execution_report_ir'];
   if (execution === undefined) return;
@@ -333,7 +379,7 @@ function verifyExecutionTrace(
     if (typeof path === 'string' && path !== '') knownArtifacts.add(path);
   }
 
-  const baseline = readJsonIfPresent(join(runDir, BASELINE_MANIFEST));
+  const baseline = readJsonIfPresent(join(baselineDir, BASELINE_MANIFEST));
   const baselineHash =
     baseline !== null &&
     typeof baseline['code_manifest_hash'] === 'string' &&
@@ -475,17 +521,30 @@ export function requiresObligationLedger(
   );
 }
 
+export interface EvaluateSampleOptions {
+  /**
+   * 封存基线目录。生产封存把 `automation-baseline-manifest.json` 写到独立
+   * baselineDir，因此评估封存运行时必须显式传入；缺省时从 run 目录读取。
+   */
+  baselineDir?: string;
+}
+
 export function evaluateSample(
   sampleId: string,
   runDir: string,
   thresholds: Obj,
   kind = 'design',
+  options: EvaluateSampleOptions = {},
 ): Obj {
   const artifacts = loadRunArtifacts(runDir);
   const errors = artifactErrors(artifacts);
   const warnings: string[] = [];
   const runMetadata = loadRunMetadata(runDir);
   const automation = kind === 'automation';
+  const baselineDir =
+    options.baselineDir === undefined
+      ? runDir
+      : resolve(options.baselineDir);
   let required: string[];
   let gatesToCheck: string[];
   if (automation) {
@@ -530,8 +589,8 @@ export function evaluateSample(
     // 自动化门禁消费已记录的封存结果，不重算（重算会掩盖封存漂移）。
     Object.assign(gates, automationGateResults(runDir, runMetadata, errors));
     verifyAutomationCodeHashes(runDir, artifacts, errors);
-    verifyAutomationBaseline(runDir, artifacts, errors);
-    verifyExecutionTrace(runDir, artifacts, errors);
+    verifyAutomationBaseline(runDir, artifacts, errors, baselineDir);
+    verifyExecutionTrace(runDir, artifacts, errors, baselineDir);
     verifyAutomationScope(artifacts, runMetadata, errors);
   } else {
     for (const gate of gatesToCheck) {
@@ -570,6 +629,7 @@ export function runEvaluation(
   thresholds: Obj,
   samples: string[] | null = null,
   requireAll = false,
+  baselineDir: string | null = null,
 ): Obj {
   const corpus = asObj(parseYaml(readFileSync(corpusPath, 'utf8')));
   const wanted = new Set(samples ?? []);
@@ -605,7 +665,13 @@ export function runEvaluation(
       }
       continue;
     }
-    const detail = evaluateSample(id, runDir, thresholds, String(kind));
+    const detail = evaluateSample(
+      id,
+      runDir,
+      thresholds,
+      String(kind),
+      baselineDir === null ? {} : { baselineDir },
+    );
     details[id] = detail;
     evaluated += 1;
     errors.push(
@@ -631,6 +697,7 @@ function main(argv: string[]): number {
   const samples: string[] = [];
   let requireAll = false;
   let out: string | null = null;
+  let baselineDir: string | null = null;
 
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
@@ -642,6 +709,7 @@ function main(argv: string[]): number {
       console.log(
         'usage: run_golden_eval.ts --runs-root RUNS_ROOT ' +
           '[--corpus CORPUS] [--thresholds THRESHOLDS] ' +
+          '[--baseline-dir BASELINE_DIR] ' +
           '[--sample ID]... [--require-all] [--out OUT]',
       );
       return 0;
@@ -667,6 +735,13 @@ function main(argv: string[]): number {
       index += 1;
     } else if (flag.startsWith('--thresholds=')) {
       thresholdsPath = flag.slice('--thresholds='.length);
+    } else if (flag === '--baseline-dir') {
+      const value = next();
+      if (value === null) return 2;
+      baselineDir = value;
+      index += 1;
+    } else if (flag.startsWith('--baseline-dir=')) {
+      baselineDir = flag.slice('--baseline-dir='.length);
     } else if (flag === '--sample') {
       const value = next();
       if (value === null) return 2;
@@ -699,6 +774,7 @@ function main(argv: string[]): number {
     thresholds,
     samples.length > 0 ? samples : null,
     requireAll,
+    baselineDir,
   );
   const text = pyJsonDumps(report, { indent: 2 });
   if (out) writeFileSync(out, text + '\n', 'utf8');

@@ -44,6 +44,7 @@ import {
   utcNow,
 } from './common.js';
 import { checkExecutionGate } from './execution_record.js';
+import { safeJoinWithin } from './security.js';
 
 type Dict = Record<string, unknown>;
 
@@ -592,7 +593,13 @@ function verifyBaselineManifest(
   for (const entry of files) {
     const relative = nonEmptyString(entry['path']);
     if (relative === null) continue;
-    const target = join(baselineDir, relative);
+    let target: string;
+    try {
+      target = safeJoinWithin(baselineDir, relative);
+    } catch {
+      blockers.push(`baseline_manifest_path_invalid: ${relative}`);
+      continue;
+    }
     const expected = nonEmptyString(entry['sha256']);
     if (!isFile(target)) {
       blockers.push(`baseline_manifest_missing_file: ${relative}`);
@@ -770,9 +777,16 @@ function loadBaselineCodeProofs(
   }
 
   const proofs = new Map<string, BaselineCodeProof>();
+  const baselineCodeRoot = join(baselineDir, DEFAULT_CODE_ROOT);
   for (const entry of asDictArray(manifest['code_files'])) {
     const path = nonEmptyString(entry['path']);
     if (path === null) continue;
+    try {
+      safeJoinWithin(baselineCodeRoot, path);
+    } catch {
+      blockers.push(`baseline_manifest_path_invalid: ${path}`);
+      continue;
+    }
     proofs.set(path, {
       sha256: nonEmptyString(entry['sha256']),
       contentHash: nonEmptyString(entry['content_hash']),
@@ -784,6 +798,12 @@ function loadBaselineCodeProofs(
     for (const entry of asDictArray(manifest['files'])) {
       const raw = nonEmptyString(entry['path']);
       if (raw === null || !raw.startsWith(prefix)) continue;
+      try {
+        safeJoinWithin(baselineDir, raw);
+      } catch {
+        blockers.push(`baseline_manifest_path_invalid: ${raw}`);
+        continue;
+      }
       proofs.set(raw.slice(prefix.length), {
         sha256: nonEmptyString(entry['sha256']),
         contentHash: null,

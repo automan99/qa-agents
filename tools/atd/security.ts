@@ -7,6 +7,8 @@
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, relative, resolve, sep } from 'node:path';
 
+import { ValueError } from './common.js';
+
 export const ALLOWED_ROOTS_ENV = 'ATD_ALLOWED_ROOTS';
 export const STRICT_ENV = 'ATD_SECURITY_STRICT';
 export const PATH_ARGUMENTS = [
@@ -61,6 +63,38 @@ export function isWithin(root: string, path: string): boolean {
   return rel !== '..' && !rel.startsWith('..' + sep);
 }
 
+/** 跨平台的绝对路径判定：POSIX `/x`、Windows `C:\x` 与 `\x` 都算绝对。 */
+const ABSOLUTE_SEGMENT_RE = /^(?:[A-Za-z]:[\\/]|[\\/])/;
+
+/** 相对路径中是否含有 `..` 段（`a/../b` 也拒绝，不做归一化）。 */
+function hasParentSegment(value: string): boolean {
+  return value.split(/[\\/]+/).some((part) => part === '..');
+}
+
+/**
+ * 把不可信的相对路径段安全地拼到根目录下。
+ *
+ * 拒绝绝对路径与任何 `..` 段，并在拼接后再做一次包含检查，防止平台差异或
+ * 空段绕过。越界时抛出 `ValueError`；调用方应把它转成 gate blocker / 报告项，
+ * 而不是直接使用返回路径。
+ */
+export function safeJoinWithin(root: string, ...segments: string[]): string {
+  for (const segment of segments) {
+    if (
+      ABSOLUTE_SEGMENT_RE.test(segment) ||
+      isAbsolute(segment) ||
+      hasParentSegment(segment)
+    ) {
+      throw new ValueError(`路径越界：${segment}`);
+    }
+  }
+  const target = resolve(resolve(root), ...segments);
+  if (!isWithin(root, target)) {
+    throw new ValueError(`路径越界：${segments.join('/')}`);
+  }
+  return target;
+}
+
 export function checkPath(path: string, purpose = 'path'): string[] {
   const roots = allowedRoots();
   if (roots.length === 0) {
@@ -95,5 +129,6 @@ export function enforceArgs(args: Record<string, unknown>): string[] {
 export const strict_mode = strictMode;
 export const allowed_roots = allowedRoots;
 export const is_within = isWithin;
+export const safe_join_within = safeJoinWithin;
 export const check_path = checkPath;
 export const enforce_args = enforceArgs;

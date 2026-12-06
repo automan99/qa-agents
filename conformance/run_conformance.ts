@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { automationReviewInputHash } from '../tools/atd/automation_review.js';
 import { loadJson, sha256File } from '../tools/atd/common.js';
 import { check_gate } from '../tools/atd/gate.js';
+import { safeJoinWithin } from '../tools/atd/security.js';
 import { build_traceability } from '../tools/atd/traceability.js';
 import { schemaForArtifact, validateArtifact } from '../tools/atd/validate.js';
 
@@ -88,6 +89,21 @@ function fileSha256(path: string): string | null {
   }
 }
 
+/** 安全拼接：越界路径记录问题并返回 null。 */
+function safeTarget(
+  root: string,
+  relative: string,
+  label: string,
+  problems: string[],
+): string | null {
+  try {
+    return safeJoinWithin(root, relative);
+  } catch {
+    problems.push(`${label}: ${relative}`);
+    return null;
+  }
+}
+
 /** 门禁状态优先取 `gates/<gate>.json`，回退 run.json 的 `gates`。 */
 function recordedGateStatus(
   runDir: string,
@@ -124,6 +140,14 @@ function hasManualEvidence(obligation: Obj): boolean {
   return String(obligation['verified_by'] ?? '').toLowerCase() === 'manual';
 }
 
+export interface ConformanceOptions {
+  /**
+   * 封存基线目录。生产封存把 `automation-baseline-manifest.json` 写到独立
+   * baselineDir；缺省时从 run 目录读取（历史参考运行）。
+   */
+  baselineDir?: string;
+}
+
 /**
  * 自动化一致性不变量。仅在 artifacts 含自动化产物时执行；设计/变更运行
  * 不受影响（也不把自动化产物加入全局 required_artifacts）。
@@ -132,9 +156,12 @@ export function checkAutomationInvariants(
   artifacts: Record<string, Obj>,
   runMetadata: Obj,
   runDir: string,
+  baselineDir?: string,
 ): string[] {
   if (!isAutomationRun(artifacts)) return [];
   const problems: string[] = [];
+  const baselineRoot =
+    baselineDir === undefined ? runDir : resolve(baselineDir);
 
   /* 1. code-manifest 文件哈希与磁盘一致 ---------------------------- */
   const manifest = artifacts['code_manifest'];
@@ -172,7 +199,7 @@ export function checkAutomationInvariants(
   }
 
   const baseline = readJsonIfPresent(
-    join(runDir, 'automation-baseline-manifest.json'),
+    join(baselineRoot, 'automation-baseline-manifest.json'),
   );
 
   /* 2. 每条执行结果可追溯到 code_manifest_hash / env_fingerprint -- */
@@ -309,8 +336,15 @@ export function checkAutomationInvariants(
         );
         continue;
       }
+      const target = safeTarget(
+        baselineRoot,
+        relative,
+        'automation: baseline file path escapes baseline dir',
+        problems,
+      );
+      if (target === null) continue;
       const expected = item['sha256'];
-      const actual = fileSha256(join(runDir, relative));
+      const actual = fileSha256(target);
       if (
         typeof expected !== 'string' ||
         expected.trim() === '' ||
@@ -341,12 +375,32 @@ export function checkAutomationInvariants(
             : '<unknown>';
       let target: string | null = null;
       if (typeof sourcePath === 'string' && sourcePath.trim() !== '') {
-        target = join(runDir, sourcePath);
+        // source_path 相对封存基线目录。
+        target = safeTarget(
+          baselineRoot,
+          sourcePath,
+          'automation: baseline code path escapes baseline dir',
+          problems,
+        );
       } else if (typeof relative === 'string' && relative.trim() !== '') {
-        target = join(codeRoot, relative);
+        target = safeTarget(
+          codeRoot,
+          relative,
+          'automation: baseline code path escapes code root',
+          problems,
+        );
+      }
+      if (target === null) {
+        if (
+          !(typeof sourcePath === 'string' && sourcePath.trim() !== '') &&
+          !(typeof relative === 'string' && relative.trim() !== '')
+        ) {
+          problems.push(`automation: baseline code hash mismatch: ${label}`);
+        }
+        continue;
       }
       const expected = item['sha256'];
-      const actual = target === null ? null : fileSha256(target);
+      const actual = fileSha256(target);
       if (
         typeof expected !== 'string' ||
         expected.trim() === '' ||
@@ -687,30 +741,10 @@ export function checkCoverageInvariants(
   return problems;
 }
 
-function main(argv: string[]): number {
-  let runDir: string | null = null;
-  for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv[index];
-    if (flag === '-h' || flag === '--help') {
-      console.log('usage: run_conformance.ts --run-dir RUN_DIR');
-      return 0;
-    }
-    if (flag === '--run-dir') {
-      const value = argv[index + 1];
-      if (value === undefined) return 2;
-      runDir = value;
-      index += 1;
-    } else if (flag.startsWith('--run-dir=')) {
-      runDir = flag.slice('--run-dir='.length);
-    } else {
-      return 2;
-    }
-  }
-  if (runDir === null) {
-    console.error('run_conformance.ts: error: --run-dir is required');
-    return 2;
-  }
-
+export function runConformance(
+  runDir: string,
+  options: ConformanceOptions = {},
+): Obj {
   const invariants = asObj(loadJson(INVARIANTS));
   const artifacts = loadArtifacts(runDir);
   const runPath = join(runDir, 'run.json');
@@ -774,19 +808,65 @@ function main(argv: string[]): number {
     }
   } else {
     problems.push(
-      ...checkAutomationInvariants(artifacts, runMetadata ?? {}, runDir),
+      ...checkAutomationInvariants(
+        artifacts,
+        runMetadata ?? {},
+        runDir,
+        options.baselineDir,
+      ),
     );
   }
 
-  const result = {
+  return {
     fixture: invariants['fixture_id'],
     run_dir: runDir,
     g1: g1Status,
     traceability: traceability['coverage'],
     problems,
   };
-  console.log(JSON.stringify(result, null, 2));
-  return problems.length === 0 ? 0 : 1;
 }
 
-process.exitCode = main(process.argv.slice(2));
+function main(argv: string[]): number {
+  let runDir: string | null = null;
+  let baselineDir: string | undefined;
+  for (let index = 0; index < argv.length; index += 1) {
+    const flag = argv[index];
+    if (flag === '-h' || flag === '--help') {
+      console.log(
+        'usage: run_conformance.ts --run-dir RUN_DIR ' +
+          '[--baseline-dir BASELINE_DIR]',
+      );
+      return 0;
+    }
+    if (flag === '--run-dir') {
+      const value = argv[index + 1];
+      if (value === undefined) return 2;
+      runDir = value;
+      index += 1;
+    } else if (flag.startsWith('--run-dir=')) {
+      runDir = flag.slice('--run-dir='.length);
+    } else if (flag === '--baseline-dir') {
+      const value = argv[index + 1];
+      if (value === undefined) return 2;
+      baselineDir = value;
+      index += 1;
+    } else if (flag.startsWith('--baseline-dir=')) {
+      baselineDir = flag.slice('--baseline-dir='.length);
+    } else {
+      return 2;
+    }
+  }
+  if (runDir === null) {
+    console.error('run_conformance.ts: error: --run-dir is required');
+    return 2;
+  }
+
+  const result = runConformance(runDir, { baselineDir });
+  console.log(JSON.stringify(result, null, 2));
+  return list(result['problems']).length === 0 ? 0 : 1;
+}
+
+const invokedPath = process.argv[1] ? resolve(process.argv[1]) : '';
+if (invokedPath === fileURLToPath(import.meta.url)) {
+  process.exitCode = main(process.argv.slice(2));
+}
