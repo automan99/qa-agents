@@ -173,43 +173,16 @@ if (reviewEnabled) {
   notes.push('review=false，跳过 E11 评审与 E-G4 门禁。')
 }
 
-const publishEnabled = args.publish === true
-const targetRoot = args.target_root
-const baselineDir = args.baseline_dir
-if (publishEnabled) {
-  if (!targetRoot || !baselineDir) {
-    throw new Error(
-      'publish=true 需要同时提供 target_root 与 baseline_dir；E12 封存与发布未执行，E-G5 未计算。',
-    )
-  }
-  phase('E12 封存与发布')
-  const e5 = requirePass(
-    parseJson(
-      await ask(
-        'E12',
-        `${common}\n先调用 atd_publish_automation_code --run-dir ${runDir} ` +
-          `--target-root ${targetRoot} --apply，` +
-          `再调用 atd_seal_automation_baseline --run-dir ${runDir} ` +
-          `--baseline-dir ${baselineDir} 封存已发布基线，` +
-          `最后调用 atd_check_automation_gate --gate E-G5 --run-dir ${runDir}。` +
-          `返回 {"gate":"E-G5","status":"pass|fail","blockers":[]}。`,
-      ),
-    ),
-    'E12',
-  )
-  gates.E_G5 = e5.gate || 'E-G5'
-} else {
-  gates.E_G5 = 'pending'
-  notes.push(
-    'publish=false，跳过 E12 发布、封存与 E-G5；需要时显式运行 publish-automation-code 与 seal-automation-baseline。',
-  )
-}
+gates.E_G5 = 'pending'
+notes.push(
+  'E12 封存与发布不在此工作流内：E-G5、seal-automation-baseline 与 publish-automation-code 均需显式运行对应 CLI。',
+)
 
 notes.push(
   'E3.5 environment-profile 可选接入：preflight-execution 与 execute-automation 支持 --env-profile，未提供时自动读取 <run_dir>/artifacts/environment-profile-ir.json。',
 )
 notes.push(
-  '本顺序工作流已编排 pre-review 审批与覆盖台账（E11 之前）；post-review 审批、E-G5 与封存（seal-automation-baseline）、发布（publish-automation-code）在 publish=false 时需显式运行对应 CLI，E10 失败归因未单独编排。',
+  '本顺序工作流已编排 pre-review 审批与覆盖台账（E11 之前）；post-review 审批、E-G5、封存（seal-automation-baseline）与发布（publish-automation-code）需显式运行对应 CLI，E10 失败归因未单独编排。',
 )
 
 return {

@@ -41,7 +41,7 @@ nodes:
       - automation-review-report.json
     gate_after: E-C-G4
   - id: E-C5.5
-    name: incremental-publish-gate
+    name: incremental-seal-gate
     agent: tool-plane
     depends_on:
       - E-C5

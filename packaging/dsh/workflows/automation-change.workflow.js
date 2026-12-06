@@ -9,8 +9,6 @@ const provider = args.provider || 'mock-pytest'
 const prompts = args.prompts || {}
 const codeRoot = args.code_root
 const reviewEnabled = args.review !== false
-const publishEnabled = args.publish === true
-const targetRoot = args.target_root
 const maxParallel = Math.max(1, Number(args.max_parallel) || 4)
 // 封存目标必须是新目录；E-C-G5 通过后才写入，且不触碰目标仓库。
 const newBaseline = args.new_baseline_dir || `${runDir}/baseline-incremental`
@@ -233,36 +231,6 @@ notes.push(
   'E-C-G1–E-C-G5 已实现为独立 CLI 门禁；本工作流按 E-C1→E-C-G1→…→E-C-G5 ' +
     '顺序执行，任一失败即停止。E-C-G5 只封存新基线，发布仍需人工显式执行。',
 )
-
-if (publishEnabled) {
-  if (!targetRoot) {
-    throw new Error('publish=true 需要 target_root。')
-  }
-  phase('E12 发布与 E-G5')
-  const eg5 = requirePass(
-    parseJson(
-      await ask(
-        'E12',
-        `${rolePrompt('execution-analyst')}\n依次执行：\n` +
-          `1. atd_publish_automation_code --run-dir ${runDir} ` +
-          `--baseline-dir ${sealedBaseline || newBaseline} --target-root ${targetRoot} --apply\n` +
-          `2. atd_check_automation_gate --gate E-G5 --run-dir ${runDir}\n` +
-          `只有发布成功后才能运行 E-G5。` +
-          `返回 {"gate":"E-G5","status":"pass|fail","blockers":[]}。`,
-      ),
-    ),
-    'E-G5',
-  )
-  gates.E_G5 = eg5.gate || 'E-G5'
-  notes.push(
-    `publish=true：已从封存基线发布到 ${targetRoot}，并运行 E-G5。`,
-  )
-} else {
-  gates.E_G5 = 'pending'
-  notes.push(
-    'publish=false：E-C-G5 之后不自动发布；发布与 E-G5 仍是显式步骤。',
-  )
-}
 
 return {
   status: 'completed',

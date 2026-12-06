@@ -41,29 +41,21 @@ test('status command documents read-only status commands', () => {
   assert.ok(source.includes('只读'));
 });
 
-test('automation-change workflow supports explicit publish and seal', () => {
+test('automation-change workflow seals only and never calls publish', () => {
   const source = loadText(
     'packaging/dsh/workflows/automation-change.workflow.js',
   );
-  for (const token of [
-    'atd_publish_automation_code',
-    'atd_seal_automation_baseline',
-    'E-G5',
-  ]) {
-    assert.ok(source.includes(token), token);
-  }
-  assert.ok(source.includes("gates.E_G5 = 'pending'"));
+  assert.ok(source.includes('atd_seal_automation_baseline'));
+  assert.equal(source.includes('atd_publish_automation_code'), false);
+  assert.equal(source.includes('publish-automation-code'), false);
 });
 
-test('automation-change tool forwards publish parameters', () => {
+test('automation-change tool does not forward publish parameters', () => {
   const source = loadText('packaging/dsh/workflow-tool.js');
   const block = toolBlock(source, 'atd_run_automation_change_workflow');
-  for (const parameter of ['publish', 'target_root', 'baseline_dir']) {
-    assert.ok(
-      new RegExp(`\\b${parameter}:`).test(block),
-      `${parameter} 必须出现在 atd_run_automation_change_workflow 参数中`,
-    );
-  }
+  assert.ok(/\bbaseline_dir:/.test(block), 'baseline_dir 参数必须保留');
+  assert.equal(/\bpublish:/.test(block), false, 'publish 参数必须移除');
+  assert.equal(/\btarget_root:/.test(block), false, 'target_root 参数必须移除');
 });
 
 test('unified run test stays static and starts no processes', () => {

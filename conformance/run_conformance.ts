@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { automationReviewInputHash } from '../tools/atd/automation_review.js';
 import { loadJson, sha256File } from '../tools/atd/common.js';
 import { check_gate } from '../tools/atd/gate.js';
-import { safeJoinWithin } from '../tools/atd/security.js';
+import { isWithin, safeJoinWithin } from '../tools/atd/security.js';
 import { build_traceability } from '../tools/atd/traceability.js';
 import { schemaForArtifact, validateArtifact } from '../tools/atd/validate.js';
 
@@ -444,6 +444,100 @@ export function checkAutomationInvariants(
             String(item['obligation_id'] ?? '<unknown>')
           }`,
       );
+    }
+  }
+
+  /* 6. 计划关键字均已实现（main invariant 迁移，只读） ------------ */
+  const plan = artifacts['automation_plan_ir'];
+  if (isObj(plan)) {
+    const keywordIds: string[] = [];
+    const seen = new Set<string>();
+    for (const item of list(plan['items'])) {
+      if (!isObj(item)) continue;
+      for (const value of list(item['keyword_ids'])) {
+        if (typeof value !== 'string' || value === '' || seen.has(value)) {
+          continue;
+        }
+        seen.add(value);
+        keywordIds.push(value);
+      }
+    }
+    if (keywordIds.length > 0) {
+      const keywordIr = artifacts['keyword_ir'];
+      if (!isObj(keywordIr)) {
+        problems.push('automation: missing keyword-ir for planned keywords');
+      } else {
+        const byId = new Map<string, Obj>();
+        for (const entry of list(keywordIr['keywords'])) {
+          if (!isObj(entry)) continue;
+          const id = entry['keyword_id'];
+          if (typeof id === 'string' && id !== '') byId.set(id, entry);
+        }
+        const unimplemented = new Set(['missing', 'scaffolded', 'failed']);
+        for (const id of keywordIds) {
+          const entry = byId.get(id);
+          if (entry === undefined) {
+            problems.push(`automation: planned keyword missing: ${id}`);
+            continue;
+          }
+          const status = String(entry['status'] ?? '');
+          if (unimplemented.has(status)) {
+            problems.push(
+              `automation: planned keyword not implemented: ${id}: ${status}`,
+            );
+          }
+        }
+      }
+    }
+  }
+
+  /* 7. 发布记录存在时校验目标文件哈希（main invariant 迁移，只读） - */
+  const publishRecord = artifacts['publish_record'];
+  if (isObj(publishRecord) && publishRecord['dry_run'] !== true) {
+    const targetRootValue = publishRecord['target_root'];
+    const targetRoot =
+      typeof targetRootValue === 'string' && targetRootValue.trim() !== ''
+        ? resolve(targetRootValue)
+        : null;
+    if (targetRoot === null) {
+      problems.push('automation: publish record missing target_root');
+    } else {
+      for (const item of list(publishRecord['files'])) {
+        if (!isObj(item)) {
+          problems.push(
+            'automation: publish record file entry is not an object',
+          );
+          continue;
+        }
+        const targetValue = item['target'];
+        const label =
+          typeof targetValue === 'string' && targetValue.trim() !== ''
+            ? targetValue
+            : '<unknown>';
+        if (item['action'] === 'failed') {
+          problems.push(`automation: publish action failed: ${label}`);
+          continue;
+        }
+        if (
+          typeof targetValue !== 'string' ||
+          targetValue.trim() === '' ||
+          !isWithin(targetRoot, resolve(targetValue))
+        ) {
+          problems.push(`automation: publish target escapes target_root: ${label}`);
+          continue;
+        }
+        const expected = item['target_hash'];
+        if (typeof expected !== 'string' || expected.trim() === '') {
+          problems.push(`automation: publish target hash missing: ${label}`);
+          continue;
+        }
+        const actual = fileSha256(resolve(targetValue));
+        if (actual === null) {
+          problems.push(`automation: publish target missing: ${label}`);
+        } else if (actual !== expected) {
+          problems.push(`automation: publish target hash mismatch: ${label}`);
+        }
+      }
     }
   }
 

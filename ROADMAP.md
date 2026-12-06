@@ -75,12 +75,12 @@
 | R-023 | change-set 数组校验 | `cases.added/changed` 非数组时 `invalid_change_set`，不得静默收窄 | P1 | 已完成 | R-015 | malformed change set 阻断 E-C-G3/G4；补测试 |
 | R-024 | 真实端到端测试 | `init-run → derive → gates → 审批 → E-G5 → seal → publish → verify-lifecycle`，禁止直改 status | P1 | 已完成 | R-012–R-020 | 一条真实链路测试通过；不使用 fixture 伪造 `approved` |
 | R-025 | DAG/文档一致 | 修正 `automation.yaml`/workflow 中「E-G5/发布未实现」、E-C-G5 节点、workflow meta phases 等过期描述 | P2 | 已完成 | R-012–R-024 | DAG notes、meta、README 与代码一致 |
-| R-026 | 自动化实现统一 | 以 A.1 分支为自动化 canonical，退役 main 的并行模块（旧 `automation_change_gates` / `automation_baseline` / `automation_publish` 实现），统一模块与 schema | P0 | 待排期 | A.1 分支 | 只保留一套自动化实现；无重复模块；全链路测试通过 |
-| R-027 | 保留 main 非重叠能力 | 保留 main 的 `environment_profile`、`case_set_manifest`、`keyword_registry`、console workbench/product | P0 | 待排期 | 无 | 这些能力在整合后仍可用；console 测试通过 |
-| R-028 | CLI/schema/工具注册整合 | 合并两套 CLI 命令、schema（`publish-record-ir` vs `publish-record`、`automation-baseline-ir` vs `automation-baseline-manifest`）和 DSH 工具表/计数 | P0 | 待排期 | R-026 | 命令无重复/无缺失；`test_dsh_tool_count` 通过；schema 兼容 |
-| R-029 | conformance 合并 | 把 main 的 `automation_invariants` 与 A.1 的 `run_conformance` 自动化分支合成一条权威路径 | P1 | 待排期 | R-026 | AUTO-001 conformance pass；检查不重复、不互相矛盾 |
-| R-030 | main 工作树治理 | 整合前由 main 所有者提交/清理未提交的 console workbench / `versions.lock` 改动 | P0 | 待排期 | 无 | main worktree clean；整合分支从干净 commit 开始 |
-| R-031 | 合入 main 全链路复验 | 在整合分支跑全量、E2E、conformance、golden、console 测试，再合入 main | P0 | 待排期 | R-026–R-030 | 全绿；真实 E2E；console 构建/测试通过；最终评审 clean |
+| R-026 | 自动化实现统一 | 以 A.1 分支为自动化 canonical，退役 main 的并行模块（旧 `automation_change_gates` / `automation_baseline` / `automation_publish` 实现），统一模块与 schema | P0 | 已完成 | A.1 分支 | 只保留一套自动化实现；无重复模块；全链路测试通过 |
+| R-027 | 保留 main 非重叠能力 | 保留 main 的 `environment_profile`、`case_set_manifest`、`keyword_registry`、console workbench/product | P0 | 已完成 | 无 | 这些能力在整合后仍可用；console 测试通过 |
+| R-028 | CLI/schema/工具注册整合 | 合并两套 CLI 命令、schema（`publish-record-ir` vs `publish-record`、`automation-baseline-ir` vs `automation-baseline-manifest`）和 DSH 工具表/计数 | P0 | 已完成 | R-026 | 命令无重复/无缺失；`test_dsh_tool_count` 通过；schema 兼容 |
+| R-029 | conformance 合并 | 把 main 的 `automation_invariants` 与 A.1 的 `run_conformance` 自动化分支合成一条权威路径 | P1 | 已完成 | R-026 | AUTO-001 conformance pass；检查不重复、不互相矛盾 |
+| R-030 | main 工作树治理 | 整合前由 main 所有者提交/清理未提交的 console workbench / `versions.lock` 改动 | P0 | 已完成 | 无 | main worktree clean；整合分支从干净 commit 开始 |
+| R-031 | 合入 main 全链路复验 | 在整合分支跑全量、E2E、conformance、golden、console 测试，再合入 main | P0 | 已完成 | R-026–R-030 | 全绿；真实 E2E；console 构建/测试通过；最终评审 clean |
 
 ## 三、建议交付批次
 
@@ -206,3 +206,4 @@
 | 2026-12-06 | 批次 A.1 修复完成，批次 A 可合并 | R-003/R-005/R-007、R-012–R-025 已完成 | 生产入口/profile、自动化审批、门禁防绕过、增量执行与生产种子、发布守卫/拒绝审计、路径包含、DAG/文档一致均落地；R-024 真实 E2E（含 `verifyLifecycle({ baselineDir })`）通过 |
 | 2026-12-06 | A.1 最终评审通过；本地合并 main 冲突中止 | R-026–R-031；main 改动已恢复 | main 有并行的 `automation_baseline`/`automation_publish`/`automation_change_gates` 与 console workbench；A.1 分支 `fix/hitl-low-risk` @ `0e43129` 保留，未合并、未推送 |
 | 2026-12-06 | A.2：以 A.1 为自动化 canonical | R-026–R-031 | 保留 main 的 `environment_profile`/`case_set_manifest`/`keyword_registry`/console；统一模块、schema、CLI 与工具注册 |
+| 2026-12-06 | A.2 整合完成，全链路通过 | R-026–R-031 已完成 | 自动化仅保留 A.1 一套实现；E2E、conformance AUTO-001、golden AUTO-001、全量 `test:atd`、console/web 测试与构建均通过；发布保持显式 `publish-automation-code` CLI |

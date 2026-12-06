@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { appendFile, cp } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -240,6 +241,91 @@ test('conformance rejects a tampered baseline code_files entry', async (t) => {
   assert.ok(
     (report['problems'] as string[]).includes(
       `automation: baseline code hash mismatch: ${relative}`,
+    ),
+    (report['problems'] as string[]).join('; '),
+  );
+});
+
+function sha256File(path: string): string {
+  return `sha256:${createHash('sha256').update(readFileSync(path)).digest('hex')}`;
+}
+
+test('conformance verifies publish record target hashes when present', async (t) => {
+  const dir = await tempDir(t);
+  const copy = join(dir.path, 'AUTO-001');
+  await cp(REFERENCE, copy, { recursive: true });
+  const targetRoot = join(dir.path, 'target');
+  await cp(join(REFERENCE, 'workspace', 'code'), targetRoot, {
+    recursive: true,
+  });
+  const relative = 'tests/orders/test_tc_auto_001.py';
+  const targetPath = join(targetRoot, relative);
+  const hash = sha256File(targetPath);
+  const record = {
+    artifact_type: 'publish_record',
+    schema_version: '1.0',
+    run_id: 'AUTO-001',
+    baseline_id: 'AUTO-001',
+    target_root: targetRoot,
+    published_at: '2026-12-06T00:00:00Z',
+    published_by: 'test',
+    status: 'published',
+    dry_run: false,
+    files: [
+      {
+        source: targetPath,
+        target: targetPath,
+        source_hash: hash,
+        target_hash: hash,
+        action: 'copied',
+      },
+    ],
+  };
+  const recordPath = join(copy, 'artifacts', 'publish-record.json');
+  writeFileSync(recordPath, JSON.stringify(record, null, 2) + '\n', 'utf8');
+
+  const passing = await runScript('conformance/run_conformance.ts', [
+    '--run-dir',
+    copy,
+  ]);
+  assert.equal(passing.status, 0, passing.stdout + passing.stderr);
+  assert.deepEqual((JSON.parse(passing.stdout) as Dict)['problems'], []);
+
+  record.files[0].target_hash = `sha256:${'0'.repeat(64)}`;
+  writeFileSync(recordPath, JSON.stringify(record, null, 2) + '\n', 'utf8');
+  const failing = await runScript('conformance/run_conformance.ts', [
+    '--run-dir',
+    copy,
+  ]);
+  assert.notEqual(failing.status, 0);
+  const report = JSON.parse(failing.stdout) as Dict;
+  assert.ok(
+    (report['problems'] as string[]).includes(
+      `automation: publish target hash mismatch: ${targetPath}`,
+    ),
+    (report['problems'] as string[]).join('; '),
+  );
+});
+
+test('conformance checks planned keywords are implemented', async (t) => {
+  const dir = await tempDir(t);
+  const copy = join(dir.path, 'AUTO-001');
+  await cp(REFERENCE, copy, { recursive: true });
+  const planPath = join(copy, 'artifacts', 'automation-plan-ir.json');
+  const plan = JSON.parse(readFileSync(planPath, 'utf8')) as Dict;
+  assert.ok(Array.isArray(plan['items']) && plan['items'].length > 0);
+  plan['items'][0]['keyword_ids'] = ['KW-missing'];
+  writeFileSync(planPath, JSON.stringify(plan, null, 2) + '\n', 'utf8');
+
+  const result = await runScript('conformance/run_conformance.ts', [
+    '--run-dir',
+    copy,
+  ]);
+  assert.notEqual(result.status, 0);
+  const report = JSON.parse(result.stdout) as Dict;
+  assert.ok(
+    (report['problems'] as string[]).includes(
+      'automation: planned keyword missing: KW-missing',
     ),
     (report['problems'] as string[]).join('; '),
   );

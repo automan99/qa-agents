@@ -193,7 +193,7 @@ test('preflight fails closed when pytest is missing', async (t) => {
   assert.equal(junitCheck.status, 'skipped');
 });
 
-test('preflight without a profile skips environment checks and returns a null fingerprint', async (t) => {
+test('preflight without a profile derives a python/pytest fingerprint', async (t) => {
   const { runDir, codeRoot } = await makeDirs(t);
   const { run } = makeRunner();
   const adapter = new PytestLocalAdapter({ runProcess: run });
@@ -205,7 +205,7 @@ test('preflight without a profile skips environment checks and returns a null fi
   assert.deepEqual(first.blocking, []);
   assert.equal(first.provider, 'pytest-local');
   assert.equal(first.provider_version, '1.0.0');
-  assert.equal(first.env_fingerprint, null);
+  assert.match(first.env_fingerprint ?? '', /^sha256:[a-f0-9]{64}$/);
   assert.equal(first.env_fingerprint, second.env_fingerprint);
   assert.deepEqual(
     first.checks.map((entry) => [entry.check, entry.status]),

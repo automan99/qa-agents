@@ -11,7 +11,9 @@ import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
 import { toAutomationSlug } from './automation_plan.js';
 import {
+  canonicalJson,
   sha256File,
+  sha256Text,
   utcNow,
   writeTextAtomic,
 } from './common.js';
@@ -671,11 +673,27 @@ export class PytestLocalAdapter implements ExecutionAdapter {
         : 'pytest unavailable',
     });
 
-    const envFingerprint = this.evaluateEnvironmentProfile(
+    const profileConfigured =
+      (typeof input.environmentProfilePath === 'string' &&
+        input.environmentProfilePath.trim() !== '') ||
+      existsSync(join(input.runDir, DEFAULT_PROFILE_RELATIVE_PATH));
+    const profileFingerprint = this.evaluateEnvironmentProfile(
       input,
       checks,
       blocking,
     );
+    // 无环境配置时回退到 python/pytest 版本指纹（A.1 口径）；有配置但
+    // 未声明指纹或配置无效时保持 null，避免掩盖失败。
+    const envFingerprint =
+      profileFingerprint ??
+      (!profileConfigured && pythonVersion !== null && pytestVersion !== null
+        ? sha256Text(
+            canonicalJson({
+              python_version: pythonVersion,
+              pytest_version: pytestVersion,
+            }),
+          )
+        : null);
 
     return {
       result: {

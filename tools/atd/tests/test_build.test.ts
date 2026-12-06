@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -78,6 +79,26 @@ test('packaged tool plane ships the Node CLI bundle', async (t) => {
   assert.ok(!existsSync(join(out, 'claude-code', 'tools', 'atd', 'common.ts')));
   const result = await runCliBundle(cli, ['--help']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('build:atd produces a runnable CLI bundle', () => {
+  const pkg = JSON.parse(readFileSync(repoPath('package.json'), 'utf8'));
+  const script = String(pkg['scripts']?.['build:atd'] ?? '');
+  // esbuild 的 ESM 输出需要 createRequire banner，否则依赖的 CJS 包会在
+  // 动态 require 时崩溃（Dynamic require of "process" is not supported）。
+  assert.match(script, /createRequire/);
+  const built = spawnSync('npm', ['run', 'build:atd'], {
+    cwd: repoPath(),
+    encoding: 'utf8',
+  });
+  assert.equal(built.status, 0, `${built.stdout}${built.stderr}`);
+  const help = spawnSync(
+    process.execPath,
+    [repoPath('tools', 'atd', 'dist', 'cli.js'), '--help'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(help.status, 0, `${help.stdout}${help.stderr}`);
+  assert.match(help.stdout, /usage: atd/);
 });
 
 async function runCliBundle(cli: string, args: string[]) {

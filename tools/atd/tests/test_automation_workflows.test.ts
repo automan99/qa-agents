@@ -243,10 +243,11 @@ test('automation workflow file references the expected atd tools', () => {
     'atd_approve_automation_artifacts',
     'atd_build_automation_coverage',
     'atd_automation_review_input',
-    'atd_publish_automation_code',
   ]) {
     assert.ok(source.includes(name), name);
   }
+  // 发布保持在显式 CLI：全量工作流不自动调用发布工具。
+  assert.equal(source.includes('atd_publish_automation_code'), false);
   assert.ok(source.includes("provider || 'mock-pytest'"));
 });
 
@@ -292,14 +293,15 @@ test('automation-change workflow file references the expected atd tools', () => 
   }
 });
 
-test('automation-change workflow calls E-C-G1..E-C-G5 then seals; publish stays explicit', () => {
+test('automation-change workflow calls E-C-G1..E-C-G5 then seals, never publishes', () => {
   const source = loadText(AUTOMATION_CHANGE_WORKFLOW);
   for (const gate of ['E-C-G1', 'E-C-G2', 'E-C-G3', 'E-C-G4', 'E-C-G5']) {
     assert.ok(source.includes(`--gate ${gate}`), gate);
   }
-  // E-C-G5 只封存新基线；发布是显式可选步骤，默认必须保持 E-G5 pending。
+  // E-C-G5 只允许封存新基线；目标仓库只能由显式 publish-automation-code 修改。
   assert.ok(source.includes('atd_seal_automation_baseline'));
-  assert.ok(source.includes("gates.E_G5 = 'pending'"));
+  assert.equal(source.includes('atd_publish_automation_code'), false);
+  assert.equal(source.includes('publish-automation-code'), false);
 });
 
 test('DSH gate tool accepts baseline_dir and change_set', () => {

@@ -206,6 +206,8 @@ node --import tsx tools/atd/cli.ts seal-automation-baseline \
   `--json` 输出 `{ baseline_dir, manifest_path, manifest }`。
 - 增量封存（`E-C-G5`）会写入 `parent_baseline_id` 与 `change_set_hash`；重复封存会
   失败，manifest 哈希可复核。
+- 自动化基线只由本命令封存；通用 `publish-baseline` 仅用于设计/变更基线，
+  不写 `automation-baseline-manifest.json`，也不参与 E-G5/E-C-G5。
 - 退出码：`0` 成功；`1` 门禁未通过、缺少基线或封存失败。
 
 ## publish-automation-code

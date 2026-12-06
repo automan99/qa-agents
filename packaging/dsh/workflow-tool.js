@@ -81,10 +81,6 @@ async function runUnifiedWorkflow(ctx, exec, args) {
       project: args.project,
       provider: args.provider,
       review: args.review,
-      publish: args.publish,
-      target_root: args.target_root,
-      baseline_dir: args.baseline_dir,
-      baseline_out: args.baseline_out,
     })
   } else if (step.kind === 'automation-change') {
     result = await runAutomationChangeWorkflow(ctx, exec, {
@@ -93,9 +89,7 @@ async function runUnifiedWorkflow(ctx, exec, args) {
       project: args.project,
       provider: args.provider,
       review: args.review,
-      publish: args.publish,
-      target_root: args.target_root,
-      baseline_out: args.baseline_out,
+      new_baseline_dir: args.baseline_out,
     })
   } else if (step.kind === 'first-design') {
     result = await runDesignWorkflow(ctx, exec, { run_dir: runDir })
@@ -260,19 +254,6 @@ export function apply(ctx) {
           type: 'boolean',
           description: '是否运行 E11 自动化评审与 E-G4，默认 true',
         },
-        publish: {
-          type: 'boolean',
-          description: '是否运行 E12 发布与 E-G5，默认 false',
-        },
-        target_root: {
-          type: 'string',
-          description: 'publish=true 时的目标仓库根目录',
-        },
-        baseline_dir: {
-          type: 'string',
-          description:
-            'publish=true 时的新基线目录；publish 与 seal 都成功后由封存步骤写入',
-        },
         code_root: {
           type: 'string',
           description: '可选代码根目录，默认 <run_dir>/workspace/code',
@@ -298,8 +279,8 @@ export function apply(ctx) {
       description:
         '以原生 DSH 工作流运行 ATD E-C1–E-C5 自动化增量流水线（门禁 ' +
         'E-C-G1–E-C-G5，E-C-G5 通过后封存新基线）：变更集、' +
-        '增量规划、增量脚手架、回归执行与回归评审；publish=true 时在封存后' +
-        '发布代码并运行 E-G5。',
+        '增量规划、增量脚手架、回归执行与回归评审。发布保持显式 ' +
+        'publish-automation-code CLI，不在本工作流内自动执行。',
       parameters: {
         run_dir: { type: 'string', required: true, description: '新运行目录' },
         baseline_dir: {
@@ -316,14 +297,10 @@ export function apply(ctx) {
           type: 'boolean',
           description: '是否运行 E-C5 回归评审与 E-G4，默认 true',
         },
-        publish: {
-          type: 'boolean',
-          description:
-            '是否在 E-C-G4 后发布、封存基线并运行 E-G5，默认 false',
-        },
-        target_root: {
+        new_baseline_dir: {
           type: 'string',
-          description: 'publish=true 时的目标仓库根目录',
+          description:
+            '封存新基线目录，默认 <run_dir>/baseline-incremental；E-C-G5 通过后写入',
         },
         code_root: {
           type: 'string',
@@ -387,17 +364,10 @@ export function apply(ctx) {
           type: 'boolean',
           description: '传给自动化工作流：是否运行评审与 E-G4，默认 true',
         },
-        publish: {
-          type: 'boolean',
-          description: '传给自动化工作流：是否发布、封存并运行 E-G5，默认 false',
-        },
-        target_root: {
-          type: 'string',
-          description: '传给自动化工作流：publish=true 时的目标仓库根目录',
-        },
         baseline_out: {
           type: 'string',
-          description: '传给自动化工作流：发布后封存的新基线目录',
+          description:
+            '传给 automation-change：E-C-G5 通过后封存新基线的目录',
         },
       },
       output: {
