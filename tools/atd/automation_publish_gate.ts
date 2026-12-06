@@ -99,6 +99,11 @@ function riskLevelOf(obligation: Dict): string {
   ).toUpperCase();
 }
 
+/** run 是否显式声明使用合成义务（测试/局部运行，无设计台账可比对）。 */
+function declaresSyntheticObligations(run: Dict | null): boolean {
+  return run !== null && run['obligation_source'] === 'synthetic';
+}
+
 /**
  * E-C-G5 只重新核实与受影响用例关联的覆盖义务；未受影响义务沿用已封存
  * 基线的状态。义务未声明 `case_ids` 时无法证明它属于“未受影响”，按受影响
@@ -350,14 +355,14 @@ export function checkAutomationPublishGate(
     if (evidenceContext.obligationLedgerInvalid) {
       blockers.push('coverage_obligation_ledger_invalid');
     }
-    // assurance 下只要存在 HIGH/CRITICAL 义务，就必须有设计台账可比对；
-    // 删除台账不能让降级/删除义务的伪造 coverage 通过（fail closed）。
+    // assurance 下只要 coverage 声明了任何义务，就必须有设计台账可比对；
+    // 唯一例外是 run.json 显式声明 synthetic（测试/局部运行）。这里不能看
+    // coverage 自己报告的 HIGH/CRITICAL——攻击者正是先降级/删除再删台账。
     if (
       assuranceScope === 'assurance' &&
+      dictArray(coverage['obligations']).length > 0 &&
       evidenceContext.obligationLedger === null &&
-      dictArray(coverage['obligations']).some((obligation) =>
-        HIGH_RISK.has(riskLevelOf(obligation)),
-      )
+      !declaresSyntheticObligations(run)
     ) {
       blockers.push('coverage_obligation_ledger_missing');
     }

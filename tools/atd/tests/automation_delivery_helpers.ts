@@ -143,6 +143,9 @@ export async function buildDeliveryRun(
     state: 'running',
     created_at: FIXED_TIME,
     assurance_scope: assuranceScope,
+    // 夹具依据 test-case-ir 合成义务，没有 coverage-obligation-ir；
+    // 显式声明 synthetic，供 E-G5 区分“无台账但已声明”的测试运行。
+    obligation_source: 'synthetic',
     capability_profile: {
       automation: {
         enabled: true,

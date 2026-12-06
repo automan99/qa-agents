@@ -95,6 +95,14 @@ function blockersContaining(runDir: string, needle: string): string[] {
   );
 }
 
+/** 切换 run 的义务来源声明（synthetic ↔ design_ledger）。 */
+function setObligationSource(runDir: string, source: string): void {
+  const path = join(runDir, 'run.json');
+  const run = loadJson(path);
+  run['obligation_source'] = source;
+  writeJsonAtomic(path, run);
+}
+
 /* ------------------------------------------------------------------ */
 /* 合法 waiver/manual 证据                                             */
 /* ------------------------------------------------------------------ */
@@ -458,8 +466,10 @@ test('removing an obligation from coverage against the design ledger blocks', as
   );
 });
 
-test('deleting the design ledger blocks assurance coverage with HIGH obligations', async (t) => {
+test('deleting the design ledger cannot bypass a downgraded obligation', async (t) => {
   const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+  // 模拟真实设计运行：由设计台账支撑，而非 synthetic 模式。
+  setObligationSource(run.runDir, 'design_ledger');
   const obligation = setObligation(run, 'HIGH', { verified: true });
   const obligationId = String(obligation['obligation_id']);
   writeWaiverLedger(run.runDir, [
@@ -469,6 +479,9 @@ test('deleting the design ledger blocks assurance coverage with HIGH obligations
   const valid = checkAutomationPublishGate({ runDir: run.runDir });
   assert.equal(valid.status, 'pass', valid.blockers.join('; '));
 
+  // 攻击：把 HIGH 降级为 MEDIUM 并重算 summary/hash，再删除设计台账。
+  // 旧逻辑只看 coverage 自己报告的 HIGH，因此会漏掉这条路径。
+  setObligation(run, 'MEDIUM', { verified: true });
   await rm(join(run.runDir, 'artifacts', 'coverage-obligation-ir.json'));
 
   const blocked = checkAutomationPublishGate({ runDir: run.runDir });
