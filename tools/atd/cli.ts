@@ -17,7 +17,6 @@ import { planIncrementalAutomation } from './automation_incremental.js';
 import { planAutomation } from './automation_plan.js';
 import {
   ensureAutomationProfile,
-  readAutomationProfile,
   writeAutomationProfile,
 } from './automation_profile.js';
 import {
@@ -964,23 +963,19 @@ function _ensurePlanAutomationProfile(
 
   const runDir = _planTargetRunDir(args, plan);
   if (runDir === null) return;
-  const run = loadJson(join(runDir, 'run.json'));
-  // 已有 profile（含显式 disabled）不覆盖；profile 非法规避崩溃且不静默修正，
-  // 交由后续门禁 fail closed。
-  let hasProfile: boolean;
+  // ensureAutomationProfile 在 runLock 内完成 read-check-write：已有 profile
+  //（包括并发写入的显式 disabled / incremental 决策）不会被覆盖。
+  // profile 非法时抛 ValueError，按 fail closed 跳过、不静默修正。
   try {
-    hasProfile = readAutomationProfile(run) !== null;
-  } catch {
-    hasProfile = true;
+    ensureAutomationProfile(runDir, {
+      enabled: true,
+      scope,
+      profileSource: 'plan-workflow',
+    });
+  } catch (error) {
+    if (error instanceof ValueError) return;
+    throw error;
   }
-  if (hasProfile) return;
-  writeAutomationProfile(runDir, {
-    enabled: true,
-    scope,
-    scenes: ['common'],
-    execution_adapter: 'pytest-local',
-    profile_source: 'plan-workflow',
-  });
 }
 
 function _cmd_plan_workflow(args: Args): number {

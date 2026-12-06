@@ -175,8 +175,13 @@ test('plan-workflow keeps an existing disabled profile (explicit user decision)'
     runDir,
     '--enabled',
     'false',
+    '--execution-adapter',
+    'lingce-pytest',
   ]);
   assert.equal(disable.status, 0, disable.stderr);
+  const before = (loadJson(join(runDir, 'run.json')) as Dict)[
+    'capability_profile'
+  ]['automation'];
 
   const result = await runCli([
     'plan-workflow',
@@ -190,6 +195,50 @@ test('plan-workflow keeps an existing disabled profile (explicit user decision)'
   ]);
   assert.equal(result.status, 0, result.stderr);
 
-  const run = loadJson(join(runDir, 'run.json')) as Dict;
-  assert.equal(run['capability_profile']['automation']['enabled'], false);
+  // ensureAutomationProfile 在 runLock 内原子读-判-写：显式 disabled 决策
+  // 必须逐字段保留，不能被 plan-workflow 的 enabled 写入覆盖。
+  const after = (loadJson(join(runDir, 'run.json')) as Dict)[
+    'capability_profile'
+  ]['automation'];
+  assert.deepEqual(after, before);
+  assert.equal(after['enabled'], false);
+  assert.equal(after['scope'], 'off');
+  assert.equal(after['execution_adapter'], 'lingce-pytest');
+});
+
+test('plan-workflow keeps an existing incremental profile without downgrading it', async (t) => {
+  const { root, runDir } = await plannedRunFixture(t);
+  const enable = await runCli([
+    'set-automation-profile',
+    '--run-dir',
+    runDir,
+    '--enabled',
+    'true',
+    '--scope',
+    'incremental',
+  ]);
+  assert.equal(enable.status, 0, enable.stderr);
+  const before = (loadJson(join(runDir, 'run.json')) as Dict)[
+    'capability_profile'
+  ]['automation'];
+
+  const result = await runCli([
+    'plan-workflow',
+    '--project',
+    'P1',
+    '--root',
+    root,
+    '--automation',
+    'full',
+    '--json',
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+
+  // 并发/既有 incremental scope 不被 plan-workflow 的 full 决策覆盖。
+  const profile = (loadJson(join(runDir, 'run.json')) as Dict)[
+    'capability_profile'
+  ]['automation'];
+  assert.deepEqual(profile, before);
+  assert.equal(profile['enabled'], true);
+  assert.equal(profile['scope'], 'incremental');
 });
