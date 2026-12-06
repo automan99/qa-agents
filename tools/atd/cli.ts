@@ -159,7 +159,7 @@ import { recordGate, updatePhase } from './run_state.js';
 import { buildPlan, loadDag } from './scheduler.js';
 import { allowedRoots, checkPath, enforceArgs } from './security.js';
 import { partitionObligations, partitionTestPoints } from './shards.js';
-import { buildRunStatus } from './status.js';
+import { buildRunSignals, buildRunStatus } from './status.js';
 import {
   claimTask,
   completeTask,
@@ -1261,6 +1261,16 @@ function _cmd_run_status(args: Args): number {
         `modules ${progress['finished_modules']}/${progress['total_modules']} · ` +
         `pending ${(status['pending_decisions'] as unknown[]).length}`,
     );
+  }
+  return 0;
+}
+
+function _cmd_run_status_batch(args: Args): number {
+  const result = buildRunSignals(String(args.root));
+  if (args.json) {
+    console.log(pyJsonDumps(result, { indent: 2 }));
+  } else {
+    console.log(`${result.items.length} runs, ${result.errors.length} errors`);
   }
   return 0;
 }
@@ -4140,6 +4150,12 @@ const COMMANDS: CliCommand[] = [
     help: '输出运行进度摘要',
     run: _cmd_run_status,
     options: [opt('run-dir', { required: true }), opt('json', { kind: 'flag' })],
+  },
+  {
+    name: 'run-status-batch',
+    help: '批量输出运行信号索引（只读）',
+    run: _cmd_run_status_batch,
+    options: [opt('root', { required: true }), opt('json', { kind: 'flag' })],
   },
   {
     name: 'run-card',

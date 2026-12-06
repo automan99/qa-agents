@@ -3,7 +3,7 @@
  * 所有字段都来自本地运行产物，且输出顺序稳定，供控制台与对话卡片共用。
  * 缺失或格式错误的文件不贡献任何数据，也不会让状态构建崩溃。
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { readEvents } from './audit.js';
@@ -205,4 +205,175 @@ export function buildRunStatus(runDir: string): JsonObject {
     review_errors: reviewList.errors,
     last_event_at: lastEventAt,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* 批量信号索引（控制台工作台 / 运行列表，只读）                         */
+/* ------------------------------------------------------------------ */
+
+export interface RunSignalReview {
+  review_id: string;
+  stage: string;
+  phase: string;
+  round: number;
+  status: string;
+  mark_count: number;
+}
+
+export interface RunSignalDecision {
+  decision_id: string;
+  phase: string;
+  kind: string;
+  question: string;
+  blocking: boolean;
+}
+
+export interface RunSignalGate {
+  gate: string;
+  status: string;
+}
+
+export interface RunSignalSummary {
+  run_dir: string;
+  run_id: string;
+  project_id: string;
+  dag: string;
+  state: string;
+  current_phase: string | null;
+  active_phases: string[];
+  phases: Record<string, unknown>;
+  gates: Record<string, unknown>;
+  progress: {
+    total_modules: number;
+    finished_modules: number;
+    running_modules: string[];
+  };
+  last_event_at: string | null;
+  pending_reviews: RunSignalReview[];
+  open_decisions: RunSignalDecision[];
+  failed_gates: RunSignalGate[];
+}
+
+export interface RunSignalBatch {
+  items: RunSignalSummary[];
+  errors: string[];
+}
+
+function compactReview(review: JsonObject): RunSignalReview {
+  return {
+    review_id: String(review['review_id'] ?? ''),
+    stage: String(review['stage'] ?? ''),
+    phase: String(review['phase'] ?? ''),
+    round: Number(review['round'] ?? 0),
+    status: String(review['status'] ?? ''),
+    mark_count: Array.isArray(review['marks']) ? review['marks'].length : 0,
+  };
+}
+
+function compactDecision(decision: JsonObject): RunSignalDecision {
+  return {
+    decision_id: String(decision['decision_id'] ?? ''),
+    phase: String(decision['phase'] ?? ''),
+    kind: String(decision['kind'] ?? ''),
+    question: String(decision['question'] ?? ''),
+    blocking: decision['blocking'] === true,
+  };
+}
+
+function compactStatus(runDir: string, status: JsonObject): RunSignalSummary {
+  const phases = isDict(status['phases']) ? status['phases'] : {};
+  const gates = isDict(status['gates']) ? status['gates'] : {};
+  const progress = isDict(status['progress']) ? status['progress'] : {};
+  const pending = Array.isArray(status['pending_reviews'])
+    ? status['pending_reviews']
+    : [];
+  const decisions = Array.isArray(status['decisions']) ? status['decisions'] : [];
+  const openDecisions = decisions.filter(
+    (decision): decision is JsonObject =>
+      isDict(decision) && decision['status'] === 'open',
+  );
+  const failedGates = Object.entries(gates)
+    .filter(([, value]) => TERMINAL_GATE_STATUSES.includes(String(value)))
+    .map(([gate, value]) => ({ gate, status: String(value) }));
+
+  return {
+    run_dir: runDir,
+    run_id: String(status['run_id'] ?? ''),
+    project_id: String(status['project_id'] ?? ''),
+    dag: String(status['dag'] ?? ''),
+    state: String(status['state'] ?? ''),
+    current_phase:
+      typeof status['current_phase'] === 'string'
+        ? status['current_phase']
+        : null,
+    active_phases: Array.isArray(status['active_phases'])
+      ? status['active_phases'].map(String)
+      : [],
+    phases,
+    gates,
+    progress: {
+      total_modules: Number(progress['total_modules'] ?? 0),
+      finished_modules: Number(progress['finished_modules'] ?? 0),
+      running_modules: Array.isArray(progress['running_modules'])
+        ? progress['running_modules'].map(String)
+        : [],
+    },
+    last_event_at:
+      typeof status['last_event_at'] === 'string'
+        ? status['last_event_at']
+        : null,
+    pending_reviews: pending.filter(isDict).map(compactReview),
+    open_decisions: openDecisions.map(compactDecision),
+    failed_gates: failedGates,
+  };
+}
+
+/** 一次扫描 `<root>/projects/<project>/runs/<run>`，输出紧凑信号索引。 */
+export function buildRunSignals(root: string): RunSignalBatch {
+  const items: RunSignalSummary[] = [];
+  const errors: string[] = [];
+  const projectsDir = join(root, 'projects');
+  let projects: string[];
+  try {
+    projects = readdirSync(projectsDir);
+  } catch {
+    return { items, errors };
+  }
+
+  for (const project of projects) {
+    const runsDir = join(projectsDir, project, 'runs');
+    let runs: string[];
+    try {
+      runs = readdirSync(runsDir);
+    } catch {
+      continue;
+    }
+    for (const run of runs) {
+      const runDir = join(runsDir, run);
+      if (!existsSync(join(runDir, 'run.json'))) {
+        continue;
+      }
+      try {
+        // buildRunStatus is tolerant of malformed JSON; validate first so a
+        // corrupt run.json is reported instead of becoming an empty signal.
+        loadJson(join(runDir, 'run.json'));
+        const status = buildRunStatus(runDir);
+        if (typeof status['run_id'] !== 'string' || status['run_id'] === '') {
+          throw new Error('run.json missing run_id');
+        }
+        items.push(compactStatus(runDir, status));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        errors.push(`${runDir}: ${message}`);
+      }
+    }
+  }
+
+  items.sort(
+    (left, right) =>
+      String(right.last_event_at ?? '').localeCompare(
+        String(left.last_event_at ?? ''),
+      ) || left.run_id.localeCompare(right.run_id),
+  );
+  return { items, errors };
 }
