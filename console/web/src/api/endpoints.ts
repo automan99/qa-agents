@@ -1,6 +1,5 @@
 import { apiDelete, apiGet, apiPost, apiPut } from './client';
 import type {
-  AgentView,
   ArtifactEntry,
   CapabilitiesView,
   DecisionRecord,
@@ -172,12 +171,6 @@ export function setProjectHitl(
   return apiPut(`/api/projects/${encodeURIComponent(projectId)}/hitl`, config);
 }
 
-export function getAgents(
-  projectId: string,
-  runId: string,
-): Promise<{ items: AgentView[] }> {
-  return apiGet(`${runPath(projectId, runId)}/agents`);
-}
 export function getArtifacts(
   projectId: string,
   runId: string,

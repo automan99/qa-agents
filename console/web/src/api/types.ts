@@ -310,23 +310,6 @@ export interface TreeNode {
   leaves: { id: string; title: string; priority?: string; riskLevel?: string }[];
 }
 
-export interface AgentView {
-  phase: string;
-  agentId: string;
-  name: string;
-  role: string;
-  status: string;
-  startedAt?: string;
-  finishedAt?: string;
-  currentTask?: string;
-  module?: string;
-  modulesTotal?: number;
-  modulesFinished?: number;
-  skills: string[];
-  ruleScopes: string[];
-  outputs: string[];
-}
-
 export interface CapabilitiesView {
   pipelines: {
     id: string;
