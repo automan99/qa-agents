@@ -121,8 +121,8 @@ import {
 } from './hitl_config.js';
 import { buildImpactIr } from './impact.js';
 import { mergeIncrementalCases } from './incremental_merge.js';
-import { initRun } from './init_run.js';
-import type { InitRunOptions } from './init_run.js';
+import { initRun, setAssuranceScope } from './init_run.js';
+import type { InitRunOptions, RunAssuranceScope } from './init_run.js';
 import {
   LEDGER_KEY_ENV,
   recoverLifecycle,
@@ -870,17 +870,19 @@ function _run_created_at(runDir: string): string {
 function _cmd_init_run(args: Args): number {
   try {
     const automationMode = String(args.automation ?? 'off');
+    const assuranceScope: RunAssuranceScope =
+      String(args.assurance_scope ?? 'assurance') === 'contract'
+        ? 'contract'
+        : 'assurance';
     // off/省略时不写 capability_profile；auto/full 才启用 automation。
-    const options: InitRunOptions =
-      automationMode === 'off'
-        ? {}
-        : {
-            automation: {
-              enabled: true,
-              scope:
-                args.automation_scope === 'incremental' ? 'incremental' : 'full',
-            },
-          };
+    const options: InitRunOptions = { assuranceScope };
+    if (automationMode !== 'off') {
+      options.automation = {
+        enabled: true,
+        scope:
+          args.automation_scope === 'incremental' ? 'incremental' : 'full',
+      };
+    }
     const runDir = initRun(
       String(args.root),
       String(args.project),
@@ -930,6 +932,24 @@ function _cmd_set_automation_profile(args: Args): number {
     return 0;
   } catch (error) {
     console.error(`set-automation-profile：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_set_assurance_scope(args: Args): number {
+  try {
+    const scope = setAssuranceScope(
+      String(args.run_dir),
+      String(args.scope) as RunAssuranceScope,
+    );
+    if (args.json) {
+      console.log(pyJsonDumps({ assurance_scope: scope }, { indent: 2 }));
+    } else {
+      console.log(scope);
+    }
+    return 0;
+  } catch (error) {
+    console.error(`set-assurance-scope：${errText(error)}`);
     return 1;
   }
 }
@@ -3988,6 +4008,10 @@ const COMMANDS: CliCommand[] = [
         choices: ['full', 'incremental'],
         default: 'full',
       }),
+      opt('assurance-scope', {
+        choices: ['contract', 'assurance'],
+        default: 'assurance',
+      }),
     ],
   },
   {
@@ -4002,6 +4026,16 @@ const COMMANDS: CliCommand[] = [
       opt('execution-adapter', { default: 'pytest-local' }),
       opt('force', { kind: 'flag' }),
       opt('reason'),
+    ],
+  },
+  {
+    name: 'set-assurance-scope',
+    help: '设置既有 run.json 的 assurance_scope（contract|assurance）',
+    run: _cmd_set_assurance_scope,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('scope', { required: true, choices: ['contract', 'assurance'] }),
+      opt('json', { kind: 'flag' }),
     ],
   },
   {

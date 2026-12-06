@@ -477,6 +477,10 @@ export function scaffoldIncrementalAutomation(
   const codeRootRelative = relativePosix(runDir, codeRoot);
   manifest['code_root'] = codeRootRelative;
   manifest['artifacts'] = finalArtifacts;
+  // 新运行复制来的基线清单可能仍是 approved；增量重写代码/清单哈希后，
+  // 本次运行的清单是新的待审产物，必须回到 draft 由生产审批重新批准。
+  manifest['status'] = 'draft';
+  manifest['quality_status'] = 'pending';
 
   const core: Dict = {
     code_root: codeRootRelative,

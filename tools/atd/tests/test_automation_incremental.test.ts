@@ -350,6 +350,43 @@ test('incremental scaffold updates affected code, preserves others, and removes 
   assert.deepEqual(second.removed, first.removed);
 });
 
+test('incremental scaffold resets a copied approved manifest to draft', async (t) => {
+  const { baselineDir } = await makeBaseline(t);
+  const runCases = clone(await loadBaselineCases());
+  patchCase(runCases, 'TC-INC-1', {
+    title: '登录成功（再次更新）',
+    steps: ['打开登录页'],
+  });
+  const runDir = await makeRun(t, baselineDir, runCases);
+  const manifestPath = join(runDir, 'artifacts', 'code-manifest.json');
+
+  // 新运行从已批准基线复制清单；增量 scaffold 重写哈希后必须回到 draft，
+  // 否则后续审批只是“再次批准已批准对象”，无法证明 draft → approved。
+  const copied = await loadJsonFile(manifestPath);
+  copied['status'] = 'approved';
+  copied['quality_status'] = 'passed';
+  await writeJsonFile(manifestPath, copied);
+
+  planIncrementalAutomation({ runDir, baselineDir });
+  scaffoldIncrementalAutomation({ runDir, baselineDir });
+
+  const updated = await loadJsonFile(manifestPath);
+  assert.equal(updated['status'], 'draft');
+  assert.equal(updated['quality_status'], 'pending');
+  assert.equal(
+    updated['content_hash'],
+    sha256Text(
+      pyJsonDumps(
+        {
+          code_root: updated['code_root'],
+          artifacts: updated['artifacts'],
+        },
+        { sortKeys: true },
+      ),
+    ),
+  );
+});
+
 test('preserved artifacts with a mismatched hash raise ValueError', async (t) => {
   const { baselineDir } = await makeBaseline(t);
   const runCases = clone(await loadBaselineCases());

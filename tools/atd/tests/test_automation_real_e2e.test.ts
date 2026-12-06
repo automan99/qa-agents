@@ -98,14 +98,13 @@ async function initRealRun(
       'full',
       '--automation-scope',
       options.scope,
+      '--assurance-scope',
+      'contract',
     ])
   ).trim();
 
-  // 真实入口不提供 assurance scope 参数；契约场景由调用方在 run.json 显式
-  // 声明，后续门禁据此决定是否放行 mock 证据（缺失时按 assurance fail closed）。
-  const run = loadJson(join(runDir, 'run.json')) as Dict;
-  run['assurance_scope'] = 'contract';
-  writeJsonAtomic(join(runDir, 'run.json'), run);
+  // 通过生产入口声明契约证据范围；后续门禁据此决定是否放行 mock 证据
+  // （缺失时按 assurance fail closed）。测试不再手改 run.json。
 
   await expectCli([
     'set-automation-profile',
@@ -521,6 +520,18 @@ test('affected-only incremental path reaches E-C-G5 without publishing', async (
     join(baselineDir, 'artifacts', 'code-manifest.json'),
     join(incremental.runDir, 'artifacts', 'code-manifest.json'),
   );
+  const manifestPath = join(
+    incremental.runDir,
+    'artifacts',
+    'code-manifest.json',
+  );
+  // 种子必须是从已批准基线复制来的 approved 清单，才能证明增量路径确实
+  // 把清单从 draft 重新批准，而不是“再次批准一个已经 approved 的对象”。
+  assert.equal(
+    (loadJson(manifestPath) as Dict)['status'],
+    'approved',
+    '增量种子清单应来自已批准基线',
+  );
 
   await expectCli([
     'derive-automation-design',
@@ -577,6 +588,12 @@ test('affected-only incremental path reaches E-C-G5 without publishing', async (
   await expectCli(['sync-automation-code', '--run-dir', incremental.runDir]);
   await expectCli(['validate-code', '--run-dir', incremental.runDir]);
 
+  // 增量 scaffold 重写了受影响代码与清单哈希，必须把复制来的 approved
+  // 清单重置成本次运行的 draft，等待生产审批重新批准。
+  const scaffoldedManifest = loadJson(manifestPath) as Dict;
+  assert.equal(scaffoldedManifest['status'], 'draft');
+  assert.equal(scaffoldedManifest['quality_status'], 'pending');
+
   const eg2 = await expectCliJson([
     'check-automation-gate',
     '--gate',
@@ -630,6 +647,12 @@ test('affected-only incremental path reaches E-C-G5 without publishing', async (
     'pre-review',
   ]);
   assert.equal(pre['status'], 'pass', String(pre['blockers']));
+  // 生产审批证明真实的 draft → approved 迁移。
+  assert.equal(
+    (loadJson(manifestPath) as Dict)['status'],
+    'approved',
+    'pre-review 审批必须把增量清单从 draft 提升为 approved',
+  );
 
   await expectCli([
     'build-automation-coverage',

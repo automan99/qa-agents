@@ -19,6 +19,40 @@ node --import tsx tools/atd/cli.ts <command> [options]
   审批、封存与发布需按本文命令显式调用。`atd_run_automation_change_workflow`
   已按 E-C1→…→E-C-G5→封存执行。
 
+## init-run
+
+创建运行目录，并把 automation profile 与运行级 `assurance_scope` 写入 `run.json`：
+
+```bash
+node --import tsx tools/atd/cli.ts init-run \
+  --project <project> \
+  --doc <doc> \
+  [--dag first-design|change] \
+  [--automation off|auto|full] \
+  [--automation-scope full|incremental] \
+  [--assurance-scope assurance|contract]
+```
+
+- `--assurance-scope` 默认 `assurance`；`contract` 表示执行证据来自 mock/契约桩，
+  只有显式声明后才允许 E-G3/E-C-G3/E-G5 放行 mock 证据；发布仍需
+  `publish-automation-code --allow-contract`。
+- 缺省值会写入 `run.json.assurance_scope`，门禁以该字段为权威值，不再依赖
+  “字段缺失 = assurance”的隐式回退。
+
+## set-assurance-scope
+
+为既有运行更新运行级保障范围：
+
+```bash
+node --import tsx tools/atd/cli.ts set-assurance-scope \
+  --run-dir <run> \
+  --scope contract|assurance \
+  [--json]
+```
+
+- 只写 `run.json.assurance_scope`，不改 automation profile、门禁结果或产物状态。
+- 非法 scope 在取锁前拒绝；用于修复旧入口创建、缺少该声明的运行。
+
 ## check-automation-gate
 
 运行自动化门禁。完整集合：

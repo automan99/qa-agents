@@ -107,6 +107,7 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 
 本期新增可选的自动化保障入口：把设计产物转成可交付的 Case YAML、生成统一的运行计划、生成静态校验通过的 pytest 骨架，并支持 `pytest-local` 真实执行与 `mock-pytest` 契约执行。批次 A 的自动化命令与门禁语义见 [`docs/automation-commands.md`](docs/automation-commands.md)。
 
+- `init-run --automation off|auto|full --automation-scope full|incremental --assurance-scope assurance|contract`：创建运行目录；`--assurance-scope` 缺省 `assurance`，`contract` 表示证据来自 mock/契约桩（发布仍需 `--allow-contract`）。
 - `plan-workflow`：确定性 Run Router，输出 `workflow-plan-ir`，区分首次设计/变更/自动化；有歧义时先确认，确认前不建 run、不执行。
 - `import-cases`：Case YAML v2 → run 内 `test-case-ir.json` + `import-report-ir.json`；存量 YAML 不改写，缺失字段进 `unresolved`，不编造。
 - `export-cases`：run 内 IR → Case YAML v2；符合 cospowers 机检口径（`case_type` 五枚举、`priority` BVT/Level1–3、ATD 字段进 `extension_fields`、不写顶层 `test_type`）。
@@ -120,6 +121,7 @@ node --import tsx tools/atd/method_catalog.ts --check  # 校验是否同步
 - `check-automation-gate`：运行 `E-G1`–`E-G5` 或增量 `E-C-G1`–`E-C-G5`，写 `gates/<gate>.json` 并更新 `run.json.gates`。`E-C-G1`–`E-C-G5` 需要 `--baseline-dir`（可选 `--change-set`）；`E-G5` 不读取基线。`E-G3` 支持 `--allow-mock`/`--allow-flaky`；`E-C-G3` 的 mock 放行由 `run.json.assurance_scope` 决定。
 - `approve-automation-artifacts`：按各 owning 模块的哈希口径批准自动化产物。`--phase pre-review` 在写评审报告之前批准 `code-manifest` 与 `execution-report-ir`；`--phase post-review` 在 E-G4/E-C-G4 之后、E-G5/E-C-G5 与封存之前批准评审报告与覆盖台账。
 - `set-automation-profile`：设置/更新 `run.json` 的 `capability_profile.automation`（`--enabled`、`--scope full|incremental`、`--scenes`、`--execution-adapter`）。
+- `set-assurance-scope`：设置既有 `run.json` 顶层的 `assurance_scope`（`--scope contract|assurance`），用于修复旧入口创建、缺少该声明的运行。
 - `seal-automation-baseline`：封存自动化基线（要求 `E-G5` 或 `E-C-G5` 已通过，`--gate` 可显式指定），写 `automation-baseline-manifest.json`。
 - `publish-automation-code`：按封存基线把自动化代码复制到 `--target-root`；`--dry-run` 只预演，`--force` 覆盖漂移；仅复制，不做 git 提交。contract-scope 基线默认阻断发布，`--allow-contract` 显式放行；publish record 记录 `assurance_scope`/`assurance_open`。
 - 宿主入口：Claude Code `/atd-test-design:run`、`/atd-test-design:cases`、`/atd-test-design:automate`；DSH `atd_plan_workflow`、`atd_import_cases`、`atd_export_cases`、`atd_map_legacy_cases`、`atd_derive_automation_design`、`atd_plan_automation`、`atd_scaffold_automation`、`atd_plan_incremental_automation`、`atd_scaffold_incremental_automation`、`atd_validate_code`、`atd_check_automation_gate`。

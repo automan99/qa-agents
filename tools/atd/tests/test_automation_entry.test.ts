@@ -12,7 +12,7 @@ type TestCtx = { after: (fn: () => void | Promise<void>) => void };
 
 async function initRunFixture(
   t: TestCtx,
-  options: { automation?: string; scope?: string } = {},
+  options: { automation?: string; scope?: string; assuranceScope?: string } = {},
 ): Promise<{ root: string; runDir: string; doc: string }> {
   const dir = await tempDir(t);
   const root = join(dir.path, '.atd');
@@ -34,6 +34,9 @@ async function initRunFixture(
   }
   if (options.scope !== undefined) {
     args.push('--automation-scope', options.scope);
+  }
+  if (options.assuranceScope !== undefined) {
+    args.push('--assurance-scope', options.assuranceScope);
   }
   const result = await runCli(args);
   assert.equal(result.status, 0, result.stderr);
@@ -101,6 +104,47 @@ test('init-run --automation auto writes an enabled profile with the chosen scope
   assert.equal(run['capability_profile']['automation']['scope'], 'incremental');
 });
 
+test('init-run writes assurance_scope and defaults to assurance', async (t) => {
+  const { runDir } = await initRunFixture(t, { automation: 'full' });
+  const run = loadJson(join(runDir, 'run.json')) as Dict;
+  assert.equal(run['assurance_scope'], 'assurance');
+});
+
+test('init-run --assurance-scope contract writes the contract scope', async (t) => {
+  const { runDir } = await initRunFixture(t, {
+    automation: 'full',
+    assuranceScope: 'contract',
+  });
+  const run = loadJson(join(runDir, 'run.json')) as Dict;
+  assert.equal(run['assurance_scope'], 'contract');
+});
+
+test('set-assurance-scope updates an existing run through the CLI', async (t) => {
+  const { runDir } = await initRunFixture(t, { automation: 'full' });
+  assert.equal(
+    (loadJson(join(runDir, 'run.json')) as Dict)['assurance_scope'],
+    'assurance',
+  );
+
+  const result = await runCli([
+    'set-assurance-scope',
+    '--run-dir',
+    runDir,
+    '--scope',
+    'contract',
+    '--json',
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    (JSON.parse(result.stdout) as Dict)['assurance_scope'],
+    'contract',
+  );
+  assert.equal(
+    (loadJson(join(runDir, 'run.json')) as Dict)['assurance_scope'],
+    'contract',
+  );
+});
+
 test('DSH atd_init_run forwards automation and automation scope', () => {
   const source = readFileSync(repoPath('packaging', 'dsh', 'lib', 'tools.js'), 'utf8');
   const start = source.indexOf("name: 'atd_init_run'");
@@ -109,6 +153,7 @@ test('DSH atd_init_run forwards automation and automation scope', () => {
   const block = source.slice(start, next > start ? next : undefined);
   assert.ok(block.includes('automation:'), 'automation parameter');
   assert.ok(block.includes('automation_scope'), 'automation_scope parameter');
+  assert.ok(block.includes('assurance_scope'), 'assurance_scope parameter');
   assert.ok(
     block.includes("pushOptional(argv, '--automation'"),
     '--automation argv',
@@ -116,6 +161,10 @@ test('DSH atd_init_run forwards automation and automation scope', () => {
   assert.ok(
     block.includes("pushOptional(argv, '--automation-scope'"),
     '--automation-scope argv',
+  );
+  assert.ok(
+    block.includes("pushOptional(argv, '--assurance-scope'"),
+    '--assurance-scope argv',
   );
 });
 

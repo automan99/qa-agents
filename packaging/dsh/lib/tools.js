@@ -27,7 +27,7 @@ export const TOOL_SPECS = [
   {
     name: 'atd_init_run',
     description:
-      '创建一个 ATD 运行目录。docs 是用换行分隔的绝对文档路径列表；dag 为 first-design 或 change。automation=auto/full 时写入 enabled 的 automation profile；off 或省略不写。',
+      '创建一个 ATD 运行目录。docs 是用换行分隔的绝对文档路径列表；dag 为 first-design 或 change。automation=auto/full 时写入 enabled 的 automation profile；off 或省略不写。assurance_scope=contract|assurance（默认 assurance）写入 run.json。',
     parameters: {
       project: { type: 'string', required: true, description: '项目 ID（字母、数字、. _ -）' },
       docs: { type: 'string', required: true, description: '换行分隔的绝对文档路径' },
@@ -41,6 +41,10 @@ export const TOOL_SPECS = [
         type: 'string',
         description: 'full（默认）或 incremental',
       },
+      assurance_scope: {
+        type: 'string',
+        description: 'assurance（默认）或 contract；写入 run.json.assurance_scope',
+      },
       root: { type: 'string', description: '运行根目录，默认 .atd' },
     },
     buildArgs(args) {
@@ -50,6 +54,7 @@ export const TOOL_SPECS = [
       pushOptional(argv, '--dag', args.dag)
       pushOptional(argv, '--automation', args.automation)
       pushOptional(argv, '--automation-scope', args.automation_scope)
+      pushOptional(argv, '--assurance-scope', args.assurance_scope)
       pushOptional(argv, '--root', args.root)
       return argv
     },

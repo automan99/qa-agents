@@ -3,14 +3,27 @@ import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  loadJson,
   sha256File,
   utcNow,
   validateIdentifier,
+  ValueError,
   writeJsonAtomic,
 } from './common.js';
 import type { AutomationScope } from './automation_profile.js';
+import { runLock } from './locking.js';
 import { loadVersions } from './versions.js';
 import { ensureProjectHitlConfig } from './hitl_config.js';
+
+/** 运行级保障范围：contract 允许 mock/契约证据，assurance 要求真实证据。 */
+export type RunAssuranceScope = 'contract' | 'assurance';
+
+export function validateAssuranceScope(value: unknown): RunAssuranceScope {
+  if (value === 'contract' || value === 'assurance') return value;
+  throw new ValueError(
+    `assurance_scope 无效：${String(value)}（只允许 'contract' 或 'assurance'）`,
+  );
+}
 
 export interface InitRunOptions {
   automation?: {
@@ -19,6 +32,8 @@ export interface InitRunOptions {
     scenes?: string[];
     executionAdapter?: string;
   };
+  /** 缺省为 assurance；写入 run.json 顶层 `assurance_scope`。 */
+  assuranceScope?: RunAssuranceScope;
 }
 
 export const DEFAULT_PHASES = [
@@ -104,6 +119,9 @@ export function initRun(
     dag,
     state: 'running',
     created_at: utcNow(),
+    assurance_scope: validateAssuranceScope(
+      options.assuranceScope ?? 'assurance',
+    ),
     schema_version: versions['core_schema_version'] ?? '1.0',
     tool_contract_version: versions['tool_contract_version'] ?? '1.0',
     coverage_profile: 'obligation-v1',
@@ -134,4 +152,28 @@ export function initRun(
   }
   writeJsonAtomic(join(runDir, 'run.json'), run);
   return runDir;
+}
+
+/**
+ * 为既有运行设置 `run.json.assurance_scope`。
+ *
+ * 该方法只写运行级声明，不改自动化 profile 或门禁；用于修复/迁移由旧入口
+ * 创建、缺少 assurance scope 的运行。非法值在取锁前拒绝，避免半写入。
+ */
+export function setAssuranceScope(
+  runDir: string,
+  scope: RunAssuranceScope,
+): RunAssuranceScope {
+  const normalized = validateAssuranceScope(scope);
+  return runLock(runDir, () => {
+    const runPath = join(runDir, 'run.json');
+    if (!existsSync(runPath)) {
+      throw Object.assign(new Error(runPath), { code: 'ENOENT' });
+    }
+    const run = loadJson(runPath);
+    run['assurance_scope'] = normalized;
+    run['updated_at'] = utcNow();
+    writeJsonAtomic(runPath, run);
+    return normalized;
+  });
 }

@@ -11,6 +11,7 @@ const BATCH_A_COMMANDS = [
   'publish-automation-code',
   'approve-automation-artifacts',
   'set-automation-profile',
+  'set-assurance-scope',
 ];
 
 test('README and command reference list batch-A commands', () => {
@@ -52,6 +53,7 @@ test('command reference documents E-G5, approval, seal, publish and contract gua
     'seal-automation-baseline',
     'publish-automation-code',
     '--allow-contract',
+    '--assurance-scope',
     'assurance_scope',
     'assurance_open',
   ]) {
@@ -70,6 +72,7 @@ test('README documents E-G5/publish as implemented plus the contract publish gua
   const readme = readFileSync(README, 'utf8');
   for (const token of [
     '--allow-contract',
+    '--assurance-scope',
     'assurance_scope',
     'assurance_open',
   ]) {
