@@ -34,8 +34,9 @@ node --import tsx tools/atd/cli.ts init-run \
 ```
 
 - `--assurance-scope` 默认 `assurance`；`contract` 表示执行证据来自 mock/契约桩，
-  只有显式声明后才允许 E-G3/E-C-G3/E-G5 放行 mock 证据；发布仍需
-  `publish-automation-code --allow-contract`。
+  只有显式声明后才允许 `E-C-G3`/`E-G5` 按契约范围放行 mock 证据；`E-G3` 当前仍
+  没有 assurance-scope 守卫，`--allow-mock` 会直接放行（已知缺口，跟踪于 R-011）；
+  发布仍需 `publish-automation-code --allow-contract`。
 - 缺省值会写入 `run.json.assurance_scope`，门禁以该字段为权威值，不再依赖
   “字段缺失 = assurance”的隐式回退。
 
