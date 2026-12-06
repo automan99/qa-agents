@@ -1,0 +1,323 @@
+{
+  "artifact_id": "AUTOIR-b3e34bf5bf0a",
+  "artifact_type": "automation_design_ir",
+  "schema_version": "1.0",
+  "project_id": "PROJ-AUTO-001",
+  "task_id": "TASK-AUTO-001",
+  "source_refs": [
+    {
+      "source": "test-case-ir",
+      "path": "artifacts/test-case-ir.json"
+    },
+    {
+      "source": "interface-ir",
+      "path": "artifacts/interface-ir.json"
+    }
+  ],
+  "created_by": "automation-design",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:5274abc526e137218f948ef1cad6c340bbb9ca4caa16f0ac163b24320804d289",
+  "status": "draft",
+  "quality_status": "pending",
+  "capabilities": [
+    {
+      "capability_id": "AUTO-CHK-8b2b71aae318",
+      "legacy_id": "CHK-01",
+      "kind": "CHK",
+      "name": "cancelOrder",
+      "interface_refs": [
+        {
+          "method": "POST",
+          "path": "/api/orders/{orderId}/cancel",
+          "operation_id": "cancelOrder",
+          "source_doc": "interface-ir.json"
+        },
+        {
+          "method": "POST",
+          "path": "/api/orders",
+          "operation_id": "createOrder",
+          "source_doc": "interface-ir.json"
+        },
+        {
+          "method": "GET",
+          "path": "/api/orders/{orderId}",
+          "operation_id": "getOrder",
+          "source_doc": "interface-ir.json"
+        }
+      ],
+      "keyword_ref": null,
+      "implementation_status": "available",
+      "source_refs": [],
+      "case_ids": [
+        "TC-AUTO-001",
+        "TC-AUTO-002",
+        "TC-AUTO-004",
+        "TC-AUTO-005"
+      ]
+    },
+    {
+      "capability_id": "AUTO-CHK-d6a2ef25ca27",
+      "legacy_id": "CHK-02",
+      "kind": "CHK",
+      "name": "createOrder",
+      "interface_refs": [
+        {
+          "method": "POST",
+          "path": "/api/orders",
+          "operation_id": "createOrder",
+          "source_doc": "interface-ir.json"
+        }
+      ],
+      "keyword_ref": null,
+      "implementation_status": "available",
+      "source_refs": [],
+      "case_ids": [
+        "TC-AUTO-003"
+      ]
+    },
+    {
+      "capability_id": "AUTO-ENV-d3157c61f24d",
+      "legacy_id": "ENV-LOGIN",
+      "kind": "ENV",
+      "name": "cancelOrder",
+      "interface_refs": [
+        {
+          "method": "POST",
+          "path": "/api/orders/{orderId}/cancel",
+          "operation_id": "cancelOrder",
+          "source_doc": "interface-ir.json"
+        },
+        {
+          "method": "POST",
+          "path": "/api/orders",
+          "operation_id": "createOrder",
+          "source_doc": "interface-ir.json"
+        },
+        {
+          "method": "GET",
+          "path": "/api/orders/{orderId}",
+          "operation_id": "getOrder",
+          "source_doc": "interface-ir.json"
+        }
+      ],
+      "keyword_ref": null,
+      "implementation_status": "available",
+      "source_refs": [],
+      "case_ids": [
+        "TC-AUTO-001",
+        "TC-AUTO-002",
+        "TC-AUTO-003",
+        "TC-AUTO-004",
+        "TC-AUTO-005"
+      ]
+    },
+    {
+      "capability_id": "AUTO-OPS-0ec60a795446",
+      "legacy_id": "OPS-01",
+      "kind": "OPS",
+      "name": "createOrder",
+      "interface_refs": [
+        {
+          "method": "POST",
+          "path": "/api/orders",
+          "operation_id": "createOrder",
+          "source_doc": "interface-ir.json"
+        }
+      ],
+      "keyword_ref": null,
+      "implementation_status": "available",
+      "source_refs": [],
+      "case_ids": [
+        "TC-AUTO-001",
+        "TC-AUTO-002",
+        "TC-AUTO-003"
+      ]
+    },
+    {
+      "capability_id": "AUTO-OPS-0bfb496b72c1",
+      "legacy_id": "OPS-02",
+      "kind": "OPS",
+      "name": "getOrder",
+      "interface_refs": [
+        {
+          "method": "GET",
+          "path": "/api/orders/{orderId}",
+          "operation_id": "getOrder",
+          "source_doc": "interface-ir.json"
+        }
+      ],
+      "keyword_ref": null,
+      "implementation_status": "available",
+      "source_refs": [],
+      "case_ids": [
+        "TC-AUTO-004"
+      ]
+    },
+    {
+      "capability_id": "AUTO-OPS-4ed17822257f",
+      "legacy_id": "OPS-03",
+      "kind": "OPS",
+      "name": "cancelOrder",
+      "interface_refs": [
+        {
+          "method": "POST",
+          "path": "/api/orders/{orderId}/cancel",
+          "operation_id": "cancelOrder",
+          "source_doc": "interface-ir.json"
+        }
+      ],
+      "keyword_ref": null,
+      "implementation_status": "available",
+      "source_refs": [],
+      "case_ids": [
+        "TC-AUTO-005"
+      ]
+    }
+  ],
+  "bindings": [
+    {
+      "case_id": "TC-AUTO-001",
+      "section": "preconditions",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-ENV-d3157c61f24d"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-001",
+      "section": "steps",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-OPS-0ec60a795446"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-001",
+      "section": "postconditions",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-CHK-8b2b71aae318"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-002",
+      "section": "preconditions",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-ENV-d3157c61f24d"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-002",
+      "section": "steps",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-OPS-0ec60a795446"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-002",
+      "section": "postconditions",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-CHK-8b2b71aae318"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-003",
+      "section": "preconditions",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-ENV-d3157c61f24d"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-003",
+      "section": "steps",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-OPS-0ec60a795446"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-003",
+      "section": "postconditions",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-CHK-d6a2ef25ca27"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-004",
+      "section": "preconditions",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-ENV-d3157c61f24d"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-004",
+      "section": "steps",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-OPS-0bfb496b72c1"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-004",
+      "section": "postconditions",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-CHK-8b2b71aae318"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-005",
+      "section": "preconditions",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-ENV-d3157c61f24d"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-005",
+      "section": "steps",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-OPS-4ed17822257f"
+      ]
+    },
+    {
+      "case_id": "TC-AUTO-005",
+      "section": "postconditions",
+      "step_index": 1,
+      "capability_ids": [
+        "AUTO-CHK-8b2b71aae318"
+      ]
+    }
+  ],
+  "case_dispositions": [
+    {
+      "case_id": "TC-AUTO-001",
+      "disposition": "auto"
+    },
+    {
+      "case_id": "TC-AUTO-002",
+      "disposition": "auto"
+    },
+    {
+      "case_id": "TC-AUTO-003",
+      "disposition": "auto"
+    },
+    {
+      "case_id": "TC-AUTO-004",
+      "disposition": "auto"
+    },
+    {
+      "case_id": "TC-AUTO-005",
+      "disposition": "auto"
+    }
+  ],
+  "unresolved": []
+}

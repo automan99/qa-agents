@@ -3,13 +3,39 @@ import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
+  loadJson,
   sha256File,
   utcNow,
   validateIdentifier,
+  ValueError,
   writeJsonAtomic,
 } from './common.js';
+import type { AutomationScope } from './automation_profile.js';
+import { askDecision } from './decisions.js';
+import { runLock } from './locking.js';
 import { loadVersions } from './versions.js';
 import { ensureProjectHitlConfig } from './hitl_config.js';
+
+/** 运行级保障范围：contract 允许 mock/契约证据，assurance 要求真实证据。 */
+export type RunAssuranceScope = 'contract' | 'assurance';
+
+export function validateAssuranceScope(value: unknown): RunAssuranceScope {
+  if (value === 'contract' || value === 'assurance') return value;
+  throw new ValueError(
+    `assurance_scope 无效：${String(value)}（只允许 'contract' 或 'assurance'）`,
+  );
+}
+
+export interface InitRunOptions {
+  automation?: {
+    enabled?: boolean;
+    scope?: AutomationScope;
+    scenes?: string[];
+    executionAdapter?: string;
+  };
+  /** 缺省为 assurance；写入 run.json 顶层 `assurance_scope`。 */
+  assuranceScope?: RunAssuranceScope;
+}
 
 export const DEFAULT_PHASES = [
   'A1', 'A2', 'A3', 'A4', 'A4.5', 'A5', 'A5.5', 'A6', 'A7', 'A7.5',
@@ -41,6 +67,7 @@ export function initRun(
   runId: string | null | undefined,
   docs: string[],
   dag = 'first-design',
+  options: InitRunOptions = {},
 ): string {
   if (dag !== 'first-design' && dag !== 'change') {
     throw new Error(`不支持的 dag：${dag}`);
@@ -86,13 +113,16 @@ export function initRun(
     phases[phase] = { status: 'pending' };
   }
 
-  const run = {
+  const run: Record<string, unknown> = {
     run_id: validatedRunId,
     project_id: validatedProjectId,
     task_id: validatedRunId,
     dag,
     state: 'running',
     created_at: utcNow(),
+    assurance_scope: validateAssuranceScope(
+      options.assuranceScope ?? 'assurance',
+    ),
     schema_version: versions['core_schema_version'] ?? '1.0',
     tool_contract_version: versions['tool_contract_version'] ?? '1.0',
     coverage_profile: 'obligation-v1',
@@ -107,6 +137,97 @@ export function initRun(
     artifacts: [],
     gates: {},
   };
+  // 只有显式启用 automation 时才写剖面；off/省略不产生任何 capability_profile，
+  // 这样后续 derive/plan 的 ensureAutomationProfile 才能按需启用。
+  const automation = options.automation;
+  if (automation?.enabled === true) {
+    run['capability_profile'] = {
+      automation: {
+        enabled: true,
+        scope: automation.scope ?? 'full',
+        scenes: automation.scenes ?? ['common'],
+        execution_adapter: automation.executionAdapter ?? 'pytest-local',
+        profile_source: 'init-run',
+      },
+    };
+  }
   writeJsonAtomic(join(runDir, 'run.json'), run);
   return runDir;
+}
+
+export interface SetAssuranceScopeOptions {
+  /**
+   * 允许把 assurance 降级为 contract。降级会削弱证据要求，因此必须显式
+   * `--force` 并记录一条决策，防止静默自豁免。
+   */
+  force?: boolean;
+  forceReason?: string;
+}
+
+function currentAssuranceScope(run: Record<string, unknown>): unknown {
+  return run['assurance_scope'];
+}
+
+/**
+ * 为既有运行设置 `run.json.assurance_scope`。
+ *
+ * 允许：补写缺失、contract → assurance（收紧）、同值幂等。
+ * 禁止：assurance → contract 的静默降级；该方向必须 `force` 并留下决策记录
+ * （镜像 automation profile 冻结）。
+ */
+export function setAssuranceScope(
+  runDir: string,
+  scope: RunAssuranceScope,
+  options: SetAssuranceScopeOptions = {},
+): RunAssuranceScope {
+  const normalized = validateAssuranceScope(scope);
+  const runPath = join(runDir, 'run.json');
+  if (!existsSync(runPath)) {
+    throw Object.assign(new Error(runPath), { code: 'ENOENT' });
+  }
+
+  const isAssuranceToContract = (value: unknown): boolean =>
+    value === 'assurance' && normalized === 'contract';
+
+  // 无锁预读只用于决定是否需要决策；真正的写入在 runLock 内重新校验。
+  const initial = loadJson(runPath);
+  if (isAssuranceToContract(currentAssuranceScope(initial))) {
+    if (options.force !== true) {
+      throw new ValueError(
+        'assurance_scope 不允许从 assurance 静默降级为 contract；' +
+          '如确需降级，请使用 --force 并记录决策',
+      );
+    }
+    // askDecision 自己取锁，必须在 runLock 之外调用，避免重入死锁。
+    askDecision(runDir, {
+      phase: 'automation',
+      kind: 'confirm',
+      question: '强制把 assurance_scope 从 assurance 降级为 contract',
+      context: options.forceReason ?? null,
+      allowCustom: true,
+      blocking: false,
+      dedupeKey: 'assurance-scope-force-downgrade',
+      sourceRefs: [{ artifact_type: 'run', path: 'run.json' }],
+    });
+  }
+
+  return runLock(runDir, () => {
+    if (!existsSync(runPath)) {
+      throw Object.assign(new Error(runPath), { code: 'ENOENT' });
+    }
+    const run = loadJson(runPath);
+    if (
+      isAssuranceToContract(currentAssuranceScope(run)) &&
+      options.force !== true
+    ) {
+      throw new ValueError(
+        'assurance_scope 不允许从 assurance 静默降级为 contract；' +
+          '如确需降级，请使用 --force 并记录决策',
+      );
+    }
+    run['assurance_scope'] = normalized;
+    run['updated_at'] = utcNow();
+    writeJsonAtomic(runPath, run);
+    return normalized;
+  });
 }

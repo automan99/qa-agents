@@ -66,7 +66,8 @@ function resolveArtifactPath(codeRoot: string, artifactPath: string): string {
   return candidate;
 }
 
-function manifestContentHash(manifest: Dict): string {
+/** code-manifest 的 content_hash 口径；批准/同步后重算时复用。 */
+export function manifestContentHash(manifest: Dict): string {
   const hashable: Dict = {};
   for (const [key, value] of Object.entries(manifest)) {
     if (HASH_EXCLUDED_FIELDS.has(key)) continue;
@@ -135,7 +136,17 @@ export function syncAutomationCode(
 
     if (absolute.endsWith('.py')) {
       const source = readFileSync(absolute, 'utf8');
-      next['status'] = STUB_RE.test(source) ? 'scaffolded' : 'generated';
+      const priorStatus =
+        typeof entry['status'] === 'string' ? entry['status'] : '';
+      const contentUnchanged = entry['content_hash'] === contentHash;
+      // 内容未变时保留已推进的 validated/verified；代码一改就退回生成态，
+      // 由 validate-code / execution 重新推进。
+      const keepAssured =
+        contentUnchanged &&
+        (priorStatus === 'validated' || priorStatus === 'verified');
+      if (!keepAssured) {
+        next['status'] = STUB_RE.test(source) ? 'scaffolded' : 'generated';
+      }
     }
 
     if (

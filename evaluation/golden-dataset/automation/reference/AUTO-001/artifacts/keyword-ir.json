@@ -1,0 +1,24 @@
+{
+  "artifact_id": "KWIR-1cf41491373e",
+  "artifact_type": "keyword_ir",
+  "schema_version": "1.0",
+  "project_id": "PROJ-AUTO-001",
+  "task_id": "TASK-AUTO-001",
+  "source_refs": [
+    {
+      "source": "test-case-ir",
+      "path": "artifacts/test-case-ir.json"
+    },
+    {
+      "source": "interface-ir",
+      "path": "artifacts/interface-ir.json"
+    }
+  ],
+  "created_by": "automation-design",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:502f0474466c4af6ad51330c133b10294a5af74b872f4bcd8e0345307dae652e",
+  "status": "draft",
+  "quality_status": "pending",
+  "keywords": []
+}

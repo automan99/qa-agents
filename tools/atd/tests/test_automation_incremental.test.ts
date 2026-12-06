@@ -20,10 +20,9 @@ import {
 } from '../automation_scaffold.js';
 import {
   ValueError,
-  pyJsonDumps,
   sha256File,
-  sha256Text,
 } from '../common.js';
+import { manifestContentHash } from '../code_sync.js';
 import { validateArtifact } from '../validate.js';
 import { repoPath } from './helpers.js';
 
@@ -329,17 +328,8 @@ test('incremental scaffold updates affected code, preserves others, and removes 
     sha256File(conftestPath),
   );
 
-  // 清单 content_hash 与重新计算值一致，且重复运行稳定。
-  const recomputed = sha256Text(
-    pyJsonDumps(
-      {
-        code_root: afterManifest['code_root'],
-        artifacts: afterManifest['artifacts'],
-      },
-      { sortKeys: true },
-    ),
-  );
-  assert.equal(afterManifest['content_hash'], recomputed);
+  // 清单 content_hash 使用 owning 口径（manifestContentHash），且重复运行稳定。
+  assert.equal(afterManifest['content_hash'], manifestContentHash(afterManifest));
 
   const firstRunAffected = await readFile(affectedPath, 'utf8');
   const second = scaffoldIncrementalAutomation({ runDir, baselineDir });
@@ -348,6 +338,35 @@ test('incremental scaffold updates affected code, preserves others, and removes 
   assert.deepEqual(secondManifest, afterManifest);
   assert.equal(await readFile(affectedPath, 'utf8'), firstRunAffected);
   assert.deepEqual(second.removed, first.removed);
+});
+
+test('incremental scaffold resets a copied approved manifest to draft', async (t) => {
+  const { baselineDir } = await makeBaseline(t);
+  const runCases = clone(await loadBaselineCases());
+  patchCase(runCases, 'TC-INC-1', {
+    title: '登录成功（再次更新）',
+    steps: ['打开登录页'],
+  });
+  const runDir = await makeRun(t, baselineDir, runCases);
+  const manifestPath = join(runDir, 'artifacts', 'code-manifest.json');
+
+  // 新运行从已批准基线复制清单；增量 scaffold 重写哈希后必须回到 draft，
+  // 否则后续审批只是“再次批准已批准对象”，无法证明 draft → approved。
+  const copied = await loadJsonFile(manifestPath);
+  copied['status'] = 'approved';
+  copied['quality_status'] = 'passed';
+  await writeJsonFile(manifestPath, copied);
+
+  planIncrementalAutomation({ runDir, baselineDir });
+  scaffoldIncrementalAutomation({ runDir, baselineDir });
+
+  const updated = await loadJsonFile(manifestPath);
+  assert.equal(updated['status'], 'draft');
+  assert.equal(updated['quality_status'], 'pending');
+  assert.equal(
+    updated['content_hash'],
+    manifestContentHash(updated),
+  );
 });
 
 test('preserved artifacts with a mismatched hash raise ValueError', async (t) => {
@@ -412,6 +431,65 @@ test('removed code outside codeRoot is refused', async (t) => {
       error instanceof ValueError && /codeRoot/.test(error.message),
   );
   assert.ok(!existsSync(join(runDir, 'workspace', 'escape.py')));
+});
+
+test('fresh incremental run seeds preserved code and manifest from the baseline', async (t) => {
+  const { baselineDir } = await makeBaseline(t);
+  const runCases = clone(await loadBaselineCases());
+  patchCase(runCases, 'TC-INC-1', {
+    title: '登录成功（再次更新）',
+    steps: ['打开登录页'],
+  });
+  // 与 makeRun 不同：不复制 workspace 或 code-manifest，模拟真实的 fresh
+  // init-run 增量运行，只依赖生产种子。
+  const runDir = await makeTempDir(t, 'atd-inc-fresh-');
+  await writeCaseIr(runDir, runCases);
+  planAutomation({ runDir, projectId: PROJECT, taskId: TASK });
+
+  const manifestPath = join(runDir, 'artifacts', 'code-manifest.json');
+  assert.equal(existsSync(manifestPath), false, 'seed must happen in plan step');
+
+  const { plan } = planIncrementalAutomation({ runDir, baselineDir });
+
+  assert.deepEqual(plan['affected_case_ids'], ['TC-INC-1']);
+  const seededManifest = await loadJsonFile(manifestPath);
+  const baselineManifest = await loadJsonFile(
+    join(baselineDir, 'artifacts', 'code-manifest.json'),
+  );
+  assert.equal(seededManifest['content_hash'], baselineManifest['content_hash']);
+
+  const preserved = plan['preserved'] as Dict[];
+  assert.deepEqual(
+    preserved.map((entry) => entry['case_id']),
+    ['TC-INC-2', 'TC-INC-3', 'TC-INC-4'],
+  );
+  for (const entry of preserved) {
+    const artifact = String(entry['code_artifact']);
+    const target = join(runDir, 'workspace', 'code', artifact);
+    assert.ok(existsSync(target), `seeded preserved code missing: ${artifact}`);
+    assert.equal(sha256File(target), entry['content_hash']);
+    assert.equal(
+      await readFile(target, 'utf8'),
+      await readFile(join(baselineDir, 'workspace', 'code', artifact), 'utf8'),
+    );
+  }
+
+  // 种子后的增量脚手架可以正常保留未受影响文件并重写受影响文件。
+  const result = scaffoldIncrementalAutomation({ runDir, baselineDir });
+  const affectedPath = join(
+    runDir,
+    'workspace',
+    'code',
+    'tests',
+    'auth',
+    'test_tc_inc_1.py',
+  );
+  assert.ok(result.files.includes(affectedPath));
+  assert.equal(
+    (await loadJsonFile(manifestPath))['status'],
+    'draft',
+    'scaffold 后清单回到 draft 等待生产审批',
+  );
 });
 
 test('incremental plan validates against its schema', async (t) => {

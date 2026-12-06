@@ -331,3 +331,8 @@ samples:
     changed_sections:
     - 规则
     min_changes: 1
+- id: AUTO-001
+  kind: automation
+  domain: auto
+  path: automation/reference/AUTO-001
+  description: 自动化契约参考，覆盖 E-G1–E-G5 与封存。

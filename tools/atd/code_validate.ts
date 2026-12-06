@@ -17,6 +17,7 @@ import {
   utcNow,
   writeJsonAtomic,
 } from './common.js';
+import { manifestContentHash } from './code_sync.js';
 import { SECRET_PATTERNS } from './redaction.js';
 import { isWithin } from './security.js';
 
@@ -31,6 +32,11 @@ export interface ValidateCodeOptions {
    * 提供后，不在名单内且不属于已知 stdlib 的导入视为阻断。
    */
   allowedImports?: string[];
+  /**
+   * 校验通过时是否把清单状态推进到 `validated`；默认 true。
+   * 门禁内部的只读复算传 false，避免门禁自己改写被检查的产物。
+   */
+  updateStatus?: boolean;
 }
 
 export interface FileValidationResult {
@@ -169,6 +175,59 @@ const CREDENTIAL_ASSIGNMENT_RE =
   /(password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|token)\s*[:=]\s*(["'])([^"'\n]{8,})\2/gi;
 
 const STUB_RE = /pytest\s*\.\s*skip\s*\(\s*["']stub/;
+
+/** code-manifest artifact 状态只升不降，`verified` 高于 `validated`。 */
+export const CODE_STATUS_RANK: Record<string, number> = {
+  scaffolded: 0,
+  generated: 1,
+  validated: 2,
+  verified: 3,
+};
+
+function advanceArtifactStatus(entry: Record<string, unknown>, target: string): boolean {
+  const current = typeof entry['status'] === 'string' ? entry['status'] : '';
+  if ((CODE_STATUS_RANK[current] ?? -1) >= (CODE_STATUS_RANK[target] ?? -1)) {
+    return false;
+  }
+  entry['status'] = target;
+  return true;
+}
+
+/**
+ * 校验通过后把清单状态推进到 `validated`，不改变代码文件的 `content_hash`；
+ * 清单自身哈希按既有 `manifestContentHash` 口径重算，保持审批链自洽。
+ */
+function markManifestValidated(
+  manifestPath: string,
+  manifest: Record<string, unknown>,
+): void {
+  const artifacts = Array.isArray(manifest['artifacts']) ? manifest['artifacts'] : [];
+  let changed = false;
+  for (const entry of artifacts) {
+    if (isDict(entry) && advanceArtifactStatus(entry, 'validated')) changed = true;
+  }
+  const nextHash = manifestContentHash(manifest);
+  if (!changed && manifest['content_hash'] === nextHash) return;
+  manifest['content_hash'] = nextHash;
+  writeJsonAtomic(manifestPath, manifest);
+}
+
+/** 该用例是否属于高风险：P0/P1 或 HIGH/CRITICAL。 */
+export function isHighRiskCase(value: Record<string, unknown>): boolean {
+  const priority = typeof value['priority'] === 'string' ? value['priority'] : '';
+  const risk = typeof value['risk_level'] === 'string' ? value['risk_level'] : '';
+  return (
+    priority === 'P0' ||
+    priority === 'P1' ||
+    risk === 'HIGH' ||
+    risk === 'CRITICAL'
+  );
+}
+
+/** 源码是否为脚手架 stub（`pytest.skip("stub: ...")`）。 */
+export function isStubSource(source: string): boolean {
+  return STUB_RE.test(source);
+}
 
 /* ------------------------------------------------------------------ */
 /* 路径与文本辅助                                                       */
@@ -709,11 +768,13 @@ export function validateCode(options: ValidateCodeOptions): CodeValidationResult
     : null;
 
   const manifestDisplay = relativeInside(runDir, manifestPath) ?? manifestPath;
+  let loadedManifest: Record<string, unknown> | null = null;
   if (!existsSync(manifestPath) || !statSync(manifestPath).isFile()) {
     blockers.push(`missing_manifest: ${manifestDisplay}`);
   } else {
     try {
-      const manifest = loadJson(manifestPath);
+      loadedManifest = loadJson(manifestPath);
+      const manifest = loadedManifest;
       if (
         !options.codeRoot &&
         typeof manifest['code_root'] === 'string' &&
@@ -749,6 +810,9 @@ export function validateCode(options: ValidateCodeOptions): CodeValidationResult
     ...sortedFiles.flatMap((file) => file.warnings),
   ]);
   const status: 'pass' | 'fail' = allBlockers.length > 0 ? 'fail' : 'pass';
+  if (status === 'pass' && options.updateStatus !== false && loadedManifest !== null) {
+    markManifestValidated(manifestPath, loadedManifest);
+  }
   const { projectId, taskId } = readRunMeta(runDir);
 
   const coreHash = sha256Text(
@@ -802,14 +866,7 @@ function loadRiskCases(runDir: string, warnings: string[]): RiskCase[] {
     const result: RiskCase[] = [];
     for (const item of cases) {
       if (!isDict(item) || typeof item['case_id'] !== 'string' || !item['case_id']) continue;
-      const priority = typeof item['priority'] === 'string' ? item['priority'] : '';
-      const risk = typeof item['risk_level'] === 'string' ? item['risk_level'] : '';
-      const highRisk =
-        priority === 'P0' ||
-        priority === 'P1' ||
-        risk === 'HIGH' ||
-        risk === 'CRITICAL';
-      result.push({ caseId: item['case_id'], highRisk });
+      result.push({ caseId: item['case_id'], highRisk: isHighRiskCase(item) });
     }
     return result;
   } catch (error) {
@@ -887,7 +944,8 @@ function collectCaseFiles(
 
 export function checkAutomationCodeGate(runDir: string): AutomationGateResult {
   const resolvedRunDir = resolve(runDir);
-  const validation = validateCode({ runDir: resolvedRunDir });
+  // 门禁是只读判定：静态校验不推进 manifest 状态，避免门禁改写被检查产物。
+  const validation = validateCode({ runDir: resolvedRunDir, updateStatus: false });
   const blockers = [...validation.blockers];
   const warnings = [...validation.warnings];
   const defaultCodeRoot = join(resolvedRunDir, DEFAULT_CODE_ROOT);
@@ -918,7 +976,7 @@ export function checkAutomationCodeGate(runDir: string): AutomationGateResult {
         warnings.push(`unreadable_code_for_case: ${testCase.caseId}: ${messageOf(error)}`);
         continue;
       }
-      if (!STUB_RE.test(source)) continue;
+      if (!isStubSource(source)) continue;
       if (testCase.highRisk) {
         blockers.push(`high_risk_stub: ${testCase.caseId}`);
       } else {

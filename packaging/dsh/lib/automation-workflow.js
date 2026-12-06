@@ -128,7 +128,8 @@ export const AUTOMATION_PROMPT_FILES = {
 
 export const AUTOMATION_WORKFLOW_META = {
   name: 'atd-automation',
-  description: '运行 ATD 自动化设计、生成、执行与评审流水线（E1–E12）。',
+  description:
+    '运行 ATD 自动化设计、生成、执行、审批与评审流水线（E1–E9、E11，门禁 E-G1–E-G4；E10 失败归因未单独编排，E12/E-G5 封存与发布经 CLI）。',
   whenToUse:
     '当首次测试设计已批准，需要生成自动化代码、执行并完成自动化评审时使用。',
   phases: [
@@ -136,13 +137,16 @@ export const AUTOMATION_WORKFLOW_META = {
     { title: 'E3-E4 规划与脚手架' },
     { title: 'E5-E7 代码生成与静态校验' },
     { title: 'E8-E9 预检与执行' },
+    { title: 'E 预审批' },
+    { title: 'E 覆盖台账' },
     { title: 'E11 评审' },
   ],
 }
 
 export const AUTOMATION_CHANGE_WORKFLOW_META = {
   name: 'atd-automation-change',
-  description: '运行 ATD 自动化增量变更与回归流水线（E-C1–E-C5）。',
+  description:
+    '运行 ATD 自动化增量变更与回归流水线（E-C1–E-C5，门禁 E-C-G1–E-C-G5，封存新基线）。',
   whenToUse:
     '当文档或测试设计发生变化，需要只重新生成受影响自动化代码并做回归时使用。',
   phases: [
@@ -150,7 +154,12 @@ export const AUTOMATION_CHANGE_WORKFLOW_META = {
     { title: 'E-C2-E-C3 增量规划与脚手架' },
     { title: 'E-C3 静态校验' },
     { title: 'E-C4 回归执行' },
+    { title: 'E-C 预审批' },
+    { title: 'E-C 覆盖台账' },
     { title: 'E-C5 回归评审' },
+    { title: 'E-C 后审批' },
+    { title: 'E-C-G5 增量封存门禁' },
+    { title: '封存增量基线' },
   ],
 }
 

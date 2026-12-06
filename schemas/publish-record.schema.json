@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "publish-record.schema.json",
+  "type": "object",
+  "required": [
+    "artifact_type",
+    "run_id",
+    "baseline_id",
+    "target_root",
+    "published_at",
+    "published_by",
+    "status",
+    "files"
+  ],
+  "properties": {
+    "artifact_type": { "const": "publish_record" },
+    "schema_version": { "type": "string", "minLength": 1 },
+    "run_id": { "type": "string", "minLength": 1 },
+    "baseline_id": { "type": "string", "minLength": 1 },
+    "target_root": { "type": "string", "minLength": 1 },
+    "published_at": { "type": "string", "minLength": 1 },
+    "published_by": { "type": "string", "minLength": 1 },
+    "status": { "enum": ["published", "publish_failed"] },
+    "dry_run": { "type": "boolean" },
+    "assurance_scope": { "enum": ["contract", "assurance"] },
+    "assurance_open": { "type": "boolean" },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source",
+          "target",
+          "source_hash",
+          "target_hash",
+          "action"
+        ],
+        "properties": {
+          "source": { "type": "string", "minLength": 1 },
+          "target": { "type": "string", "minLength": 1 },
+          "source_hash": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$"
+          },
+          "target_hash": {
+            "type": ["string", "null"],
+            "pattern": "^sha256:[a-f0-9]{64}$"
+          },
+          "action": {
+            "enum": ["copied", "unchanged", "overwritten", "failed"]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "error": { "type": ["string", "null"] }
+  },
+  "additionalProperties": false
+}

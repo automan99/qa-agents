@@ -20,6 +20,10 @@ test('corpus contains 20 to 30 documents', () => {
   for (const entry of samples) {
     assert.ok(!ids.has(entry['id']), entry['id']);
     ids.add(entry['id']);
+    if (entry['kind'] === 'automation') {
+      // 自动化样本由 run_golden_eval 评估，不作为文档计入语料。
+      continue;
+    }
     if (entry['kind'] === 'design') {
       documents += 1;
       assert.ok(
@@ -42,7 +46,10 @@ test('corpus contains 20 to 30 documents', () => {
   const changeCount = samples.filter(
     (entry) => entry['kind'] === 'change',
   ).length;
-  assert.equal(samples.length, designCount + changeCount);
+  const automationCount = samples.filter(
+    (entry) => entry['kind'] === 'automation',
+  ).length;
+  assert.equal(samples.length, designCount + changeCount + automationCount);
 });
 
 test('golden runner passes', async () => {
@@ -70,6 +77,7 @@ test('golden runner passes', async () => {
 test('corpus expectations are present for every sample', () => {
   const corpus = parseYaml(readFileSync(CORPUS, 'utf8'));
   for (const entry of corpus['samples']) {
+    if (entry['kind'] === 'automation') continue;
     const expectations = entry['expectations'];
     assert.ok(
       typeof expectations === 'object' && expectations !== null,

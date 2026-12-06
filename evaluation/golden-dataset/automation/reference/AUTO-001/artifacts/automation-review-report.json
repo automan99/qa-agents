@@ -1,0 +1,31 @@
+{
+  "artifact_id": "ARR-AUTO-001",
+  "artifact_type": "automation_review_report",
+  "schema_version": "1.0",
+  "project_id": "PROJ-AUTO-001",
+  "task_id": "TASK-AUTO-001",
+  "source_refs": [
+    {
+      "artifact_type": "automation_plan_ir",
+      "path": "artifacts/automation-plan-ir.json"
+    }
+  ],
+  "created_by": "automation-golden-builder",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:d3d538854a864aa5b4220b9009e5c2ffe262cf777642743e8f3bb703802065ec",
+  "status": "approved",
+  "quality_status": "passed",
+  "reviewer_role": "independent-reviewer",
+  "verdict": "pass",
+  "input_manifest_hash": "sha256:3b5d348d583ced7cac73ffb447241351011b31bf01411fe861221103fd39a966",
+  "findings": [],
+  "target_artifacts": [
+    "tests/orders/test_tc_auto_001.py",
+    "tests/orders/test_tc_auto_002.py",
+    "tests/orders/test_tc_auto_003.py",
+    "tests/orders/test_tc_auto_004.py",
+    "tests/orders/test_tc_auto_005.py"
+  ],
+  "checked_at": "2026-12-05T00:00:00Z"
+}

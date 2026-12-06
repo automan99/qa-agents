@@ -27,12 +27,24 @@ export const TOOL_SPECS = [
   {
     name: 'atd_init_run',
     description:
-      '创建一个 ATD 运行目录。docs 是用换行分隔的绝对文档路径列表；dag 为 first-design 或 change。',
+      '创建一个 ATD 运行目录。docs 是用换行分隔的绝对文档路径列表；dag 为 first-design 或 change。automation=auto/full 时写入 enabled 的 automation profile；off 或省略不写。assurance_scope=contract|assurance（默认 assurance）写入 run.json。',
     parameters: {
       project: { type: 'string', required: true, description: '项目 ID（字母、数字、. _ -）' },
       docs: { type: 'string', required: true, description: '换行分隔的绝对文档路径' },
       run_id: { type: 'string', description: '可选的运行 ID' },
       dag: { type: 'string', description: 'first-design（默认）或 change' },
+      automation: {
+        type: 'string',
+        description: 'off（默认）、auto 或 full；auto/full 写入 enabled profile',
+      },
+      automation_scope: {
+        type: 'string',
+        description: 'full（默认）或 incremental',
+      },
+      assurance_scope: {
+        type: 'string',
+        description: 'assurance（默认）或 contract；写入 run.json.assurance_scope',
+      },
       root: { type: 'string', description: '运行根目录，默认 .atd' },
     },
     buildArgs(args) {
@@ -40,6 +52,9 @@ export const TOOL_SPECS = [
       for (const doc of lines(args.docs)) argv.push('--doc', doc)
       pushOptional(argv, '--run-id', args.run_id)
       pushOptional(argv, '--dag', args.dag)
+      pushOptional(argv, '--automation', args.automation)
+      pushOptional(argv, '--automation-scope', args.automation_scope)
+      pushOptional(argv, '--assurance-scope', args.assurance_scope)
       pushOptional(argv, '--root', args.root)
       return argv
     },
@@ -1112,6 +1127,11 @@ export const TOOL_SPECS = [
         description:
           '可选环境配置路径；省略时读取 <run_dir>/artifacts/environment-profile-ir.json',
       },
+      plan: {
+        type: 'string',
+        description:
+          '可选计划文件；默认 artifacts/automation-plan-ir.json，增量运行传 automation-plan-incremental-ir.json',
+      },
       mock_results: {
         type: 'string',
         description: 'mock-pytest 的逐用例结果文件（JSON 数组或 {results:[...]}）',
@@ -1126,6 +1146,7 @@ export const TOOL_SPECS = [
     buildArgs(args) {
       const argv = ['execute-automation', '--run-dir', args.run_dir]
       pushOptional(argv, '--provider', args.provider)
+      pushOptional(argv, '--plan', args.plan)
       pushOptional(argv, '--code-root', args.code_root)
       pushOptional(argv, '--env-profile', args.env_profile)
       pushOptional(argv, '--mock-results', args.mock_results)
@@ -1144,10 +1165,16 @@ export const TOOL_SPECS = [
     parameters: {
       run_dir: { type: 'string', required: true },
       raw: { type: 'string', required: true, description: '原始执行结果 JSON 路径' },
+      plan: {
+        type: 'string',
+        description:
+          '可选计划文件；默认 artifacts/automation-plan-ir.json，增量运行传 automation-plan-incremental-ir.json',
+      },
       json: { type: 'boolean', description: '输出 JSON' },
     },
     buildArgs(args) {
       const argv = ['record-execution', '--run-dir', args.run_dir, '--raw', args.raw]
+      pushOptional(argv, '--plan', args.plan)
       if (args.json !== false) argv.push('--json')
       return argv
     },
@@ -1155,15 +1182,22 @@ export const TOOL_SPECS = [
   {
     name: 'atd_check_automation_gate',
     description:
-      '运行自动化门禁 E-G1（设计侧）、E-G2（代码侧）、E-G3（执行侧）、E-G4（评审侧）、E-C-G1..E-C-G4（变更流水线）或 E-G5（发布侧），写 gates/<gate>.json 并登记 run.json.gates。allow_mock 只用于 conformance/测试，真实保障不得开启；allow_flaky 只用于 conformance，把高风险 flaky 降级为警告。',
+      '运行自动化门禁 E-G1–E-G5（full）或 E-C-G1–E-C-G5（incremental），写 gates/<gate>.json 并登记 run.json.gates。增量门禁需要 baseline_dir；E-C-G1 可选 change_set。allow_mock 只用于 conformance/测试，真实保障不得开启；allow_flaky 只用于 conformance，把高风险 flaky 降级为警告。',
     parameters: {
       gate: {
         type: 'string',
         required: true,
-        description:
-          'E-G1、E-G2、E-G3、E-G4、E-C-G1、E-C-G2、E-C-G3、E-C-G4 或 E-G5',
+        description: 'E-G1–E-G5 或 E-C-G1–E-C-G5',
       },
       run_dir: { type: 'string', required: true },
+      baseline_dir: {
+        type: 'string',
+        description: 'E-C-G1–E-C-G5 必需的已发布基线目录；E-G* 忽略',
+      },
+      change_set: {
+        type: 'string',
+        description: 'E-C-G1 可选变更集路径（相对 run_dir）；缺失时按基线自动构建',
+      },
       allow_mock: {
         type: 'boolean',
         description: '仅 conformance/测试使用；真实保障不得用于放行 mock 证据',
@@ -1182,6 +1216,8 @@ export const TOOL_SPECS = [
         '--run-dir',
         args.run_dir,
       ]
+      pushOptional(argv, '--baseline-dir', args.baseline_dir)
+      pushOptional(argv, '--change-set', args.change_set)
       if (args.allow_mock === true) argv.push('--allow-mock')
       if (args.allow_flaky === true) argv.push('--allow-flaky')
       if (args.json !== false) argv.push('--json')
@@ -1191,23 +1227,46 @@ export const TOOL_SPECS = [
   {
     name: 'atd_publish_automation_code',
     description:
-      '按 code-manifest 把 staging workspace 的生成代码发布到目标仓库；默认 dry-run，只写 publish-record-ir.json。apply 为 true 时才复制文件；目标存在不同内容时拒绝发布且不覆盖。',
+      '按封存基线 automation-baseline-manifest.json 的 code_files[] 把代码复制到 target_root；默认执行复制，dry_run 仅预演，写 publish-record.json。assurance_scope=contract 的基线默认阻断，需显式 allow_contract。',
     parameters: {
       run_dir: { type: 'string', required: true, description: '运行目录' },
+      baseline_dir: {
+        type: 'string',
+        required: true,
+        description: '已封存基线目录',
+      },
       target_root: {
         type: 'string',
-        description: '目标仓库根目录；默认沿用 automation-plan-ir 的 target_root',
+        required: true,
+        description: '目标仓库根目录',
       },
-      apply: {
+      force: {
         type: 'boolean',
-        description: '显式发布：把清单内文件复制到目标仓库（默认 dry-run）',
+        description: '覆盖内容不同的既有目标文件',
+      },
+      dry_run: {
+        type: 'boolean',
+        description: '只计算动作，不写目标文件',
+      },
+      allow_contract: {
+        type: 'boolean',
+        description: '允许发布 assurance_scope=contract 的基线',
       },
       json: { type: 'boolean', description: '输出 JSON' },
     },
     buildArgs(args) {
-      const argv = ['publish-automation-code', '--run-dir', args.run_dir]
-      pushOptional(argv, '--target-root', args.target_root)
-      if (args.apply === true) argv.push('--apply')
+      const argv = [
+        'publish-automation-code',
+        '--run-dir',
+        args.run_dir,
+        '--baseline-dir',
+        args.baseline_dir,
+        '--target-root',
+        args.target_root,
+      ]
+      if (args.force === true) argv.push('--force')
+      if (args.dry_run === true) argv.push('--dry-run')
+      if (args.allow_contract === true) argv.push('--allow-contract')
       if (args.json !== false) argv.push('--json')
       return argv
     },
@@ -1215,13 +1274,17 @@ export const TOOL_SPECS = [
   {
     name: 'atd_seal_automation_baseline',
     description:
-      '把已发布的 run 封存为不可变自动化基线：复制基线目录、写 automation-baseline-ir.json，并绑定发布记录、代码清单与目标文件哈希。E-G5 通过前必须封存。',
+      '把已通过 E-G5/E-C-G5 的运行封存为不可变基线（目标目录必须不存在）。E-C-G5 会写入 parent_baseline_id 与 change_set_hash；只封存，不发布到目标仓库。',
     parameters: {
       run_dir: { type: 'string', required: true, description: '运行目录' },
       baseline_dir: {
         type: 'string',
         required: true,
-        description: '新的基线目录；必须不存在',
+        description: '新基线目录（必须尚不存在）',
+      },
+      gate: {
+        type: 'string',
+        description: 'E-G5 或 E-C-G5；缺省按 automation profile 推导',
       },
       json: { type: 'boolean', description: '输出 JSON' },
     },
@@ -1233,6 +1296,7 @@ export const TOOL_SPECS = [
         '--baseline-dir',
         args.baseline_dir,
       ]
+      pushOptional(argv, '--gate', args.gate)
       if (args.json !== false) argv.push('--json')
       return argv
     },
@@ -1240,7 +1304,7 @@ export const TOOL_SPECS = [
   {
     name: 'atd_verify_automation_baseline',
     description:
-      '只读校验自动化基线：重算描述符内容哈希、基线副本中的代码清单/发布记录哈希，并在给出 target_root 时检查目标文件是否漂移。',
+      '只读校验自动化基线 manifest 的文件哈希，并在给出 target_root 时检查目标文件是否漂移。',
     parameters: {
       baseline_dir: {
         type: 'string',
@@ -1260,6 +1324,25 @@ export const TOOL_SPECS = [
         args.baseline_dir,
       ]
       pushOptional(argv, '--target-root', args.target_root)
+      if (args.json !== false) argv.push('--json')
+      return argv
+    },
+  },
+  {
+    name: 'atd_approve_automation_artifacts',
+    description:
+      '按各 owning 模块的 content_hash 口径批准自动化产物。pre-review：code-manifest（E-G2/E-C-G2）与 execution-report（E-G3/E-C-G3），必须在写评审前执行；post-review：automation-review-report 与 automation-coverage（E-G4/E-C-G4），必须在 E-G4 之后执行。',
+    parameters: {
+      run_dir: { type: 'string', required: true, description: '运行目录' },
+      phase: {
+        type: 'string',
+        description: 'pre-review、post-review 或 all（默认）',
+      },
+      json: { type: 'boolean', description: '输出 JSON' },
+    },
+    buildArgs(args) {
+      const argv = ['approve-automation-artifacts', '--run-dir', args.run_dir]
+      pushOptional(argv, '--phase', args.phase)
       if (args.json !== false) argv.push('--json')
       return argv
     },

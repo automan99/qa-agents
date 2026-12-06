@@ -1,0 +1,132 @@
+{
+  "artifact_id": "CMIR-7672fdbe997f",
+  "artifact_type": "code_manifest",
+  "schema_version": "1.0",
+  "project_id": "PROJ-AUTO-001",
+  "task_id": "TASK-AUTO-001",
+  "source_refs": [
+    {
+      "artifact_type": "automation_plan_ir",
+      "path": "artifacts/automation-plan-ir.json"
+    },
+    {
+      "artifact_type": "test_case_ir",
+      "path": "artifacts/test-case-ir.json"
+    },
+    {
+      "artifact_type": "automation_design_ir",
+      "path": "artifacts/automation-design-ir.json"
+    }
+  ],
+  "created_by": "automation-scaffold",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:e526ac7a3994ac3f26697e88482ab373574660c50cbe425434e7a2db96055a1e",
+  "status": "approved",
+  "quality_status": "passed",
+  "lineage": [],
+  "supersedes": null,
+  "code_root": "workspace/code",
+  "artifacts": [
+    {
+      "path": "conftest.py",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:0ce79758ba9e6cc2e22c74c1edfddebfd086fda5cd8bdb3ab06f3c929c04dc8d",
+      "generated_by": {
+        "agent_id": "automation-scaffold",
+        "run_id": null
+      },
+      "source_case_ids": [],
+      "keyword_ids": [],
+      "dependencies": [],
+      "status": "generated",
+      "updated_by": "code-sync"
+    },
+    {
+      "path": "tests/orders/test_tc_auto_001.py",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:fe1b19a8b3897f40e2052618eb271dc8238204d1a961d96f7334537d6b0b5bb7",
+      "generated_by": {
+        "agent_id": "automation-scaffold",
+        "run_id": null
+      },
+      "source_case_ids": [
+        "TC-AUTO-001"
+      ],
+      "keyword_ids": [],
+      "dependencies": [],
+      "status": "scaffolded",
+      "updated_by": "code-sync"
+    },
+    {
+      "path": "tests/orders/test_tc_auto_002.py",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:c27e7cac093f3f1ebe72b083efbcd218617155e41da04a777bac67f353ecd429",
+      "generated_by": {
+        "agent_id": "automation-scaffold",
+        "run_id": null
+      },
+      "source_case_ids": [
+        "TC-AUTO-002"
+      ],
+      "keyword_ids": [],
+      "dependencies": [],
+      "status": "scaffolded",
+      "updated_by": "code-sync"
+    },
+    {
+      "path": "tests/orders/test_tc_auto_003.py",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:f43c9757e8414565492f9c4e7edda186c8bc7538093ed57ae6a956df63fe1238",
+      "generated_by": {
+        "agent_id": "automation-scaffold",
+        "run_id": null
+      },
+      "source_case_ids": [
+        "TC-AUTO-003"
+      ],
+      "keyword_ids": [],
+      "dependencies": [],
+      "status": "scaffolded",
+      "updated_by": "code-sync"
+    },
+    {
+      "path": "tests/orders/test_tc_auto_004.py",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:65a9392ff8e9d9ee5d3bc107485f0366d1993d4a1b3d184de0db6c2dcb1a0fd0",
+      "generated_by": {
+        "agent_id": "automation-scaffold",
+        "run_id": null
+      },
+      "source_case_ids": [
+        "TC-AUTO-004"
+      ],
+      "keyword_ids": [],
+      "dependencies": [],
+      "status": "scaffolded",
+      "updated_by": "code-sync"
+    },
+    {
+      "path": "tests/orders/test_tc_auto_005.py",
+      "language": "python",
+      "framework": "pytest",
+      "content_hash": "sha256:b834dba4404d0db313b9dc69e3e4dda2cb6e4079b60886cb4dfa887621eab74a",
+      "generated_by": {
+        "agent_id": "automation-scaffold",
+        "run_id": null
+      },
+      "source_case_ids": [
+        "TC-AUTO-005"
+      ],
+      "keyword_ids": [],
+      "dependencies": [],
+      "status": "scaffolded",
+      "updated_by": "code-sync"
+    }
+  ]
+}

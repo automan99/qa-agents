@@ -40,6 +40,19 @@ nodes:
     outputs:
       - automation-review-report.json
     gate_after: E-C-G4
+  - id: E-C5.5
+    name: incremental-publish-gate
+    agent: tool-plane
+    depends_on:
+      - E-C5
+    gate_after: E-C-G5
+  - id: E-C6
+    name: seal-baseline
+    agent: tool-plane
+    depends_on:
+      - E-C5.5
+    outputs:
+      - automation-baseline-manifest.json
 gates:
   - id: E-C-G1
     after: E-C2
@@ -49,6 +62,10 @@ gates:
     after: E-C4
   - id: E-C-G4
     after: E-C5
+  - id: E-C-G5
+    after: E-C5.5
 notes:
-  - E-C-G1..E-C-G4 是独立 CLI 门禁，由 check-automation-gate 计算并写 gates/<gate>.json。
-  - 本 DAG 是目标编排形态；当前可执行路径是 packaging/dsh/workflows/automation-change.workflow.js 的顺序工作流（已接入 E-C 门禁）。
+  - E-C-G1–E-C-G5 已实现为独立 CLI 门禁；增量执行按 E-C1→E-C-G1→…→E-C-G5 顺序运行，任一失败即停止。
+  - 评审前后需运行 approve-automation-artifacts：pre-review 在写评审报告之前，post-review 在 E-C-G4 之后、E-C-G5 与封存之前。
+  - E-C-G5 通过后由 seal-automation-baseline 封存新基线（写入 parent_baseline_id / change_set_hash），不写入目标仓库；发布仍需人工显式执行。
+  - 本 DAG 是目标编排形态；当前可执行路径是 packaging/dsh/workflows/automation-change.workflow.js 的顺序工作流。

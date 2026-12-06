@@ -4,7 +4,7 @@
  * 并计算 E-G3 门禁。门禁结果不在此落盘，由调用方写入 `gates/E-G3.json`。
  */
 import { existsSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 
 import {
   canonicalJson,
@@ -16,6 +16,8 @@ import {
   ValueError,
   writeJsonAtomic,
 } from './common.js';
+import { manifestContentHash } from './code_sync.js';
+import { CODE_STATUS_RANK } from './code_validate.js';
 import {
   EXECUTION_STATUSES,
   FAILURE_CATEGORIES,
@@ -33,6 +35,12 @@ type Dict = Record<string, unknown>;
 export interface RecordExecutionOptions {
   runDir: string;
   raw: RawExecutionResult;
+  /**
+   * 生成/校验结果所用的计划文件；默认 `artifacts/automation-plan-ir.json`。
+   * 增量执行传入 `automation-plan-incremental-ir.json`，只按受影响计划项
+   * 生成结果，未受影响用例由基线哈希证明而不重跑。
+   */
+  planPath?: string;
   /** 为 true 时保留既有 runs[]，仅在 run_id 相同时替换；默认覆盖整个报告。 */
   append?: boolean;
 }
@@ -71,6 +79,51 @@ const HASH_EXCLUDED_FIELDS = new Set([
   'started_at',
   'finished_at',
 ]);
+
+function normalizedArtifactPath(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.replace(/\\/g, '/').replace(/^\.\//, '');
+  return normalized === '' ? null : normalized;
+}
+
+/**
+ * 把通过用例对应的代码文件在 `code-manifest` 中推进到 `verified`。
+ * 只改 `status` 并重算清单自哈希，不触碰代码文件哈希；返回是否写盘。
+ */
+function markPassedCodeVerified(
+  manifestPath: string,
+  results: ReportResult[],
+): void {
+  const passed = new Set<string>();
+  for (const result of results) {
+    if (result.status !== 'passed') continue;
+    const artifactPath = normalizedArtifactPath(result.code_artifact);
+    if (artifactPath !== null) passed.add(artifactPath);
+  }
+  if (passed.size === 0) return;
+
+  let manifest: Dict;
+  try {
+    manifest = loadJson(manifestPath);
+  } catch {
+    return;
+  }
+  const artifacts = Array.isArray(manifest['artifacts']) ? manifest['artifacts'] : [];
+  let changed = false;
+  for (const entry of artifacts) {
+    if (!isDict(entry)) continue;
+    const artifactPath = normalizedArtifactPath(entry['path']);
+    if (artifactPath === null || !passed.has(artifactPath)) continue;
+    const current = typeof entry['status'] === 'string' ? entry['status'] : '';
+    if ((CODE_STATUS_RANK[current] ?? -1) < CODE_STATUS_RANK['verified']) {
+      entry['status'] = 'verified';
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  manifest['content_hash'] = manifestContentHash(manifest);
+  writeJsonAtomic(manifestPath, manifest);
+}
 
 function isFile(path: string): boolean {
   return existsSync(path) && statSync(path).isFile();
@@ -193,6 +246,11 @@ function deterministicHash(document: Dict): string {
   return sha256Text(canonicalJson(stripHashFields(document)));
 }
 
+/** execution-report-ir 的 content_hash 口径；批准后重算时复用。 */
+export function executionReportContentHash(report: Dict): string {
+  return deterministicHash(report);
+}
+
 /** run_id 由结果内容派生，不嵌入时间戳，重复记录同一原始结果时保持稳定。 */
 function runIdFor(runContent: Dict): string {
   const digest = sha256Text(canonicalJson(runContent));
@@ -239,7 +297,10 @@ export function recordExecution(
   options: RecordExecutionOptions,
 ): RecordExecutionResult {
   const runDir = resolve(options.runDir);
-  const planPath = join(runDir, PLAN_RELATIVE_PATH);
+  const planPath =
+    options.planPath !== undefined
+      ? resolve(runDir, options.planPath)
+      : join(runDir, PLAN_RELATIVE_PATH);
   if (!isFile(planPath)) {
     throw new ValueError(`缺少 automation-plan-ir：${planPath}`);
   }
@@ -313,6 +374,9 @@ export function recordExecution(
   const manifestPath = join(runDir, MANIFEST_RELATIVE_PATH);
   let codeManifestHash: string | null = null;
   if (isFile(manifestPath)) {
+    // 先把 passed 用例的代码文件推进到 verified，再取清单哈希，保证执行报告
+    // 绑定的 `code_manifest_hash` 与落盘清单一致。
+    markPassedCodeVerified(manifestPath, results);
     codeManifestHash = sha256File(manifestPath);
   } else {
     warnings.push('missing_code_manifest');
@@ -352,8 +416,14 @@ export function recordExecution(
     metadata,
   };
 
+  const planRelativePath = relative(runDir, planPath).split(sep).join('/');
+  const planArtifactType = planRelativePath.endsWith(
+    'automation-plan-incremental-ir.json',
+  )
+    ? 'automation_plan_incremental_ir'
+    : 'automation_plan_ir';
   const sourceRefs: Dict[] = [
-    { artifact_type: 'automation_plan_ir', path: 'artifacts/automation-plan-ir.json' },
+    { artifact_type: planArtifactType, path: planRelativePath },
   ];
   if (codeManifestHash !== null) {
     sourceRefs.push({
@@ -388,7 +458,7 @@ export function recordExecution(
     runs: runList,
     warnings: reportWarnings,
   };
-  report['content_hash'] = deterministicHash(report);
+  report['content_hash'] = executionReportContentHash(report);
 
   writeJsonAtomic(reportPath, report);
 
@@ -403,6 +473,11 @@ export interface ExecutionGateOptions {
   allowMock?: boolean;
   /** conformance 场景：flaky 只作为告警，不阻断。 */
   allowFlaky?: boolean;
+  /**
+   * 只要求这些用例有结果。增量发布门禁（E-C-G5）用它把「所有计划用例」
+   * 收窄为「受影响用例」；缺省检查全部计划用例。
+   */
+  requiredCaseIds?: string[];
 }
 
 /** 从 test-case-ir 读取高风险用例：P0/P1 或 risk_level HIGH/CRITICAL。 */
@@ -557,9 +632,17 @@ export function checkExecutionGate(
   }
 
   if (planLoaded) {
+    const required =
+      options.requiredCaseIds === undefined
+        ? null
+        : new Set(options.requiredCaseIds);
     for (const item of planItems) {
       const caseId = nonEmptyString(item['case_id']);
-      if (caseId !== null && !resultCaseIds.has(caseId)) {
+      if (
+        caseId !== null &&
+        !resultCaseIds.has(caseId) &&
+        (required === null || required.has(caseId))
+      ) {
         blockers.push(`missing_result: ${caseId}`);
       }
     }

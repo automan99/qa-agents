@@ -12,18 +12,26 @@ import {
 } from './automation_baseline.js';
 import { buildAutomationChangeSet } from './automation_change.js';
 import {
+  automationChangeGateInputHash,
   checkAutomationChangeGate,
-  type AutomationChangeGate,
-} from './automation_change_gates.js';
+} from './automation_change_gate.js';
+import type { AutomationChangeGate } from './automation_change_gate.js';
+import { approveAutomationArtifacts } from './automation_approval.js';
+import { publishAutomationCode } from './automation_publish.js';
 import { buildAutomationCoverage } from './automation_coverage.js';
 import { deriveAutomationDesign, checkAutomationDesignGate } from './automation_design.js';
 import { planIncrementalAutomation } from './automation_incremental.js';
 import { planAutomation } from './automation_plan.js';
 import {
-  checkAutomationPublishGate,
-  publishAutomationCode,
-} from './automation_publish.js';
-import { checkAutomationReviewGate } from './automation_review.js';
+  ensureAutomationProfile,
+  readAutomationProfile,
+  setAutomationProfile,
+} from './automation_profile.js';
+import {
+  automationReviewInputHash,
+  checkAutomationReviewGate,
+} from './automation_review.js';
+import { checkAutomationPublishGate } from './automation_publish_gate.js';
 import {
   scaffoldAutomation,
   scaffoldIncrementalAutomation,
@@ -122,7 +130,8 @@ import {
 } from './hitl_config.js';
 import { buildImpactIr } from './impact.js';
 import { mergeIncrementalCases } from './incremental_merge.js';
-import { initRun } from './init_run.js';
+import { initRun, setAssuranceScope } from './init_run.js';
+import type { InitRunOptions, RunAssuranceScope } from './init_run.js';
 import { scaffoldKeyword, verifyKeyword } from './keyword_registry.js';
 import {
   LEDGER_KEY_ENV,
@@ -870,18 +879,150 @@ function _run_created_at(runDir: string): string {
 
 function _cmd_init_run(args: Args): number {
   try {
+    const automationMode = String(args.automation ?? 'off');
+    const assuranceScope: RunAssuranceScope =
+      String(args.assurance_scope ?? 'assurance') === 'contract'
+        ? 'contract'
+        : 'assurance';
+    // off/省略时不写 capability_profile；auto/full 才启用 automation。
+    const options: InitRunOptions = { assuranceScope };
+    if (automationMode !== 'off') {
+      options.automation = {
+        enabled: true,
+        scope:
+          args.automation_scope === 'incremental' ? 'incremental' : 'full',
+      };
+    }
     const runDir = initRun(
       String(args.root),
       String(args.project),
       args.run_id === undefined ? null : String(args.run_id),
       (args.doc as string[]).map((doc) => String(doc)),
       String(args.dag),
+      options,
     );
     console.log(runDir);
     return 0;
   } catch (error) {
     console.error(`init-run：${errText(error)}`);
     return 1;
+  }
+}
+
+function _cmd_set_automation_profile(args: Args): number {
+  try {
+    const rawEnabled = String(args.enabled);
+    if (rawEnabled !== 'true' && rawEnabled !== 'false') {
+      throw new ValueError('--enabled 必须是 true 或 false');
+    }
+    const enabled = rawEnabled === 'true';
+    const scenes = Array.isArray(args.scenes)
+      ? (args.scenes as unknown[]).map((scene) => String(scene))
+      : [];
+    const profile = setAutomationProfile(
+      String(args.run_dir),
+      {
+        enabled,
+        scope: enabled
+          ? args.scope === 'incremental'
+            ? 'incremental'
+            : 'full'
+          : 'off',
+        scenes: scenes.length > 0 ? scenes : ['common'],
+        execution_adapter: String(args.execution_adapter ?? 'pytest-local'),
+        profile_source: 'plan-workflow',
+      },
+      {
+        force: args.force === true,
+        forceReason:
+          args.reason === undefined ? undefined : String(args.reason),
+      },
+    );
+    console.log(pyJsonDumps(profile, { indent: 2 }));
+    return 0;
+  } catch (error) {
+    console.error(`set-automation-profile：${errText(error)}`);
+    return 1;
+  }
+}
+
+function _cmd_set_assurance_scope(args: Args): number {
+  try {
+    const scope = setAssuranceScope(
+      String(args.run_dir),
+      String(args.scope) as RunAssuranceScope,
+      {
+        force: args.force === true,
+        forceReason:
+          args.reason === undefined ? undefined : String(args.reason),
+      },
+    );
+    if (args.json) {
+      console.log(pyJsonDumps({ assurance_scope: scope }, { indent: 2 }));
+    } else {
+      console.log(scope);
+    }
+    return 0;
+  } catch (error) {
+    console.error(`set-assurance-scope：${errText(error)}`);
+    return 1;
+  }
+}
+
+/** 解析 Run Router 计划所指向的既有 run 目录；不存在则返回 null。 */
+function _planTargetRunDir(
+  args: Args,
+  plan: ReturnType<typeof planWorkflow>,
+): string | null {
+  const candidates: string[] = [];
+  if (args.existing_run !== undefined) {
+    candidates.push(resolve(String(args.existing_run)));
+  }
+  const detected = plan.detected.existing_run;
+  if (typeof detected === 'string' && detected !== '') {
+    const root = resolve(String(args.root ?? '.atd'));
+    candidates.push(
+      join(root, 'projects', String(args.project), 'runs', detected),
+    );
+  }
+  for (const candidate of candidates) {
+    if (existsSync(join(candidate, 'run.json'))) return candidate;
+  }
+  return null;
+}
+
+/**
+ * 自动化 step 执行前确保 run 有 enabled profile。
+ *
+ * - `--automation off` 不写（显式 off 的用户决策不被覆盖）；
+ * - 已有 profile（包括 disabled）保持原样；
+ * - 仅当计划包含 automation/automation-change step 且目标 run 尚无 profile 时写入。
+ */
+function _ensurePlanAutomationProfile(
+  args: Args,
+  plan: ReturnType<typeof planWorkflow>,
+): void {
+  if (String(args.automation ?? 'auto') === 'off') return;
+  const kinds = new Set(plan.steps.map((step) => step.kind));
+  let scope: 'full' | 'incremental';
+  if (kinds.has('automation-change')) scope = 'incremental';
+  else if (kinds.has('automation')) scope = 'full';
+  else return;
+
+  const runDir = _planTargetRunDir(args, plan);
+  if (runDir === null) return;
+  // ensureAutomationProfile 在 runLock 内完成 read-check-write：已有 profile
+  //（包括并发写入的显式 disabled / incremental 决策）不会被覆盖。
+  // profile 非法时抛 ValueError，按 fail closed 跳过、不静默修正。
+  try {
+    ensureAutomationProfile(runDir, {
+      enabled: true,
+      scope,
+      profileSource: 'plan-workflow',
+    });
+  } catch (error) {
+    if (error instanceof ValueError) return;
+    throw error;
   }
 }
 
@@ -899,6 +1040,7 @@ function _cmd_plan_workflow(args: Args): number {
       automation: (args.automation ?? 'auto') as 'off' | 'auto' | 'full',
       intent: (args.intent ?? 'auto') as 'auto' | 'design' | 'change' | 'automation',
     });
+    _ensurePlanAutomationProfile(args, plan);
     if (args.out) {
       writeJsonAtomic(String(args.out), plan);
     }
@@ -1983,6 +2125,99 @@ function _cmd_publish_baseline(args: Args): number {
   return 0;
 }
 
+function _cmd_seal_automation_baseline(args: Args): number {
+  const json = args.json === true;
+  try {
+    const result = sealAutomationBaseline({
+      runDir: String(args.run_dir),
+      baselineDir: String(args.baseline_dir),
+      ...(args.gate !== undefined
+        ? { gate: String(args.gate) as 'E-G5' | 'E-C-G5' }
+        : {}),
+    });
+    if (json) {
+      console.log(
+        pyJsonDumps(
+          {
+            baseline_dir: result.baselineDir,
+            manifest_path: result.manifestPath,
+            manifest: result.manifest,
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(result.manifestPath);
+    }
+    return 0;
+  } catch (error) {
+    const message = errText(error);
+    if (json) {
+      console.log(
+        pyJsonDumps(
+          { ok: false, error: 'seal_automation_baseline', message },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.error(`seal-automation-baseline：${message}`);
+    }
+    return 1;
+  }
+}
+
+function _cmd_publish_automation_code(args: Args): number {
+  const json = args.json === true;
+  try {
+    const result = publishAutomationCode({
+      runDir: String(args.run_dir),
+      baselineDir: String(args.baseline_dir),
+      targetRoot: String(args.target_root),
+      force: args.force === true,
+      dryRun: args.dry_run === true,
+      allowContract: args.allow_contract === true,
+    });
+    const status = String(result.record['status']);
+    if (json) {
+      console.log(
+        pyJsonDumps(
+          {
+            record_path: result.recordPath,
+            status,
+            dry_run: result.record['dry_run'] === true,
+            assurance_scope: result.record['assurance_scope'] ?? null,
+            assurance_open: result.record['assurance_open'] === true,
+            files: result.record['files'] ?? [],
+            error: result.record['error'] ?? null,
+            record: result.record,
+          },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.log(result.recordPath);
+      console.log(
+        `发布：${status}` +
+          (result.record['dry_run'] === true ? '（dry-run）' : ''),
+      );
+    }
+    return status === 'published' ? 0 : 1;
+  } catch (error) {
+    const message = errText(error);
+    if (json) {
+      console.log(
+        pyJsonDumps(
+          { ok: false, error: 'publish_automation_code', message },
+          { indent: 2 },
+        ),
+      );
+    } else {
+      console.error(`publish-automation-code：${message}`);
+    }
+    return 1;
+  }
+}
+
 function _cmd_compare_baseline(args: Args): number {
   const result = compareBaselines(String(args.old), String(args.new));
   console.log(pyJsonDumps(result, { indent: 2 }));
@@ -2378,6 +2613,7 @@ function _cmd_transition_artifact(args: Args): number {
       String(args.artifact),
       String(args.to),
       args.quality_status === undefined ? null : String(args.quality_status),
+      args.gate === undefined ? null : String(args.gate),
     );
   } catch (error) {
     console.error(`transition-artifact：${errText(error)}`);
@@ -2385,6 +2621,40 @@ function _cmd_transition_artifact(args: Args): number {
   }
   console.log(pyJsonDumps(artifact, { indent: 2 }));
   return 0;
+}
+
+function _cmd_approve_automation_artifacts(args: Args): number {
+  try {
+    const runDir = String(args.run_dir);
+    const runPath = join(runDir, 'run.json');
+    if (!existsSync(runPath)) {
+      throw new ValueError(`缺少 run.json：${runPath}`);
+    }
+    const profile = readAutomationProfile(loadJson(runPath));
+    if (profile === null) {
+      throw new ValueError('run.json 缺少 automation profile');
+    }
+    const phase = String(args.phase ?? 'all') as
+      | 'pre-review'
+      | 'post-review'
+      | 'all';
+    const result = approveAutomationArtifacts({
+      runDir,
+      profile,
+      phases: phase,
+    });
+    // status 供 DSH 工作流的 requirePass 直接消费；blockers 仍为权威细节。
+    const output = {
+      status: result.blockers.length === 0 ? 'pass' : 'fail',
+      approved: result.approved,
+      blockers: result.blockers,
+    };
+    console.log(pyJsonDumps(output, { indent: 2 }));
+    return result.blockers.length === 0 ? 0 : 1;
+  } catch (error) {
+    console.error(`approve-automation-artifacts：${errText(error)}`);
+    return 1;
+  }
 }
 
 function _cmd_verify_lifecycle(args: Args): number {
@@ -2449,6 +2719,20 @@ function _cmd_derive_automation_design(args: Args): number {
     keywordRegistryPath: _optionalString(args.keyword_registry),
     apply: !dryRun,
   });
+
+  // 已有自动化产物但缺 profile 时补 derived；已有 profile 不改。
+  if (!dryRun && existsSync(join(String(args.run_dir), 'run.json'))) {
+    try {
+      ensureAutomationProfile(String(args.run_dir), {
+        enabled: true,
+        scope: 'full',
+        profileSource: 'derived',
+      });
+    } catch (error) {
+      console.error(`derive-automation-design：${errText(error)}`);
+      return 1;
+    }
+  }
 
   if (args.json) {
     console.log(pyJsonDumps(result, { indent: 2 }));
@@ -2596,13 +2880,28 @@ function _readJsonAny(path: string): unknown {
   }
 }
 
-/** codeRoot：显式参数 > automation-plan-ir.code_root > <runDir>/workspace/code。 */
-function _resolveExecutionCodeRoot(runDir: string, value: unknown): string {
+/** codeRoot：显式参数 > 指定计划的 code_root > 默认计划的 code_root > <runDir>/workspace/code。 */
+function _resolveExecutionCodeRoot(
+  runDir: string,
+  value: unknown,
+  planPath?: string,
+): string {
   const explicit = _optionalCodeRoot(value);
   if (explicit !== undefined) return explicit;
-  const planPath = join(runDir, EXECUTION_PLAN_PATH);
-  if (isFile(planPath)) {
-    const plan = loadJson(planPath);
+  const defaultPlanPath = join(runDir, EXECUTION_PLAN_PATH);
+  const candidates: string[] = [];
+  if (planPath !== undefined) candidates.push(planPath);
+  // 指定计划缺少 code_root 时仍要回退到默认计划，而不是直接跳到 workspace/code。
+  if (
+    !candidates.some(
+      (candidate) => resolve(candidate) === resolve(defaultPlanPath),
+    )
+  ) {
+    candidates.push(defaultPlanPath);
+  }
+  for (const candidate of candidates) {
+    if (!isFile(candidate)) continue;
+    const plan = loadJson(candidate);
     const codeRoot = plan['code_root'];
     if (typeof codeRoot === 'string' && codeRoot.trim() !== '') {
       return resolve(runDir, codeRoot);
@@ -2611,8 +2910,14 @@ function _resolveExecutionCodeRoot(runDir: string, value: unknown): string {
   return join(runDir, 'workspace', 'code');
 }
 
-function _loadExecutionPlan(runDir: string): Obj {
-  const planPath = join(runDir, EXECUTION_PLAN_PATH);
+function _loadExecutionPlan(
+  runDir: string,
+  value?: unknown,
+): { plan: Obj; planPath: string } {
+  const planPath =
+    typeof value === 'string' && value.trim() !== ''
+      ? resolve(runDir, value)
+      : join(runDir, EXECUTION_PLAN_PATH);
   if (!isFile(planPath)) {
     throw new ValueError(`缺少 automation-plan-ir：${planPath}`);
   }
@@ -2620,7 +2925,7 @@ function _loadExecutionPlan(runDir: string): Obj {
   if (!Array.isArray(plan['items'])) {
     throw new ValueError(`automation-plan-ir 缺少 items 数组：${planPath}`);
   }
-  return plan;
+  return { plan, planPath };
 }
 
 function _parseMockResults(path: string): MockResultEntry[] {
@@ -2704,9 +3009,13 @@ function _cmd_execute_automation(args: Args): number {
   // 默认 mock-pytest 只用于契约/门禁演示；真实执行必须显式 --provider pytest-local。
   const provider = String(args.provider ?? 'mock-pytest');
   try {
-    const plan = _loadExecutionPlan(runDir);
+    const { plan, planPath } = _loadExecutionPlan(runDir, args.plan);
     const adapter = _buildExecutionAdapter(provider);
-    const codeRoot = _resolveExecutionCodeRoot(runDir, args.code_root);
+    const codeRoot = _resolveExecutionCodeRoot(
+      runDir,
+      args.code_root,
+      planPath,
+    );
     const environmentProfilePath =
       args.env_profile === undefined || args.env_profile === null
         ? undefined
@@ -2758,6 +3067,7 @@ function _cmd_execute_automation(args: Args): number {
     const { reportPath, report } = recordExecution({
       runDir,
       raw,
+      planPath,
       append: args.append === true,
     });
 
@@ -2808,6 +3118,7 @@ function _cmd_record_execution(args: Args): number {
     const { reportPath, report } = recordExecution({
       runDir,
       raw: data as unknown as RawExecutionResult,
+      ...(args.plan !== undefined ? { planPath: String(args.plan) } : {}),
     });
     if (args.json) {
       console.log(
@@ -2825,73 +3136,6 @@ function _cmd_record_execution(args: Args): number {
     return 0;
   } catch (error) {
     console.error(`record-execution：${errText(error)}`);
-    return 1;
-  }
-}
-
-function _cmd_publish_automation_code(args: Args): number {
-  const runDir = String(args.run_dir);
-  try {
-    const result = publishAutomationCode({
-      runDir,
-      targetRoot:
-        args.target_root === undefined || args.target_root === null
-          ? undefined
-          : String(args.target_root),
-      apply: args.apply === true,
-    });
-    if (args.json) {
-      console.log(
-        pyJsonDumps(
-          {
-            record_path: result.recordPath,
-            applied: result.applied,
-            copied: result.copied,
-            skipped: result.skipped,
-            conflicts: result.conflicts,
-          },
-          { indent: 2 },
-        ),
-      );
-    } else {
-      console.log(`发布记录：${result.recordPath}`);
-      console.log(`applied=${result.applied}`);
-      console.log(
-        `copied=${result.copied} skipped=${result.skipped} conflicts=${result.conflicts}`,
-      );
-    }
-    return 0;
-  } catch (error) {
-    console.error(`publish-automation-code：${errText(error)}`);
-    return 1;
-  }
-}
-
-function _cmd_seal_automation_baseline(args: Args): number {
-  const runDir = String(args.run_dir);
-  try {
-    const result = sealAutomationBaseline({
-      runDir,
-      baselineDir: String(args.baseline_dir),
-    });
-    if (args.json) {
-      console.log(
-        pyJsonDumps(
-          {
-            artifact_path: result.artifactPath,
-            descriptor_path: result.descriptorPath,
-            descriptor: result.descriptor,
-          },
-          { indent: 2 },
-        ),
-      );
-    } else {
-      console.log(`自动化基线产物：${result.artifactPath}`);
-      console.log(`基线描述符：${result.descriptorPath}`);
-    }
-    return 0;
-  } catch (error) {
-    console.error(`seal-automation-baseline：${errText(error)}`);
     return 1;
   }
 }
@@ -2931,11 +3175,66 @@ function _cmd_verify_automation_baseline(args: Args): number {
   }
 }
 
+/**
+ * E-C-G3 的 mock 放行与 E-C-G5 同口径：`run.json.assurance_scope` 是权威值，
+ * 只有显式 `contract` 允许 mock；`assurance`、缺失或非法值一律阻断。
+ * `--allow-mock` 不得覆盖 assurance 运行。
+ */
+function _changeGateAllowMock(runDir: string): boolean {
+  const runPath = join(runDir, 'run.json');
+  if (!existsSync(runPath)) return false;
+  let run: Obj;
+  try {
+    run = loadJson(runPath);
+  } catch {
+    return false;
+  }
+  return run['assurance_scope'] === 'contract';
+}
+
 function _cmd_check_automation_gate(args: Args): number {
   const runDir = String(args.run_dir);
   const gate = String(args.gate);
-  let result: { status: string; blockers: string[]; warnings: string[] };
-  if (gate === 'E-G1') {
+  let result: {
+    status: string;
+    blockers: string[];
+    warnings: string[];
+    input_hash?: string;
+  };
+  if (
+    gate === 'E-C-G1' ||
+    gate === 'E-C-G2' ||
+    gate === 'E-C-G3' ||
+    gate === 'E-C-G4' ||
+    gate === 'E-C-G5'
+  ) {
+    if (args.baseline_dir === undefined) {
+      console.error(`check-automation-gate：${gate} 需要 --baseline-dir`);
+      return 2;
+    }
+    const changeOptions = {
+      runDir,
+      baselineDir: String(args.baseline_dir),
+      ...(args.change_set !== undefined
+        ? { changeSetPath: String(args.change_set) }
+        : {}),
+      allowMock:
+        gate === 'E-C-G3'
+          ? _changeGateAllowMock(runDir)
+          : args.allow_mock === true,
+      allowFlaky: args.allow_flaky === true,
+    };
+    result = checkAutomationChangeGate(
+      gate as AutomationChangeGate,
+      changeOptions,
+    );
+    // CLI 是 gates/<gate>.json 的唯一写入方：显式重算并落盘输入哈希，
+    // E-C-G5 依赖它证明前置门禁链在通过后未发生输入漂移。
+    result.input_hash = automationChangeGateInputHash(
+      gate as AutomationChangeGate,
+      changeOptions,
+    ).hash;
+  } else if (gate === 'E-G1') {
     result = checkAutomationDesignGate(runDir);
   } else if (gate === 'E-G2') {
     result = checkAutomationCodeGate(runDir);
@@ -2947,14 +3246,28 @@ function _cmd_check_automation_gate(args: Args): number {
   } else if (gate === 'E-G4') {
     result = checkAutomationReviewGate(runDir);
   } else if (gate === 'E-G5') {
-    result = checkAutomationPublishGate(runDir);
-  } else if (
-    gate === 'E-C-G1' ||
-    gate === 'E-C-G2' ||
-    gate === 'E-C-G3' ||
-    gate === 'E-C-G4'
-  ) {
-    result = checkAutomationChangeGate(runDir, gate as AutomationChangeGate);
+    result = checkAutomationPublishGate({
+      runDir,
+      gate,
+      ...(args.baseline_dir !== undefined
+        ? { baselineDir: String(args.baseline_dir) }
+        : {}),
+      ...(args.required_case_ids !== undefined
+        ? {
+            requiredCaseIds: String(args.required_case_ids)
+              .split(',')
+              .map((id) => id.trim())
+              .filter((id) => id.length > 0),
+          }
+        : {}),
+      ...(args.assurance_scope !== undefined
+        ? {
+            assuranceScope: String(args.assurance_scope) as
+              | 'contract'
+              | 'assurance',
+          }
+        : {}),
+    });
   } else {
     console.error(`check-automation-gate：未知门禁 ${gate}`);
     return 2;
@@ -3005,44 +3318,31 @@ function _cmd_automation_review_input(args: Args): number {
   const manifest = _artifactHashForReview(runDir, 'code-manifest.json');
   const execution = _artifactHashForReview(runDir, 'execution-report-ir.json');
 
-  const missing: string[] = [];
-  if (plan.hash === null) missing.push('automation-plan-ir.json');
-  if (manifest.hash === null) missing.push('code-manifest.json');
-  if (execution.hash === null) missing.push('execution-report-ir.json');
-
-  const inputManifestHash =
-    missing.length === 0
-      ? sha256Text(
-          canonicalJson({
-            code_manifest_hash: manifest.hash,
-            execution_report_hash: execution.hash,
-            plan_hash: plan.hash,
-          }),
-        )
-      : null;
+  // 与 E-G4/E-G5 门禁复用同一份哈希口径，避免两套实现漂移。
+  const reviewInput = automationReviewInputHash(runDir);
 
   const output = {
     run_dir: runDir,
-    input_manifest_hash: inputManifestHash,
+    input_manifest_hash: reviewInput.hash,
     components: {
       code_manifest_hash: manifest.hash,
       execution_report_hash: execution.hash,
       plan_hash: plan.hash,
     },
-    missing,
+    missing: reviewInput.missing,
   };
 
   if (args.json) {
     console.log(pyJsonDumps(output, { indent: 2 }));
-  } else if (inputManifestHash === null) {
-    console.log(`评审输入缺失：${missing.join(', ')}`);
+  } else if (reviewInput.hash === null) {
+    console.log(`评审输入缺失：${reviewInput.missing.join(', ')}`);
   } else {
-    console.log(inputManifestHash);
+    console.log(reviewInput.hash);
     for (const [label, hash] of Object.entries(output.components)) {
       console.log(`${label}: ${hash}`);
     }
   }
-  return missing.length === 0 ? 0 : 1;
+  return reviewInput.missing.length === 0 ? 0 : 1;
 }
 
 function _cmd_analyze_flakes(args: Args): number {
@@ -3946,6 +4246,41 @@ const COMMANDS: CliCommand[] = [
       opt('run-id'),
       opt('doc', { append: true, required: true }),
       opt('dag', { choices: ['first-design', 'change'], default: 'first-design' }),
+      opt('automation', { choices: ['off', 'auto', 'full'], default: 'off' }),
+      opt('automation-scope', {
+        choices: ['full', 'incremental'],
+        default: 'full',
+      }),
+      opt('assurance-scope', {
+        choices: ['contract', 'assurance'],
+        default: 'assurance',
+      }),
+    ],
+  },
+  {
+    name: 'set-automation-profile',
+    help: '设置/更新 run.json 的 capability_profile.automation',
+    run: _cmd_set_automation_profile,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('enabled', { required: true, choices: ['true', 'false'] }),
+      opt('scope', { choices: ['full', 'incremental'], default: 'full' }),
+      opt('scenes', { append: true }),
+      opt('execution-adapter', { default: 'pytest-local' }),
+      opt('force', { kind: 'flag' }),
+      opt('reason'),
+    ],
+  },
+  {
+    name: 'set-assurance-scope',
+    help: '设置既有 run.json 的 assurance_scope（contract|assurance）',
+    run: _cmd_set_assurance_scope,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('scope', { required: true, choices: ['contract', 'assurance'] }),
+      opt('force', { kind: 'flag' }),
+      opt('reason'),
+      opt('json', { kind: 'flag' }),
     ],
   },
   {
@@ -4626,6 +4961,31 @@ const COMMANDS: CliCommand[] = [
     ],
   },
   {
+    name: 'seal-automation-baseline',
+    help: '封存自动化基线（要求 E-G5 或 E-C-G5 通过）',
+    run: _cmd_seal_automation_baseline,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('baseline-dir', { required: true }),
+      opt('gate', { choices: ['E-G5', 'E-C-G5'] }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'publish-automation-code',
+    help: '按封存基线把自动化代码复制到目标根（仅复制，不做 git 提交）',
+    run: _cmd_publish_automation_code,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('baseline-dir', { required: true }),
+      opt('target-root', { required: true }),
+      opt('force', { kind: 'flag' }),
+      opt('dry-run', { kind: 'flag' }),
+      opt('allow-contract', { kind: 'flag' }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
     name: 'compare-baseline',
     help: '比较两个基线',
     run: _cmd_compare_baseline,
@@ -4667,6 +5027,22 @@ const COMMANDS: CliCommand[] = [
       opt('artifact', { required: true }),
       opt('to', { required: true, choices: [...STATUSES] }),
       opt('quality-status', { choices: ['pending', 'passed', 'failed'] }),
+      opt('gate', {
+        choices: ['G4', 'G5', 'C-G4', 'E-G4', 'E-G5', 'E-C-G4', 'E-C-G5'],
+      }),
+    ],
+  },
+  {
+    name: 'approve-automation-artifacts',
+    help: '按 owning hash 口径批准自动化产物（pre-review/post-review/all）',
+    run: _cmd_approve_automation_artifacts,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('phase', {
+        choices: ['pre-review', 'post-review', 'all'],
+        default: 'all',
+      }),
+      opt('json', { kind: 'flag' }),
     ],
   },
   {
@@ -4784,6 +5160,7 @@ const COMMANDS: CliCommand[] = [
         choices: ['mock-pytest', 'pytest-local'],
         default: 'mock-pytest',
       }),
+      opt('plan'),
       opt('code-root'),
       opt('env-profile'),
       opt('mock-results'),
@@ -4799,12 +5176,13 @@ const COMMANDS: CliCommand[] = [
     options: [
       opt('run-dir', { required: true }),
       opt('raw', { required: true }),
+      opt('plan'),
       opt('json', { kind: 'flag' }),
     ],
   },
   {
     name: 'check-automation-gate',
-    help: '运行自动化门禁 E-G1..E-G4、E-C-G1..E-C-G4 或 E-G5（发布侧）',
+    help: '运行自动化门禁 E-G1–E-G5 或增量门禁 E-C-G1–E-C-G5',
     run: _cmd_check_automation_gate,
     options: [
       opt('gate', {
@@ -4814,14 +5192,19 @@ const COMMANDS: CliCommand[] = [
           'E-G2',
           'E-G3',
           'E-G4',
+          'E-G5',
           'E-C-G1',
           'E-C-G2',
           'E-C-G3',
           'E-C-G4',
-          'E-G5',
+          'E-C-G5',
         ],
       }),
       opt('run-dir', { required: true }),
+      opt('baseline-dir'),
+      opt('change-set'),
+      opt('required-case-ids'),
+      opt('assurance-scope', { choices: ['contract', 'assurance'] }),
       opt('allow-mock', { kind: 'flag' }),
       opt('allow-flaky', { kind: 'flag' }),
       opt('json', { kind: 'flag' }),
@@ -4888,29 +5271,8 @@ const COMMANDS: CliCommand[] = [
     ],
   },
   {
-    name: 'publish-automation-code',
-    help: '按 code-manifest 把 staging 代码发布到目标仓库（默认 dry-run）',
-    run: _cmd_publish_automation_code,
-    options: [
-      opt('run-dir', { required: true }),
-      opt('target-root'),
-      opt('apply', { kind: 'flag' }),
-      opt('json', { kind: 'flag' }),
-    ],
-  },
-  {
-    name: 'seal-automation-baseline',
-    help: '把已发布的 run 封存为不可变自动化基线并写 automation-baseline-ir',
-    run: _cmd_seal_automation_baseline,
-    options: [
-      opt('run-dir', { required: true }),
-      opt('baseline-dir', { required: true }),
-      opt('json', { kind: 'flag' }),
-    ],
-  },
-  {
     name: 'verify-automation-baseline',
-    help: '校验自动化基线描述符、绑定哈希与目标文件漂移',
+    help: '校验自动化基线 manifest 的文件哈希与目标文件漂移',
     run: _cmd_verify_automation_baseline,
     options: [
       opt('baseline-dir', { required: true }),

@@ -16,6 +16,11 @@ import {
   sha256Text,
   utcNow,
 } from './common.js';
+import {
+  coverageRiskLevel,
+  hasLegalCoverageEvidence,
+  readCoverageEvidenceContext,
+} from './automation_coverage.js';
 import { validateCode } from './code_validate.js';
 import { isWithin } from './security.js';
 
@@ -27,6 +32,16 @@ export interface AutomationReviewGateResult {
   blockers: string[];
   warnings: string[];
   checked_at: string;
+}
+
+export interface AutomationReviewGateOptions {
+  /**
+   * 只要求这些用例必须有 passed 结果（增量门禁 E-C-G4 用它把 `case_not_passed`
+   * 收窄到受影响用例），并把覆盖义务检查收窄到与这些用例关联的义务。
+   * 缺省沿用高风险（P0/P1）口径并检查全部覆盖义务。它不会放宽评审结论、
+   * findings、输入哈希、静态校验或 flake 检查。
+   */
+  requiredCaseIds?: string[];
 }
 
 const ARTIFACTS_DIR = 'artifacts';
@@ -51,6 +66,14 @@ interface ArtifactState {
 
 interface HashResult {
   hash: string | null;
+  missing: string[];
+}
+
+export interface AutomationReviewInput {
+  /** 评审报告必须绑定的 `input_manifest_hash`；输入缺失时为 null。 */
+  hash: string | null;
+  /** 需要写入该哈希的评审报告路径。 */
+  path: string;
   missing: string[];
 }
 
@@ -104,6 +127,27 @@ function expectedInputHash(
     }),
   );
   return { hash, missing: [] };
+}
+
+/**
+ * 计算评审报告必须绑定的输入哈希，并给出需要绑定它的报告路径。
+ *
+ * 这是 `expectedInputHash` 的公开入口，供 E-G5 发布门禁与 CLI 复用，避免
+ * 评审报告与门禁各自维护一份哈希口径。
+ */
+export function automationReviewInputHash(
+  runDirInput: string,
+): AutomationReviewInput {
+  const runDir = resolve(runDirInput);
+  const plan = readArtifact(runDir, PLAN);
+  const manifest = readArtifact(runDir, CODE_MANIFEST);
+  const execution = readArtifact(runDir, EXECUTION_REPORT);
+  const { hash, missing } = expectedInputHash(runDir, {
+    plan,
+    manifest,
+    execution,
+  });
+  return { hash, path: artifactPath(runDir, REVIEW_REPORT), missing };
 }
 
 function dictArray(value: unknown): Dict[] {
@@ -230,29 +274,21 @@ function coverageObligations(report: Dict | null): Dict[] {
   return [];
 }
 
-function nonEmpty(value: unknown): boolean {
-  if (typeof value === 'string') return value.trim() !== '';
-  if (Array.isArray(value)) return value.length > 0;
-  if (isDict(value)) return Object.keys(value).length > 0;
-  return value !== null && value !== undefined;
-}
-
 /**
- * 可替代 `verified` 的处置证据：合法的 disposition，或显式 waiver 引用。
- * `pending` / `unresolved` 不算处置完成。
+ * 增量评审只重新核实与受影响用例关联的覆盖义务；未受影响义务由已封存基线
+ * 承担，不要求本次重跑。义务未声明 `case_ids` 时无法证明它属于“未受影响”，
+ * 按受影响处理（fail closed），防止删除字段绕过核实。
  */
-function hasDispositionEvidence(obligation: Dict): boolean {
-  const disposition = obligation['disposition'];
-  if (typeof disposition === 'string') {
-    const value = disposition.trim().toLowerCase();
-    if (value !== '' && !['pending', 'unresolved'].includes(value)) return true;
-  } else if (nonEmpty(disposition)) {
-    return true;
-  }
-  for (const key of ['waiver', 'waiver_id', 'waiver_ref', 'waiver_evidence']) {
-    if (nonEmpty(obligation[key])) return true;
-  }
-  return false;
+function obligationAffectsCases(
+  obligation: Dict,
+  requiredCaseIds: Set<string>,
+): boolean {
+  const declared = obligation['case_ids'];
+  if (!Array.isArray(declared) || declared.length === 0) return true;
+  return declared.some(
+    (caseId) =>
+      typeof caseId === 'string' && requiredCaseIds.has(caseId),
+  );
 }
 
 /** 评审通过时，缺省的隔离/关键字复用检查由人工负责，只发静态警告。 */
@@ -274,10 +310,27 @@ function dedupe(values: string[]): string[] {
 }
 
 /**
+ * run.json 是否显式声明 contract scope。contract 是契约参考：允许 mock 与
+ * verified=false，因此 E-G4/E-C-G4 不能再要求覆盖义务已验证。
+ */
+function declaresContractScope(runDir: string): boolean {
+  const path = join(runDir, 'run.json');
+  if (!existsSync(path)) return false;
+  try {
+    return loadJson(path)['assurance_scope'] === 'contract';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 计算 E-G4 门禁结果。只读取 run 目录、调用既有 `validateCode`，不执行 Python，
  * 也不写 `gates/E-G4.json`（由调用方负责）。
  */
-export function checkAutomationReviewGate(runDirInput: string): AutomationReviewGateResult {
+export function checkAutomationReviewGate(
+  runDirInput: string,
+  options: AutomationReviewGateOptions = {},
+): AutomationReviewGateResult {
   const runDir = resolve(runDirInput);
   const blockers: string[] = [];
   const warnings: string[] = [];
@@ -312,7 +365,7 @@ export function checkAutomationReviewGate(runDirInput: string): AutomationReview
       blockers.push(`review_verdict_not_pass: ${String(verdict ?? '<missing>')}`);
     }
 
-    const expected = expectedInputHash(runDir, { plan, manifest, execution });
+    const expected = automationReviewInputHash(runDir);
     const declaredHash = reviewData['input_manifest_hash'];
     if (expected.hash === null) {
       for (const missing of expected.missing) {
@@ -342,7 +395,9 @@ export function checkAutomationReviewGate(runDirInput: string): AutomationReview
   }
 
   /* 静态代码校验 -------------------------------------------------- */
-  const validation = validateCode({ runDir });
+  // 门禁只读：不得在校验后推进 manifest 状态，否则会在 input_manifest_hash
+  // 绑定之后改变清单哈希，导致后续门禁（或重复 E-G4）误报哈希漂移。
+  const validation = validateCode({ runDir, updateStatus: false });
   for (const blocker of validation.blockers) {
     blockers.push(`code_validation: ${blocker}`);
   }
@@ -356,15 +411,26 @@ export function checkAutomationReviewGate(runDirInput: string): AutomationReview
   const codeRoot = codeRootOf(runDir, plan.data, manifest.data);
   const passed = passedCaseIds(latestRun(execution.data));
 
+  // `requiredCaseIds` 存在时，`case_not_passed` 只检查这些用例（增量门禁只
+  // 要求受影响用例）；缺省仍按高风险（P0/P1）口径。其余检查不因此放宽。
+  const requiredCaseIds =
+    options.requiredCaseIds === undefined
+      ? null
+      : new Set(options.requiredCaseIds);
+
   for (const testCase of dictArray(testCaseIr.data?.['test_cases'])) {
     const caseId = testCase['case_id'];
     const priority = testCase['priority'];
-    if (typeof caseId !== 'string' || !HIGH_PRIORITY.has(String(priority))) continue;
+    if (typeof caseId !== 'string') continue;
+    const highPriority = HIGH_PRIORITY.has(String(priority));
 
-    if (!passed.has(caseId)) {
+    const requiresPassed =
+      requiredCaseIds === null ? highPriority : requiredCaseIds.has(caseId);
+    if (requiresPassed && !passed.has(caseId)) {
       blockers.push(`case_not_passed: ${caseId}`);
     }
 
+    if (!highPriority) continue;
     const artifact = caseArtifacts.get(caseId);
     if (artifact) {
       const source = readCodeArtifact(codeRoot, artifact);
@@ -414,18 +480,31 @@ export function checkAutomationReviewGate(runDirInput: string): AutomationReview
 
   /* 自动化覆盖义务 ------------------------------------------------- */
   const coverage = readArtifact(runDir, COVERAGE);
+  const contractScope = declaresContractScope(runDir);
   if (coverage.present && !coverage.valid) {
     blockers.push('invalid_automation_coverage_ir');
-  } else {
+  } else if (!contractScope) {
+    const evidenceContext = readCoverageEvidenceContext(runDir);
     for (const obligation of coverageObligations(coverage.data)) {
-      const risk = String(obligation['risk_level'] ?? obligation['risk'] ?? '');
+      // 增量评审（requiredCaseIds 存在）只要求受影响义务本次核实；未受影响
+      // 义务沿用基线状态，不得因缺少本次执行证据而阻断。
+      if (
+        requiredCaseIds !== null &&
+        !obligationAffectsCases(obligation, requiredCaseIds)
+      ) {
+        continue;
+      }
+      const risk = coverageRiskLevel(obligation);
       if (!HIGH_RISK.has(risk) || obligation['verified'] === true) continue;
-      if (hasDispositionEvidence(obligation)) continue;
+      if (hasLegalCoverageEvidence(obligation, evidenceContext)) continue;
       const obligationId = String(
         obligation['obligation_id'] ?? obligation['id'] ?? '<unknown>',
       );
       blockers.push(`coverage_unverified: ${obligationId}`);
     }
+  } else {
+    // contract scope 显式不声明正式保障：允许 verified=false。
+    warnings.push('contract_scope_coverage_exception');
   }
 
   const finalBlockers = dedupe(blockers);

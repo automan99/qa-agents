@@ -241,10 +241,10 @@ export function apply(ctx) {
     defineTool({
       name: 'atd_run_automation_workflow',
       description:
-        '以原生 DSH 工作流运行 ATD E1–E12 自动化流水线：设计、规划、' +
-        '脚手架、代码生成、静态校验、预检、执行、评审，以及可选的发布、' +
-        '基线封存与 E-G5。默认 provider 为 mock-pytest（仅契约演示）；' +
-        '真实执行请传 pytest-local。',
+        '以原生 DSH 工作流运行 ATD E1–E9、E11 自动化流水线（E10 失败归因' +
+        '未单独编排；E12/E-G5 封存与发布经 CLI）：设计、规划、' +
+        '脚手架、代码生成、静态校验、预检、执行与评审。默认 provider 为 ' +
+        'mock-pytest（仅契约演示）；真实执行请传 pytest-local。',
       parameters: {
         run_dir: { type: 'string', required: true, description: 'ATD 运行目录' },
         project: { type: 'string', required: true, description: '项目标识' },
@@ -296,9 +296,10 @@ export function apply(ctx) {
     defineTool({
       name: 'atd_run_automation_change_workflow',
       description:
-        '以原生 DSH 工作流运行 ATD E-C1–E-C5 自动化增量流水线：变更集、' +
-        '增量规划、增量脚手架、回归执行与回归评审；publish=true 时在 ' +
-        'E-C-G4 之后发布代码、封存基线并运行 E-G5。',
+        '以原生 DSH 工作流运行 ATD E-C1–E-C5 自动化增量流水线（门禁 ' +
+        'E-C-G1–E-C-G5，E-C-G5 通过后封存新基线）：变更集、' +
+        '增量规划、增量脚手架、回归执行与回归评审；publish=true 时在封存后' +
+        '发布代码并运行 E-G5。',
       parameters: {
         run_dir: { type: 'string', required: true, description: '新运行目录' },
         baseline_dir: {

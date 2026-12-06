@@ -1,0 +1,123 @@
+{
+  "artifact_id": "APIR-9989e1695e15",
+  "artifact_type": "automation_plan_ir",
+  "schema_version": "1.0",
+  "project_id": "PROJ-AUTO-001",
+  "task_id": "TASK-AUTO-001",
+  "source_refs": [
+    {
+      "artifact_type": "automation_design_ir",
+      "path": "artifacts/automation-design-ir.json"
+    },
+    {
+      "artifact_type": "test_case_ir",
+      "path": "artifacts/test-case-ir.json"
+    }
+  ],
+  "created_by": "automation-plan",
+  "created_at": "2026-12-05T00:00:00Z",
+  "version": 1,
+  "content_hash": "sha256:9989e1695e15d91292d439221843a92ac1195719d61d9745d78ea457f0d3bff4",
+  "status": "draft",
+  "quality_status": "pending",
+  "lineage": [],
+  "supersedes": null,
+  "code_root": "workspace/code",
+  "target_root": null,
+  "items": [
+    {
+      "case_id": "TC-AUTO-001",
+      "code_artifact": "tests/orders/test_tc_auto_001.py",
+      "target_path": "tests/orders/test_tc_auto_001.py",
+      "language": "python",
+      "framework": "pytest",
+      "env_type": "default",
+      "testbed": null,
+      "scenes": [
+        "common"
+      ],
+      "keyword_ids": [],
+      "shard_id": "shard-001",
+      "automation_disposition": "auto",
+      "depends_on": []
+    },
+    {
+      "case_id": "TC-AUTO-002",
+      "code_artifact": "tests/orders/test_tc_auto_002.py",
+      "target_path": "tests/orders/test_tc_auto_002.py",
+      "language": "python",
+      "framework": "pytest",
+      "env_type": "default",
+      "testbed": null,
+      "scenes": [
+        "common"
+      ],
+      "keyword_ids": [],
+      "shard_id": "shard-001",
+      "automation_disposition": "auto",
+      "depends_on": []
+    },
+    {
+      "case_id": "TC-AUTO-003",
+      "code_artifact": "tests/orders/test_tc_auto_003.py",
+      "target_path": "tests/orders/test_tc_auto_003.py",
+      "language": "python",
+      "framework": "pytest",
+      "env_type": "default",
+      "testbed": null,
+      "scenes": [
+        "common"
+      ],
+      "keyword_ids": [],
+      "shard_id": "shard-001",
+      "automation_disposition": "auto",
+      "depends_on": []
+    },
+    {
+      "case_id": "TC-AUTO-004",
+      "code_artifact": "tests/orders/test_tc_auto_004.py",
+      "target_path": "tests/orders/test_tc_auto_004.py",
+      "language": "python",
+      "framework": "pytest",
+      "env_type": "default",
+      "testbed": null,
+      "scenes": [
+        "common"
+      ],
+      "keyword_ids": [],
+      "shard_id": "shard-001",
+      "automation_disposition": "auto",
+      "depends_on": []
+    },
+    {
+      "case_id": "TC-AUTO-005",
+      "code_artifact": "tests/orders/test_tc_auto_005.py",
+      "target_path": "tests/orders/test_tc_auto_005.py",
+      "language": "python",
+      "framework": "pytest",
+      "env_type": "default",
+      "testbed": null,
+      "scenes": [
+        "common"
+      ],
+      "keyword_ids": [],
+      "shard_id": "shard-001",
+      "automation_disposition": "auto",
+      "depends_on": []
+    }
+  ],
+  "shards": [
+    {
+      "shard_id": "shard-001",
+      "module": "orders",
+      "env_type": "default",
+      "case_ids": [
+        "TC-AUTO-001",
+        "TC-AUTO-002",
+        "TC-AUTO-003",
+        "TC-AUTO-004",
+        "TC-AUTO-005"
+      ]
+    }
+  ]
+}

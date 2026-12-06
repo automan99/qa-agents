@@ -10,8 +10,13 @@ import { join, resolve } from 'node:path';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
 import { toAutomationSlug } from './automation_plan.js';
-import { sha256File, utcNow, writeTextAtomic } from './common.js';
+import {
+  sha256File,
+  utcNow,
+  writeTextAtomic,
+} from './common.js';
 import { validateEnvironmentProfile } from './environment_profile.js';
+import { safeJoinWithin } from './security.js';
 import type {
   ExecuteInput,
   ExecutionAdapter,
@@ -137,6 +142,28 @@ function stripParametrization(name: string): string {
 
 function testFunctionName(caseId: string): string {
   return `test_${toAutomationSlug(caseId) || 'case'}`;
+}
+
+/**
+ * 增量执行只把受影响计划项的代码产物交给 pytest。
+ *
+ * 未受影响代码仍保留在同一个 codeRoot 中；如果直接对 codeRoot 运行 pytest，
+ * 未受影响测试仍会被收集执行，甚至可能因无关文件的收集错误中断受影响执行。
+ * 因此从 `code_artifact` 解析出选择项（文件路径），去重排序后只传这些路径。
+ */
+function pytestSelections(
+  codeRoot: string,
+  items: ExecutionPlanItem[],
+): string[] {
+  const selections = new Set<string>();
+  for (const item of items) {
+    const artifact = normalizePathText(String(item.code_artifact ?? ''));
+    if (artifact === '') continue;
+    // 代码产物必须是 codeRoot 内的相对路径；绝对路径或 `..` 越界直接拒绝，
+    // 不能悄悄把 pytest 指向 codeRoot 之外。
+    selections.add(safeJoinWithin(codeRoot, artifact));
+  }
+  return [...selections].sort();
 }
 
 /* ------------------------------------------------------------------ */
@@ -414,6 +441,16 @@ export class PytestLocalAdapter implements ExecutionAdapter {
       };
     }
 
+    // 空计划没有可执行选择项时显式报错，绝不退回 codeRoot：那会收集并执行
+    // 未受影响用例，破坏增量执行语义。
+    const selections = pytestSelections(input.codeRoot, planItems);
+    if (selections.length === 0) {
+      throw new Error(
+        'no code artifacts selected for execution: refusing to run the whole code root',
+      );
+    }
+    const targets = selections;
+
     const logDir =
       this.logDir !== null
         ? resolve(this.logDir)
@@ -426,7 +463,7 @@ export class PytestLocalAdapter implements ExecutionAdapter {
     const args = [
       '-m',
       'pytest',
-      input.codeRoot,
+      ...targets,
       `--junitxml=${junitPath}`,
       '-q',
     ];

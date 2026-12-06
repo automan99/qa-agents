@@ -1,4 +1,4 @@
-// 自动化子工作流：E1–E12 的务实顺序版本。
+// 自动化子工作流：E1–E9、E11 的务实顺序版本（E10 失败归因未单独编排；E12 封存与发布经 CLI）。
 // 角色提示只负责调用工具平面；门禁、哈希、分类仍由 atd_* 工具计算。
 
 const runDir = args.run_dir
@@ -124,6 +124,35 @@ const e3 = requirePass(
 )
 gates.E_G3 = e3.gate || 'E-G3'
 
+phase('E 预审批')
+const preApproval = requirePass(
+  parseJson(
+    await ask(
+      'E-pre-approval',
+      `${common}\n调用 atd_approve_automation_artifacts --run-dir ${runDir} --phase pre-review，` +
+        `按 owning hash 口径批准 code-manifest（E-G2）与 execution-report（E-G3）。` +
+        `批准会在写评审报告之前冻结评审输入哈希，顺序不能调换。` +
+        `返回 {"status":"pass|fail","blockers":[]}。`,
+    ),
+  ),
+  'E pre-review 审批',
+)
+gates.E_PRE_APPROVAL = preApproval.status || 'pass'
+
+phase('E 覆盖台账')
+requirePass(
+  parseJson(
+    await ask(
+      'E-coverage',
+      `${common}\n调用 atd_build_automation_coverage --run-dir ${runDir}，` +
+        `在写评审报告之前生成 automation-coverage-ir.json；` +
+        `E-G4 与 post-review 审批都要求该产物存在。` +
+        `成功时返回 {"status":"pass"}，失败时返回 {"status":"fail","blockers":[...]}。`,
+    ),
+  ),
+  'E build-automation-coverage',
+)
+
 if (reviewEnabled) {
   phase('E11 评审')
   const e4 = requirePass(
@@ -178,6 +207,9 @@ if (publishEnabled) {
 
 notes.push(
   'E3.5 environment-profile 可选接入：preflight-execution 与 execute-automation 支持 --env-profile，未提供时自动读取 <run_dir>/artifacts/environment-profile-ir.json。',
+)
+notes.push(
+  '本顺序工作流已编排 pre-review 审批与覆盖台账（E11 之前）；post-review 审批、E-G5 与封存（seal-automation-baseline）、发布（publish-automation-code）在 publish=false 时需显式运行对应 CLI，E10 失败归因未单独编排。',
 )
 
 return {

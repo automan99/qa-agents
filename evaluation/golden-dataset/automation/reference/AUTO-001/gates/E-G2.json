@@ -1,0 +1,13 @@
+{
+  "gate": "E-G2",
+  "status": "pass",
+  "blockers": [],
+  "warnings": [
+    "low_priority_stub: TC-AUTO-001",
+    "low_priority_stub: TC-AUTO-002",
+    "low_priority_stub: TC-AUTO-003",
+    "low_priority_stub: TC-AUTO-004",
+    "low_priority_stub: TC-AUTO-005"
+  ],
+  "checked_at": "2026-12-05T00:00:00Z"
+}

@@ -94,7 +94,7 @@ manifest 声明 `provenance: synthetic-recorded` 和
   模型报告为 `deepseek-flash[1M]`），并已作为草稿产物通过校验。
 - 实时 DSH 主机检查：已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
   `dsh-tools 0.0.1-rc.1` 验证 profile 组合与真实 `apply()`
-  （当前 registry 为 85 个工具、67 个技能、2 个 hook、8 个工作流工具）。由模型驱动的 DSH 工作流运行和
+  （当前 registry 为 86 个工具、67 个技能、2 个 hook、8 个工作流工具）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。参见
   `evaluation/dsh-live-verification.md`。
 - 原生 DSH 工作流已存在（`design.workflow.js`、`change.workflow.js`），但仍需针对目标主机进行实时模型运行。

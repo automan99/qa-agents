@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { repoPath, runCli, tempDir } from './helpers.js';
+import { buildIncrementalRun } from './automation_change_helpers.js';
 
 const DESIGN_FIXTURES = repoPath(
   'tools',
@@ -266,4 +267,59 @@ test('check-automation-gate writes gate files and E-G2 distinguishes risk', asyn
   assert.ok(
     (g2Low['warnings'] as string[]).includes('low_priority_stub: TC-ORDER-001'),
   );
+});
+
+test('check-automation-gate E-C-G3 blocks mock evidence in an assurance run despite --allow-mock', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    provider: 'mock-pytest',
+  });
+  const runJsonPath = join(run.runDir, 'run.json');
+  const runJson = await readJson<Record<string, any>>(runJsonPath);
+  runJson['assurance_scope'] = 'assurance';
+  await writeFile(runJsonPath, JSON.stringify(runJson, null, 2) + '\n', 'utf8');
+
+  const result = await runCli([
+    'check-automation-gate',
+    '--gate',
+    'E-C-G3',
+    '--run-dir',
+    run.runDir,
+    '--baseline-dir',
+    baseline,
+    '--allow-mock',
+    '--json',
+  ]);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const gate = await readJson<Record<string, any>>(
+    join(run.runDir, 'gates', 'E-C-G3.json'),
+  );
+  assert.equal(gate['status'], 'fail');
+  assert.ok(
+    (gate['blockers'] as string[]).includes('mock_evidence_requires_conformance'),
+  );
+});
+
+test('check-automation-gate E-C-G3 allows mock evidence in a contract run', async (t) => {
+  const { run, baseline } = await buildIncrementalRun(t, {
+    execute: true,
+    provider: 'mock-pytest',
+  });
+
+  const result = await runCli([
+    'check-automation-gate',
+    '--gate',
+    'E-C-G3',
+    '--run-dir',
+    run.runDir,
+    '--baseline-dir',
+    baseline,
+    '--allow-mock',
+    '--json',
+  ]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const gate = await readJson<Record<string, any>>(
+    join(run.runDir, 'gates', 'E-C-G3.json'),
+  );
+  assert.equal(gate['status'], 'pass');
 });

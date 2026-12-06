@@ -327,3 +327,28 @@ test('cases command documents import and export without dual sources', () => {
     'cases.md must not show a top-level test_type field',
   );
 });
+
+test('execution tools forward plan to the CLI', () => {
+  const specs = new Map(toolSpecs().map((spec) => [spec.name, spec]));
+  for (const name of ['atd_execute_automation', 'atd_record_execution']) {
+    const parameters = specs.get(name)?.parameters ?? {};
+    assert.equal(parameters['plan']?.type, 'string', `${name} plan parameter`);
+  }
+
+  const incrementalPlan =
+    'artifacts/automation-plan-incremental-ir.json';
+  const executeArgs = buildArgs('atd_execute_automation', {
+    run_dir: 'r',
+    plan: incrementalPlan,
+  });
+  assert.ok(executeArgs.includes('--plan'), executeArgs.join(' '));
+  assert.ok(executeArgs.includes(incrementalPlan), executeArgs.join(' '));
+
+  const recordArgs = buildArgs('atd_record_execution', {
+    run_dir: 'r',
+    raw: 'raw.json',
+    plan: incrementalPlan,
+  });
+  assert.ok(recordArgs.includes('--plan'), recordArgs.join(' '));
+  assert.ok(recordArgs.includes(incrementalPlan), recordArgs.join(' '));
+});

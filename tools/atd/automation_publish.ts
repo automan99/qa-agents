@@ -1,12 +1,18 @@
-/** E12 自动化代码发布与 E-G5 发布门禁。
+/**
+ * 发布自动化代码。
  *
- * 生成、校验、执行都发生在 run 目录下的受控 staging workspace，目标仓库在
- * E-G5 通过前保持不变。`publishAutomationCode` 按 `code-manifest.json` 把
- * 代码复制到目标仓库：默认 dry-run，只计算并落盘发布记录；加 `apply` 后才
- * 真正写入。任何哈希不匹配或目标冲突都拒绝发布。
+ * 按已封存基线里的 `automation-baseline-manifest.json` 把 `code_files[]` 复制到
+ * 目标根目录。发布只做文件复制与哈希复核，不做 git 提交、PR 或 push。
  *
- * `checkAutomationPublishGate` 只读取 run 目录内的产物与目标文件哈希，
- * 不执行 Python，也不写 `gates/E-G5.json`（由调用方负责落盘）。
+ * 安全与一致性约束：
+ * - 复制前逐文件校验基线 manifest 记录的 sha256，基线被篡改则拒绝发布；
+ * - `target_root` 必须通过 `ATD_ALLOWED_ROOTS` 检查，目标路径必须位于目标根内；
+ * - 不覆盖内容不同的既有文件，除非显式 `force`；
+ * - `assurance_scope=contract` 的基线（mock/契约证据）默认阻断，必须显式
+ *   `allowContract` / `--allow-contract` 才发布，并记录 scope/open；
+ * - 单文件失败即停止，已复制文件保留并记录；
+ * - `dryRun` 只计算动作，不写目标文件；
+ * - 写入同目录临时文件后 `renameSync`，避免半写文件。
  */
 import {
   copyFileSync,
@@ -16,86 +22,85 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
+import { userInfo } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
+import { AUTOMATION_BASELINE_MANIFEST } from './automation_baseline.js';
+import { appendEvent } from './audit.js';
 import {
-  ValueError,
-  canonicalJson,
   isDict,
   loadJson,
   sha256File,
-  sha256Text,
   utcNow,
+  ValueError,
   writeJsonAtomic,
 } from './common.js';
-import { allowedRoots, isWithin } from './security.js';
-import { baselineContentHash } from './automation_baseline.js';
+import { runLock } from './locking.js';
+import { checkPath, isWithin } from './security.js';
 
 type Dict = Record<string, unknown>;
 
+const ARTIFACTS_DIR = 'artifacts';
+const PUBLISH_RECORD = 'publish-record.json';
+
+export type PublishAction = 'copied' | 'unchanged' | 'overwritten' | 'failed';
+
 export interface PublishAutomationCodeOptions {
   runDir: string;
-  /** 目标仓库根目录。未提供时使用 automation-plan-ir 的 target_root。 */
-  targetRoot?: string;
-  /** 默认 false：计算发布记录，不写目标文件。 */
-  apply?: boolean;
+  baselineDir: string;
+  targetRoot: string;
+  force?: boolean;
+  dryRun?: boolean;
+  /**
+   * 允许发布 `assurance_scope=contract` 的基线。
+   *
+   * contract 基线的执行证据来自 mock/契约桩，不代表正式保障；默认阻断。
+   * 只有调用方显式确认后才放行，并把 `assurance_scope`/`assurance_open`
+   * 写入发布记录。
+   */
+  allowContract?: boolean;
 }
 
 export interface PublishAutomationCodeResult {
   recordPath: string;
   record: Record<string, unknown>;
-  applied: boolean;
-  copied: number;
-  skipped: number;
-  conflicts: number;
 }
 
-export interface AutomationPublishGateResult {
-  gate: 'E-G5';
-  status: 'pass' | 'fail';
-  blockers: string[];
-  warnings: string[];
-  checked_at: string;
+/** 基线声明的保障范围；缺失按 assurance（fail closed）处理。 */
+interface AssuranceScope {
+  scope: 'contract' | 'assurance';
+  open: boolean;
 }
 
-const ARTIFACTS_DIR = 'artifacts';
-const MANIFEST = 'code-manifest.json';
-const PLAN = 'automation-plan-ir.json';
-const REVIEW = 'automation-review-report.json';
-const EXECUTION = 'execution-report-ir.json';
-const COVERAGE = 'automation-coverage-ir.json';
-const RECORD = 'publish-record-ir.json';
-const KEYWORD_IR = 'keyword-ir.json';
-const BASELINE_IR = 'automation-baseline-ir.json';
-const DEFAULT_CODE_ROOT = join('workspace', 'code');
-const DEFAULT_KEYWORDS_ROOT = 'workspace';
-const BASELINE_DESCRIPTOR = 'automation-baseline.json';
+function assuranceScopeOf(manifest: Dict): AssuranceScope {
+  const declaredScope = manifest['assurance_scope'];
+  if (
+    declaredScope !== null &&
+    declaredScope !== undefined &&
+    declaredScope !== 'contract' &&
+    declaredScope !== 'assurance'
+  ) {
+    // 拼写错误/未知值不能静默落回 assurance 而放行发布。
+    throw new ValueError(
+      `基线 assurance_scope 非法：${String(declaredScope)}` +
+        "（只允许 'contract' 或 'assurance'），拒绝发布",
+    );
+  }
+  const scope = declaredScope === 'contract' ? 'contract' : 'assurance';
 
-const HIGH_RISK = new Set(['HIGH', 'CRITICAL']);
-const WAIVING_DISPOSITIONS = new Set(['not_applicable', 'waived']);
-const APPLIED_FILE_STATUSES = new Set(['copied', 'skipped']);
-const STAGE_GATE_FAMILIES = [
-  ['E-G1', 'E-G2', 'E-G3', 'E-G4'],
-  ['E-C-G1', 'E-C-G2', 'E-C-G3', 'E-C-G4'],
-];
-
-type PublishFileStatus = 'would_copy' | 'copied' | 'skipped' | 'conflict';
-type PublishFileKind = 'test_code' | 'keyword';
-
-interface PlannedFile {
-  kind: PublishFileKind;
-  path: string;
-  sourcePath: string;
-  targetPath: string;
-  sourceHash: string;
-  targetHash: string | null;
-  status: PublishFileStatus;
-}
-
-interface ArtifactState {
-  present: boolean;
-  valid: boolean;
-  data: Dict | null;
+  const declaredOpen = manifest['assurance_open'];
+  if (
+    declaredOpen !== null &&
+    declaredOpen !== undefined &&
+    typeof declaredOpen !== 'boolean'
+  ) {
+    throw new ValueError(
+      `基线 assurance_open 非法：${String(declaredOpen)}（必须是布尔值），拒绝发布`,
+    );
+  }
+  // contract 基线永远是 open；声明值只能追加开放度，不能把 contract 关闭。
+  const open = scope === 'contract' || declaredOpen === true;
+  return { scope, open };
 }
 
 function isFile(path: string): boolean {
@@ -106,820 +111,313 @@ function isFile(path: string): boolean {
   }
 }
 
-function artifactPath(runDir: string, name: string): string {
-  return join(runDir, ARTIFACTS_DIR, name);
-}
-
-function readArtifact(runDir: string, name: string): ArtifactState {
-  const path = artifactPath(runDir, name);
-  if (!isFile(path)) return { present: false, valid: false, data: null };
-  try {
-    return { present: true, valid: true, data: loadJson(path) };
-  } catch {
-    return { present: true, valid: false, data: null };
-  }
-}
-
 function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
-function firstString(...values: unknown[]): string | null {
-  for (const value of values) {
-    const text = nonEmptyString(value);
-    if (text !== null) return text;
+function requireRecord(value: unknown, label: string): Dict {
+  if (!isDict(value)) {
+    throw new ValueError(`${label} 必须是 JSON 对象`);
   }
-  return null;
+  return value;
 }
 
-/** 记录中的目标哈希优先使用产物声明的 `content_hash`，缺失时回退到文件哈希。 */
-function artifactRef(runDir: string, name: string, artifactType: string): Dict | null {
-  const path = artifactPath(runDir, name);
-  if (!isFile(path)) return null;
-  let contentHash = sha256File(path);
+/** 在同目录写临时文件后 rename，避免目标文件出现半写状态。 */
+function copyFileAtomic(source: string, target: string): void {
+  mkdirSync(dirname(target), { recursive: true });
+  const suffix = `${process.pid}-${Date.now()}-${Math.random()
+    .toString(16)
+    .slice(2)}`;
+  const tmp = join(dirname(target), `.${basename(target)}.${suffix}.tmp`);
   try {
-    const declared = nonEmptyString(loadJson(path)['content_hash']);
-    if (declared !== null) contentHash = declared;
-  } catch {
-    /* 保留文件哈希 */
-  }
-  return {
-    artifact_type: artifactType,
-    path: `${ARTIFACTS_DIR}/${name}`,
-    content_hash: contentHash,
-  };
-}
-
-function stripTimestamps(record: Dict): Dict {
-  const result: Dict = {};
-  for (const [key, value] of Object.entries(record)) {
-    if (key === 'content_hash' || key === 'created_at' || key.endsWith('_at')) continue;
-    result[key] = value;
-  }
-  return result;
-}
-
-function resolveCodeRoot(runDir: string, manifest: Dict, plan: Dict | null): string {
-  const configured =
-    firstString(manifest['code_root'], plan?.['code_root']) ?? DEFAULT_CODE_ROOT;
-  const codeRoot = resolve(runDir, configured);
-  if (!isWithin(runDir, codeRoot)) {
-    throw new ValueError(`codeRoot 必须位于 runDir 内：${codeRoot}`);
-  }
-  return codeRoot;
-}
-
-function resolveTargetRoot(
-  runDir: string,
-  options: PublishAutomationCodeOptions,
-  plan: Dict | null,
-  codeRoot: string,
-): string {
-  const explicit = nonEmptyString(options.targetRoot);
-  let targetRoot: string;
-  if (explicit !== null) {
-    targetRoot = resolve(explicit);
-  } else {
-    const planned = nonEmptyString(plan?.['target_root']);
-    if (planned === null) {
-      throw new ValueError('缺少目标仓库根目录：请提供 targetRoot 或 automation-plan-ir.target_root');
-    }
-    targetRoot = resolve(runDir, planned);
-  }
-
-  if (isWithin(codeRoot, targetRoot)) {
-    throw new ValueError(`targetRoot 不能等于或位于 codeRoot 内：${targetRoot}`);
-  }
-
-  const roots = allowedRoots();
-  if (roots.length > 0 && !roots.some((root) => isWithin(root, targetRoot))) {
-    throw new ValueError(
-      `targetRoot 不在允许的根目录内：${targetRoot}（允许：${roots.join(', ')}）`,
-    );
-  }
-  return targetRoot;
-}
-
-function copyAtomic(sourcePath: string, targetPath: string): void {
-  mkdirSync(dirname(targetPath), { recursive: true });
-  const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  const temporary = join(dirname(targetPath), `.${basename(targetPath)}.${suffix}.tmp`);
-  try {
-    copyFileSync(sourcePath, temporary);
-    renameSync(temporary, targetPath);
+    copyFileSync(source, tmp);
+    renameSync(tmp, target);
   } finally {
     try {
-      rmSync(temporary, { force: true });
+      rmSync(tmp, { force: true });
     } catch {
       /* 忽略清理失败 */
     }
   }
 }
 
-function planFiles(
-  runDir: string,
-  manifest: Dict,
-  codeRoot: string,
-  targetRoot: string,
-): PlannedFile[] {
-  const rawArtifacts = manifest['artifacts'];
-  if (!Array.isArray(rawArtifacts)) {
-    throw new ValueError(`代码清单缺少 artifacts 数组：${artifactPath(runDir, MANIFEST)}`);
+function publishedBy(): string {
+  try {
+    const name = userInfo().username;
+    if (name && name.trim() !== '') return name.trim();
+  } catch {
+    /* 无用户数据库时回退到环境变量 */
   }
-
-  const planned: PlannedFile[] = [];
-  for (let index = 0; index < rawArtifacts.length; index += 1) {
-    const entry = rawArtifacts[index];
-    if (!isDict(entry)) {
-      throw new ValueError(`无效的代码清单条目：${index}`);
-    }
-    const relativePath = entry['path'];
-    if (typeof relativePath !== 'string' || relativePath.trim() === '') {
-      throw new ValueError(`无效的代码资产路径：${index}`);
-    }
-    const declaredHash = entry['content_hash'];
-    if (typeof declaredHash !== 'string' || declaredHash.trim() === '') {
-      throw new ValueError(`代码资产缺少 content_hash：${relativePath}`);
-    }
-
-    const sourcePath = resolve(codeRoot, relativePath);
-    if (!isWithin(codeRoot, sourcePath) || sourcePath === resolve(codeRoot)) {
-      throw new ValueError(`源文件必须位于 codeRoot 内：${relativePath}`);
-    }
-    if (!isFile(sourcePath)) {
-      throw new ValueError(`缺少源文件：${relativePath}`);
-    }
-    const sourceHash = sha256File(sourcePath);
-    if (sourceHash !== declaredHash) {
-      throw new ValueError(
-        `源文件哈希不匹配：${relativePath}（清单 ${declaredHash}，实际 ${sourceHash}）`,
-      );
-    }
-
-    const targetPath = resolve(targetRoot, relativePath);
-    if (!isWithin(targetRoot, targetPath) || targetPath === resolve(targetRoot)) {
-      throw new ValueError(`目标文件必须位于 targetRoot 内：${relativePath}`);
-    }
-    if (existsSync(targetPath) && !isFile(targetPath)) {
-      throw new ValueError(`目标路径不是文件：${relativePath}`);
-    }
-    if (!isFile(targetPath)) {
-      planned.push({
-        kind: 'test_code',
-        path: relativePath,
-        sourcePath,
-        targetPath,
-        sourceHash,
-        targetHash: null,
-        status: 'would_copy',
-      });
-      continue;
-    }
-    const targetHash = sha256File(targetPath);
-    planned.push({
-      kind: 'test_code',
-      path: relativePath,
-      sourcePath,
-      targetPath,
-      sourceHash,
-      targetHash,
-      status: targetHash === sourceHash ? 'skipped' : 'conflict',
-    });
-  }
-  return planned;
+  const env = process.env.USER ?? process.env.USERNAME;
+  return env && env.trim() !== '' ? env.trim() : 'operator';
 }
 
-/** 按首次出现顺序收集计划中引用的关键字 ID（去重）。 */
-function plannedKeywordIds(plan: Dict | null): string[] {
-  const items = Array.isArray(plan?.['items']) ? (plan as Dict)['items'] : [];
-  const ids: string[] = [];
-  const seen = new Set<string>();
-  for (const item of items as unknown[]) {
-    if (!isDict(item)) continue;
-    const list = item['keyword_ids'];
-    if (!Array.isArray(list)) continue;
-    for (const value of list) {
-      const id = nonEmptyString(value);
-      if (id !== null && !seen.has(id)) {
-        seen.add(id);
-        ids.push(id);
-      }
-    }
-  }
-  return ids;
+interface BaselineFile {
+  /** 基线内被复制文件的绝对路径。 */
+  absolutePath: string;
+  sha256: string;
+  /** 发布目标相对 target_root 的路径。 */
+  targetRelativePath: string;
 }
 
-/** 规划关键字文件的发布；未计划的关键字永不发布。
- *
- * 只发布 `implemented`/`verified` 且实现哈希与 `keyword-ir` 一致的条目；
- * 源文件位于 `<runDir>/workspace/<path>`，目标位于 `<targetRoot>/<path>`。
- */
-function planKeywordFiles(
-  runDir: string,
-  plan: Dict | null,
-  targetRoot: string,
-): PlannedFile[] {
-  const keywordIds = plannedKeywordIds(plan);
-  if (keywordIds.length === 0) return [];
-
-  const irState = readArtifact(runDir, KEYWORD_IR);
-  if (!irState.present) {
+function loadBaselineManifest(baselineDir: string): Dict {
+  const manifestPath = join(baselineDir, AUTOMATION_BASELINE_MANIFEST);
+  if (!isFile(manifestPath)) {
+    throw new ValueError(`缺少自动化基线 manifest：${manifestPath}`);
+  }
+  const manifest = requireRecord(loadJson(manifestPath), 'baseline manifest');
+  if (manifest['artifact_type'] !== 'automation_baseline_manifest') {
     throw new ValueError(
-      `planned keyword missing from keyword-ir: ${keywordIds.join(', ')}`,
+      `基线 manifest 的 artifact_type 不是 'automation_baseline_manifest'：` +
+        `${String(manifest['artifact_type'])}`,
     );
   }
-  if (!irState.valid || irState.data === null) {
-    throw new ValueError(`invalid keyword-ir：${artifactPath(runDir, KEYWORD_IR)}`);
-  }
-  const entries = Array.isArray(irState.data['keywords'])
-    ? irState.data['keywords']
-    : [];
-  const byId = new Map<string, Dict>();
-  for (const entry of entries) {
-    if (!isDict(entry)) continue;
-    const id = nonEmptyString(entry['keyword_id']);
-    if (id !== null) byId.set(id, entry);
-  }
-
-  const keywordsRoot = resolve(runDir, DEFAULT_KEYWORDS_ROOT);
-  const planned: PlannedFile[] = [];
-  for (const id of keywordIds) {
-    const entry = byId.get(id);
-    if (entry === undefined) {
-      throw new ValueError(`planned keyword missing from keyword-ir: ${id}`);
-    }
-    const status = nonEmptyString(entry['status']) ?? '';
-    if (status !== 'implemented' && status !== 'verified') {
-      throw new ValueError(`keyword not implemented: ${id}`);
-    }
-    const relativePath = nonEmptyString(entry['path']);
-    if (relativePath === null) {
-      throw new ValueError(`keyword path missing: ${id}`);
-    }
-    if (
-      relativePath.startsWith('/') ||
-      relativePath.includes('\\') ||
-      /^[A-Za-z]:/.test(relativePath)
-    ) {
-      throw new ValueError(`invalid keyword path: ${relativePath}`);
-    }
-
-    const sourcePath = resolve(keywordsRoot, ...relativePath.split('/'));
-    if (!isWithin(keywordsRoot, sourcePath) || sourcePath === keywordsRoot) {
-      throw new ValueError(`关键字源文件必须位于 workspace 内：${relativePath}`);
-    }
-    if (!isFile(sourcePath)) {
-      throw new ValueError(`keyword source file missing: ${relativePath}`);
-    }
-    const sourceHash = sha256File(sourcePath);
-    const declaredHash = nonEmptyString(entry['implementation_hash']);
-    if (declaredHash === null || declaredHash !== sourceHash) {
-      throw new ValueError(`keyword implementation hash mismatch: ${id}`);
-    }
-
-    const targetPath = resolve(targetRoot, ...relativePath.split('/'));
-    if (!isWithin(targetRoot, targetPath) || targetPath === resolve(targetRoot)) {
-      throw new ValueError(`关键字目标文件必须位于 targetRoot 内：${relativePath}`);
-    }
-    if (existsSync(targetPath) && !isFile(targetPath)) {
-      throw new ValueError(`目标路径不是文件：${relativePath}`);
-    }
-    if (!isFile(targetPath)) {
-      planned.push({
-        kind: 'keyword',
-        path: relativePath,
-        sourcePath,
-        targetPath,
-        sourceHash,
-        targetHash: null,
-        status: 'would_copy',
-      });
-      continue;
-    }
-    const targetHash = sha256File(targetPath);
-    planned.push({
-      kind: 'keyword',
-      path: relativePath,
-      sourcePath,
-      targetPath,
-      sourceHash,
-      targetHash,
-      status: targetHash === sourceHash ? 'skipped' : 'conflict',
-    });
-  }
-  return planned;
-}
-
-function countStatuses(planned: PlannedFile[]): {
-  copied: number;
-  skipped: number;
-  wouldCopy: number;
-  conflicts: number;
-} {
-  let copied = 0;
-  let skipped = 0;
-  let wouldCopy = 0;
-  let conflicts = 0;
-  for (const file of planned) {
-    if (file.status === 'copied') copied += 1;
-    else if (file.status === 'skipped') skipped += 1;
-    else if (file.status === 'would_copy') wouldCopy += 1;
-    else conflicts += 1;
-  }
-  return { copied, skipped, wouldCopy, conflicts };
+  return manifest;
 }
 
 /**
- * 按代码清单把 staging workspace 的代码发布到目标仓库。
- *
- * 代码审查报告必须存在且 `verdict === "pass"`，否则拒绝发布。默认 dry-run，
- * 只写 `<runDir>/artifacts/publish-record-ir.json`；`apply` 为 true 时才复制
- * 文件。存在目标冲突时先写记录再抛 `ValueError`，由调用方以退出码 1 结束。
+ * 逐文件核对基线 manifest：`files[]` 覆盖基线的全部封存文件，
+ * `code_files[]` 决定发布内容。
  */
+function loadBaselineFiles(
+  baselineDir: string,
+  manifest: Dict,
+): BaselineFile[] {
+  const verify = (
+    relativePath: unknown,
+    expectedHash: unknown,
+    label: string,
+  ): string => {
+    const rel = nonEmptyString(relativePath);
+    const hash = nonEmptyString(expectedHash);
+    if (rel === null || hash === null) {
+      throw new ValueError(`基线 manifest 的 ${label} 缺少 path/sha256`);
+    }
+    const absolute = resolve(baselineDir, rel);
+    if (!isWithin(baselineDir, absolute)) {
+      throw new ValueError(`基线 manifest 的 ${label} 越出基线目录：${rel}`);
+    }
+    if (!isFile(absolute)) {
+      throw new ValueError(`基线缺少文件：${rel}`);
+    }
+    const actual = sha256File(absolute);
+    if (actual !== hash) {
+      throw new ValueError(`基线文件哈希不匹配：${rel}`);
+    }
+    return actual;
+  };
+
+  const allFiles = Array.isArray(manifest['files'])
+    ? manifest['files'].filter(isDict)
+    : [];
+  for (const entry of allFiles) {
+    verify(entry['path'], entry['sha256'], 'files[]');
+  }
+
+  const codeFiles = Array.isArray(manifest['code_files'])
+    ? manifest['code_files'].filter(isDict)
+    : [];
+  if (codeFiles.length === 0) {
+    throw new ValueError('基线 manifest 未列出任何 code_files');
+  }
+  return codeFiles.map((entry) => {
+    const sourcePath = nonEmptyString(entry['source_path']);
+    const targetRelativePath = nonEmptyString(entry['path']);
+    if (sourcePath === null || targetRelativePath === null) {
+      throw new ValueError('基线 manifest 的 code_files[] 缺少 path/source_path');
+    }
+    const sha256 = verify(sourcePath, entry['sha256'], 'code_files[]');
+    return {
+      absolutePath: resolve(baselineDir, sourcePath),
+      sha256,
+      targetRelativePath,
+    };
+  });
+}
+
+function publishLocked(
+  runDir: string,
+  baselineDir: string,
+  targetRoot: string,
+  force: boolean,
+  dryRun: boolean,
+  allowContract: boolean,
+): PublishAutomationCodeResult {
+  const targetRootResolved = resolve(targetRoot);
+
+  const pathErrors = checkPath(targetRootResolved, 'target_root');
+  if (pathErrors.length > 0) {
+    throw new ValueError(pathErrors.join('；'));
+  }
+
+  const runPath = join(runDir, 'run.json');
+  const run = isFile(runPath) ? requireRecord(loadJson(runPath), 'run.json') : {};
+  const baselineManifest = loadBaselineManifest(baselineDir);
+  const assurance = assuranceScopeOf(baselineManifest);
+  if (assurance.open && !allowContract) {
+    throw new ValueError(
+      `基线 assurance_scope=${assurance.scope}、assurance_open=true` +
+        '（证据来自 mock/契约桩，不代表正式保障），默认禁止发布；' +
+        '确认后使用 --allow-contract 显式放行',
+    );
+  }
+  const runId =
+    nonEmptyString(run['run_id']) ?? nonEmptyString(baselineManifest['run_id']);
+  if (runId === null) {
+    throw new ValueError('run.json 与基线 manifest 均缺少 run_id');
+  }
+  const baselineId =
+    nonEmptyString(baselineManifest['baseline_id']) ?? basename(baselineDir);
+
+  // 先整体校验基线，避免在发布到一半时才发现来源被篡改。
+  const sources = loadBaselineFiles(baselineDir, baselineManifest);
+
+  const files: Dict[] = [];
+  let failure: string | null = null;
+
+  for (const source of sources) {
+    const relative = source.targetRelativePath;
+    const targetPath = resolve(targetRootResolved, relative);
+    if (!isWithin(targetRootResolved, targetPath)) {
+      throw new ValueError(`目标路径越出 target_root：${relative}`);
+    }
+
+    const entry: Dict = {
+      source: source.absolutePath,
+      target: targetPath,
+      source_hash: source.sha256,
+      target_hash: null,
+      action: 'copied' as PublishAction,
+    };
+
+    if (!existsSync(targetPath)) {
+      if (dryRun) {
+        files.push(entry);
+        continue;
+      }
+      try {
+        copyFileAtomic(source.absolutePath, targetPath);
+        entry['target_hash'] = sha256File(targetPath);
+        if (entry['target_hash'] !== source.sha256) {
+          throw new ValueError(`复制后目标哈希不一致：${targetPath}`);
+        }
+        files.push(entry);
+      } catch (error) {
+        entry['action'] = 'failed';
+        files.push(entry);
+        failure = `复制失败：${relative}：${
+          error instanceof Error ? error.message : String(error)
+        }`;
+        break;
+      }
+      continue;
+    }
+
+    if (!isFile(targetPath)) {
+      entry['action'] = 'failed';
+      files.push(entry);
+      failure = `目标不是文件：${targetPath}`;
+      break;
+    }
+
+    const currentHash = sha256File(targetPath);
+    if (currentHash === source.sha256) {
+      entry['action'] = 'unchanged';
+      entry['target_hash'] = currentHash;
+      files.push(entry);
+      continue;
+    }
+
+    if (!force) {
+      entry['action'] = 'failed';
+      entry['target_hash'] = currentHash;
+      files.push(entry);
+      failure =
+        `目标文件已存在且内容不同，未使用 --force，拒绝覆盖：${relative}`;
+      break;
+    }
+
+    if (dryRun) {
+      entry['action'] = 'overwritten';
+      entry['target_hash'] = null;
+      files.push(entry);
+      continue;
+    }
+
+    try {
+      copyFileAtomic(source.absolutePath, targetPath);
+      entry['action'] = 'overwritten';
+      entry['target_hash'] = sha256File(targetPath);
+      if (entry['target_hash'] !== source.sha256) {
+        throw new ValueError(`复制后目标哈希不一致：${targetPath}`);
+      }
+      files.push(entry);
+    } catch (error) {
+      entry['action'] = 'failed';
+      files.push(entry);
+      failure = `覆盖失败：${relative}：${
+        error instanceof Error ? error.message : String(error)
+      }`;
+      break;
+    }
+  }
+
+  const record: Dict = {
+    artifact_type: 'publish_record',
+    schema_version: '1.0',
+    run_id: runId,
+    baseline_id: baselineId,
+    target_root: targetRootResolved,
+    published_at: utcNow(),
+    published_by: publishedBy(),
+    status: failure === null ? 'published' : 'publish_failed',
+    dry_run: dryRun,
+    assurance_scope: assurance.scope,
+    assurance_open: assurance.open,
+    files,
+    error: failure,
+  };
+
+  const recordPath = join(runDir, ARTIFACTS_DIR, PUBLISH_RECORD);
+  writeJsonAtomic(recordPath, record);
+  return { recordPath, record };
+}
+
 export function publishAutomationCode(
   options: PublishAutomationCodeOptions,
 ): PublishAutomationCodeResult {
   const runDir = resolve(options.runDir);
-  const shouldApply = options.apply === true;
-
-  const review = readArtifact(runDir, REVIEW);
-  if (!review.present) {
-    throw new ValueError(`发布被拒绝：缺少评审报告 ${artifactPath(runDir, REVIEW)}`);
-  }
-  if (!review.valid || review.data === null) {
-    throw new ValueError(`发布被拒绝：无效的评审报告 ${artifactPath(runDir, REVIEW)}`);
-  }
-  if (review.data['verdict'] !== 'pass') {
-    throw new ValueError(
-      `发布被拒绝：评审结论不是 pass（${String(review.data['verdict'] ?? '<missing>')}）`,
+  const baselineDir = resolve(options.baselineDir);
+  const targetRoot = resolve(options.targetRoot);
+  try {
+    return runLock(runDir, () =>
+      publishLocked(
+        runDir,
+        baselineDir,
+        targetRoot,
+        options.force === true,
+        options.dryRun === true,
+        options.allowContract === true,
+      ),
     );
-  }
-
-  const manifestState = readArtifact(runDir, MANIFEST);
-  if (!manifestState.present) {
-    throw new ValueError(`发布被拒绝：缺少代码清单 ${artifactPath(runDir, MANIFEST)}`);
-  }
-  if (!manifestState.valid || manifestState.data === null) {
-    throw new ValueError(`发布被拒绝：无效的代码清单 ${artifactPath(runDir, MANIFEST)}`);
-  }
-  const manifest = manifestState.data;
-
-  const executionPath = artifactPath(runDir, EXECUTION);
-  if (!isFile(executionPath)) {
-    throw new ValueError(`发布被拒绝：缺少执行报告 ${executionPath}`);
-  }
-
-  const planState = readArtifact(runDir, PLAN);
-  const plan = planState.valid ? planState.data : null;
-
-  const codeRoot = resolveCodeRoot(runDir, manifest, plan);
-  const targetRoot = resolveTargetRoot(runDir, options, plan, codeRoot);
-
-  const planned = planFiles(runDir, manifest, codeRoot, targetRoot);
-  planned.push(...planKeywordFiles(runDir, plan, targetRoot));
-  if (shouldApply) {
-    for (const file of planned) {
-      if (file.status !== 'would_copy') continue;
-      copyAtomic(file.sourcePath, file.targetPath);
-      file.status = 'copied';
-      file.targetHash = sha256File(file.targetPath);
-    }
-  }
-
-  const counts = countStatuses(planned);
-  const testCodeCounts = countStatuses(
-    planned.filter((file) => file.kind === 'test_code'),
-  );
-  const keywordCounts = countStatuses(
-    planned.filter((file) => file.kind === 'keyword'),
-  );
-  const files = planned.map((file) => ({
-    kind: file.kind,
-    path: file.path,
-    source_hash: file.sourceHash,
-    target_hash: file.targetHash,
-    status: file.status,
-  }));
-  const summary = {
-    total: planned.length,
-    copied: counts.copied,
-    skipped: counts.skipped,
-    would_copy: counts.wouldCopy,
-    conflicts: counts.conflicts,
-    test_code_copied: testCodeCounts.copied,
-    keyword_copied: keywordCounts.copied,
-    keyword_skipped: keywordCounts.skipped,
-    keyword_conflicts: keywordCounts.conflicts,
-  };
-
-  const core: Dict = {
-    artifact_type: 'publish_record_ir',
-    run_dir: runDir,
-    target_root: targetRoot,
-    applied: shouldApply,
-    files,
-    summary,
-  };
-  const coreDigest = sha256Text(canonicalJson(core));
-  const artifactId = `PUBIR-${coreDigest.slice('sha256:'.length, 'sha256:'.length + 12)}`;
-
-  const sourceRefs: Dict[] = [];
-  for (const ref of [
-    artifactRef(runDir, MANIFEST, 'code_manifest'),
-    artifactRef(runDir, PLAN, 'automation_plan_ir'),
-    artifactRef(runDir, REVIEW, 'automation_review_report'),
-    artifactRef(runDir, EXECUTION, 'execution_report_ir'),
-    artifactRef(runDir, COVERAGE, 'automation_coverage_ir'),
-  ]) {
-    if (ref !== null) sourceRefs.push(ref);
-  }
-
-  const runPath = join(runDir, 'run.json');
-  let runData: Dict | null = null;
-  if (isFile(runPath)) {
+  } catch (error) {
+    // 拒绝发布（如未显式 `--allow-contract` 的契约基线、路径越界、基线被篡改）
+    // 在写目标之前抛出，不会留下 publish-record。审计日志必须记录这次拒绝，
+    // 否则发布阻断不可追溯；refusal 明确标记没有发生目标写入。
     try {
-      runData = loadJson(runPath);
+      appendEvent(runDir, {
+        event: 'automation_publish_refused',
+        phase: 'publish',
+        baseline_dir: baselineDir,
+        target_root: targetRoot,
+        baseline_id: basename(baselineDir),
+        reason: error instanceof Error ? error.message : String(error),
+        dry_run: options.dryRun === true,
+        target_writes: false,
+      });
     } catch {
-      runData = null;
+      /* 审计不可写时不掩盖原始发布拒绝原因 */
     }
-  }
-  const projectId =
-    firstString(
-      plan?.['project_id'],
-      manifest['project_id'],
-      review.data['project_id'],
-      runData?.['project_id'],
-    ) ?? 'unknown';
-  const taskId =
-    firstString(
-      plan?.['task_id'],
-      manifest['task_id'],
-      review.data['task_id'],
-      runData?.['task_id'],
-    ) ?? 'unknown';
-
-  const record: Dict = {
-    artifact_id: artifactId,
-    artifact_type: 'publish_record_ir',
-    schema_version: '1.0',
-    project_id: projectId,
-    task_id: taskId,
-    source_refs: sourceRefs,
-    created_by: 'publish-automation-code',
-    created_at: utcNow(),
-    version: 1,
-    content_hash: '',
-    status: counts.conflicts === 0 && shouldApply ? 'published' : 'draft',
-    quality_status:
-      counts.conflicts > 0 ? 'failed' : shouldApply ? 'passed' : 'pending',
-    run_dir: runDir,
-    target_root: targetRoot,
-    applied: shouldApply,
-    files,
-    summary,
-  };
-  record['content_hash'] = sha256Text(canonicalJson(stripTimestamps(record)));
-
-  const recordPath = artifactPath(runDir, RECORD);
-  writeJsonAtomic(recordPath, record);
-
-  if (counts.conflicts > 0) {
-    throw new ValueError(
-      `发布存在目标冲突：${counts.conflicts} 个文件未覆盖，详见 ${recordPath}`,
-    );
-  }
-
-  return {
-    recordPath,
-    record,
-    applied: shouldApply,
-    copied: counts.copied,
-    skipped: counts.skipped,
-    conflicts: counts.conflicts,
-  };
-}
-
-function dedupe(values: string[]): string[] {
-  return [...new Set(values)];
-}
-
-function gatePasses(runDir: string, gate: string): 'pass' | 'missing' | 'fail' {
-  const path = join(runDir, 'gates', `${gate}.json`);
-  if (!isFile(path)) return 'missing';
-  try {
-    return loadJson(path)['status'] === 'pass' ? 'pass' : 'fail';
-  } catch {
-    return 'fail';
+    throw error;
   }
 }
-
-function stageGateProblems(runDir: string): string[] {
-  const problems: string[] = [];
-  for (const family of STAGE_GATE_FAMILIES) {
-    const missing: string[] = [];
-    const failed: string[] = [];
-    for (const gate of family) {
-      const state = gatePasses(runDir, gate);
-      if (state === 'missing') missing.push(gate);
-      else if (state === 'fail') failed.push(gate);
-    }
-    if (missing.length === 0 && failed.length === 0) return [];
-    problems.push(
-      `${family[0]}..${family[family.length - 1]}` +
-        `（缺失：${missing.length > 0 ? missing.join(', ') : '无'}；` +
-        `未通过：${failed.length > 0 ? failed.join(', ') : '无'}）`,
-    );
-  }
-  return problems;
-}
-
-function reviewFindings(data: Dict, blockers: string[], warnings: string[]): void {
-  const findings = Array.isArray(data['findings']) ? data['findings'] : [];
-  for (const finding of findings) {
-    if (!isDict(finding)) continue;
-    const severity = String(finding['severity'] ?? '').toLowerCase();
-    const code = String(finding['code'] ?? finding['type'] ?? 'unknown');
-    const message = String(finding['message'] ?? '').trim();
-    const detail = message ? `${code}: ${message}` : code;
-    if (severity === 'blocker') {
-      blockers.push(`review_finding_blocker: ${detail}`);
-    } else if (severity === 'warning') {
-      warnings.push(`review_finding_warning: ${detail}`);
-    }
-  }
-}
-
-function checkPublishRecord(
-  runDir: string,
-  record: Dict,
-  blockers: string[],
-  warnings: string[],
-): void {
-  if (record['applied'] !== true) {
-    blockers.push('publish_record_not_applied');
-    warnings.push('publish_record_dry_run');
-  }
-
-  const targetRootValue = record['target_root'];
-  const targetRoot =
-    typeof targetRootValue === 'string' && targetRootValue.trim() !== ''
-      ? resolve(runDir, targetRootValue)
-      : null;
-  if (targetRoot === null) {
-    blockers.push('publish_record_target_root_invalid');
-  }
-
-  const files = record['files'];
-  if (!Array.isArray(files)) {
-    blockers.push('publish_record_files_invalid');
-    return;
-  }
-
-  for (const file of files) {
-    if (!isDict(file)) {
-      blockers.push('publish_record_file_invalid');
-      continue;
-    }
-    const relativePath = nonEmptyString(file['path']) ?? '<unknown>';
-    const status = file['status'];
-    if (typeof status !== 'string' || !APPLIED_FILE_STATUSES.has(status)) {
-      blockers.push(`publish_file_not_applied: ${relativePath}: ${String(status ?? '<missing>')}`);
-    }
-
-    const targetHash = file['target_hash'];
-    if (typeof targetHash !== 'string' || targetHash.trim() === '') {
-      blockers.push(`publish_target_hash_missing: ${relativePath}`);
-    }
-
-    if (targetRoot === null || relativePath === '<unknown>') continue;
-    const targetPath = resolve(targetRoot, relativePath);
-    if (!isWithin(targetRoot, targetPath) || targetPath === targetRoot) {
-      blockers.push(`publish_target_path_escape: ${relativePath}`);
-      continue;
-    }
-    if (!isFile(targetPath)) {
-      warnings.push(`published_target_missing: ${relativePath}`);
-      continue;
-    }
-    if (typeof targetHash === 'string' && targetHash.trim() !== '') {
-      const actualHash = sha256File(targetPath);
-      if (actualHash !== targetHash) {
-        blockers.push(`publish_target_hash_drift: ${relativePath}`);
-      }
-    }
-  }
-}
-
-function checkCoverage(
-  coverage: ArtifactState,
-  blockers: string[],
-  warnings: string[],
-): void {
-  if (!coverage.present) return;
-  if (!coverage.valid || coverage.data === null) {
-    blockers.push('invalid_automation_coverage_ir');
-    return;
-  }
-  const obligations = Array.isArray(coverage.data['obligations'])
-    ? coverage.data['obligations']
-    : [];
-  for (const obligation of obligations) {
-    if (!isDict(obligation)) continue;
-    if (obligation['verified'] === true) continue;
-    const disposition = String(obligation['disposition'] ?? '').trim().toLowerCase();
-    if (WAIVING_DISPOSITIONS.has(disposition)) continue;
-    const risk = String(obligation['risk_level'] ?? obligation['risk'] ?? '').toUpperCase();
-    const obligationId = String(
-      obligation['obligation_id'] ?? obligation['id'] ?? '<unknown>',
-    );
-    if (HIGH_RISK.has(risk)) {
-      blockers.push(`coverage_unverified: ${obligationId}`);
-    } else {
-      warnings.push(`coverage_unverified_low_risk: ${obligationId}`);
-    }
-  }
-}
-
-/**
- * 计划引用的关键字必须在 `keyword-ir` 中存在且已实现/已验证。
- * 未计划的关键字不参与门禁。
- */
-function checkKeywords(runDir: string, blockers: string[]): void {
-  const planState = readArtifact(runDir, PLAN);
-  const plan = planState.present && planState.valid ? planState.data : null;
-  const keywordIds = plannedKeywordIds(plan);
-  if (keywordIds.length === 0) return;
-
-  const irState = readArtifact(runDir, KEYWORD_IR);
-  if (!irState.present) {
-    blockers.push('missing_keyword_ir');
-    return;
-  }
-  if (!irState.valid || irState.data === null) {
-    blockers.push('invalid_keyword_ir');
-    return;
-  }
-  const entries = Array.isArray(irState.data['keywords'])
-    ? irState.data['keywords']
-    : [];
-  const byId = new Map<string, Dict>();
-  for (const entry of entries) {
-    if (!isDict(entry)) continue;
-    const id = nonEmptyString(entry['keyword_id']);
-    if (id !== null) byId.set(id, entry);
-  }
-
-  for (const id of keywordIds) {
-    const entry = byId.get(id);
-    if (entry === undefined) {
-      blockers.push(`planned_keyword_missing: ${id}`);
-      continue;
-    }
-    const status = nonEmptyString(entry['status']) ?? '';
-    if (status !== 'implemented' && status !== 'verified') {
-      blockers.push(`keyword_not_implemented: ${id}`);
-    }
-  }
-}
-
-/**
- * 发布记录必须由已封存的 `automation-baseline-ir` 绑定；基线产物引用的
- * 发布记录与代码清单哈希必须等于当前产物。条件满足时再校验基线描述符。
- */
-function checkBaseline(
-  runDir: string,
-  record: Dict | null,
-  manifest: Dict | null,
-  blockers: string[],
-  warnings: string[],
-): void {
-  const baseline = readArtifact(runDir, BASELINE_IR);
-  if (!baseline.present) {
-    blockers.push('missing_automation_baseline_ir');
-    return;
-  }
-  if (!baseline.valid || baseline.data === null) {
-    blockers.push('invalid_automation_baseline_ir');
-    return;
-  }
-  const data = baseline.data;
-  if (data['sealed'] !== true) {
-    blockers.push('automation_baseline_not_sealed');
-  }
-
-  const declaredHash = nonEmptyString(data['content_hash']);
-  if (declaredHash === null || declaredHash !== baselineContentHash(data)) {
-    blockers.push('automation_baseline_artifact_hash_mismatch');
-  }
-
-  const recordHash = nonEmptyString(record?.['content_hash']);
-  const manifestHash = nonEmptyString(manifest?.['content_hash']);
-  if (recordHash === null || data['publish_record_hash'] !== recordHash) {
-    blockers.push('automation_baseline_publish_record_mismatch');
-  }
-  if (manifestHash === null || data['code_manifest_hash'] !== manifestHash) {
-    blockers.push('automation_baseline_code_manifest_mismatch');
-  }
-
-  const baselineDir = nonEmptyString(data['baseline_dir']);
-  if (baselineDir === null) {
-    blockers.push('automation_baseline_dir_invalid');
-    return;
-  }
-  const descriptorPath = join(baselineDir, BASELINE_DESCRIPTOR);
-  if (!isFile(descriptorPath)) {
-    warnings.push('automation_baseline_descriptor_missing');
-    return;
-  }
-
-  let descriptor: Dict;
-  try {
-    descriptor = loadJson(descriptorPath);
-  } catch {
-    blockers.push('invalid_automation_baseline_descriptor');
-    return;
-  }
-  const descriptorHash = nonEmptyString(descriptor['content_hash']);
-  if (
-    descriptorHash === null ||
-    descriptorHash !== baselineContentHash(descriptor)
-  ) {
-    blockers.push('automation_baseline_descriptor_hash_mismatch');
-  }
-  if (recordHash !== null && descriptor['publish_record_hash'] !== recordHash) {
-    blockers.push('automation_baseline_descriptor_publish_record_mismatch');
-  }
-  if (
-    manifestHash !== null &&
-    descriptor['code_manifest_hash'] !== manifestHash
-  ) {
-    blockers.push('automation_baseline_descriptor_code_manifest_mismatch');
-  }
-}
-
-/**
- * 计算 E-G5 发布门禁。
- *
- * 要求：E-G1..E-G4 或 E-C-G1..E-C-G4 全部通过；评审通过；发布记录已 apply；
- * 所有文件为 copied/skipped 且目标哈希未漂移；计划关键字已实现/已验证；
- * 存在绑定当前发布记录与代码清单的已封存自动化基线；HIGH/CRITICAL 覆盖义务
- * 已验证或合法豁免。只读，不写 `gates/E-G5.json`。
- */
-export function checkAutomationPublishGate(
-  runDirInput: string,
-): AutomationPublishGateResult {
-  const runDir = resolve(runDirInput);
-  const blockers: string[] = [];
-  const warnings: string[] = [];
-
-  const stageProblems = stageGateProblems(runDir);
-  if (stageProblems.length > 0) {
-    blockers.push(`stage_gates_not_passed: ${stageProblems.join('；')}`);
-  }
-
-  const review = readArtifact(runDir, REVIEW);
-  if (!review.present) {
-    blockers.push('missing_automation_review_report');
-  } else if (!review.valid || review.data === null) {
-    blockers.push('invalid_automation_review_report');
-  } else {
-    const verdict = review.data['verdict'];
-    if (verdict !== 'pass') {
-      blockers.push(`review_verdict_not_pass: ${String(verdict ?? '<missing>')}`);
-    }
-    reviewFindings(review.data, blockers, warnings);
-  }
-
-  const recordState = readArtifact(runDir, RECORD);
-  if (!recordState.present) {
-    blockers.push('missing_publish_record_ir');
-  } else if (!recordState.valid || recordState.data === null) {
-    blockers.push('invalid_publish_record_ir');
-  } else {
-    checkPublishRecord(runDir, recordState.data, blockers, warnings);
-  }
-
-  checkKeywords(runDir, blockers);
-
-  const manifestState = readArtifact(runDir, MANIFEST);
-  const recordData =
-    recordState.present && recordState.valid ? recordState.data : null;
-  const manifestData =
-    manifestState.present && manifestState.valid ? manifestState.data : null;
-  checkBaseline(runDir, recordData, manifestData, blockers, warnings);
-
-  checkCoverage(readArtifact(runDir, COVERAGE), blockers, warnings);
-
-  const finalBlockers = dedupe(blockers);
-  return {
-    gate: 'E-G5',
-    status: finalBlockers.length === 0 ? 'pass' : 'fail',
-    blockers: finalBlockers,
-    warnings: dedupe(warnings),
-    checked_at: utcNow(),
-  };
-}
-
-/* 与 Python 模块同名的 snake_case 别名，供 CLI/宿主接线使用。 */
-export const publish_automation_code = publishAutomationCode;
-export const check_automation_publish_gate = checkAutomationPublishGate;
