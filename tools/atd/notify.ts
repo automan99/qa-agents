@@ -14,12 +14,19 @@ export function notifySession(message: string, envFlag: string): boolean {
   if (!socketPath || !token) {
     return false;
   }
-  // The payload beyond the auth line is not documented; best effort only.
+  // Claude Code 的 inbox 协议：第一行必须是 auth JSON，之后每一行也必须是
+  // JSON 帧，纯文本行会被静默丢弃。用户消息的帧形如：
+  //   {"type":"user","message":{"role":"user","content":"..."}}
   const script = `
 const net = require('node:net');
 const socket = net.connect(process.env.ATD_NOTIFY_SOCKET);
 socket.on('error', () => process.exit(1));
-socket.write(JSON.stringify({ type: 'auth', token: process.env.ATD_NOTIFY_TOKEN }) + '\\n' + process.env.ATD_NOTIFY_MESSAGE);
+const auth = JSON.stringify({ type: 'auth', token: process.env.ATD_NOTIFY_TOKEN });
+const frame = JSON.stringify({
+  type: 'user',
+  message: { role: 'user', content: process.env.ATD_NOTIFY_MESSAGE },
+});
+socket.write(auth + '\\n' + frame + '\\n');
 socket.end(() => process.exit(0));
 `;
   const result = spawnSync(process.execPath, ['-e', script], {
