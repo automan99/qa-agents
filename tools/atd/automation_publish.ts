@@ -8,6 +8,8 @@
  * - 复制前逐文件校验基线 manifest 记录的 sha256，基线被篡改则拒绝发布；
  * - `target_root` 必须通过 `ATD_ALLOWED_ROOTS` 检查，目标路径必须位于目标根内；
  * - 不覆盖内容不同的既有文件，除非显式 `force`；
+ * - `assurance_scope=contract` 的基线（mock/契约证据）默认阻断，必须显式
+ *   `allowContract` / `--allow-contract` 才发布，并记录 scope/open；
  * - 单文件失败即停止，已复制文件保留并记录；
  * - `dryRun` 只计算动作，不写目标文件；
  * - 写入同目录临时文件后 `renameSync`，避免半写文件。
@@ -48,11 +50,35 @@ export interface PublishAutomationCodeOptions {
   targetRoot: string;
   force?: boolean;
   dryRun?: boolean;
+  /**
+   * 允许发布 `assurance_scope=contract` 的基线。
+   *
+   * contract 基线的执行证据来自 mock/契约桩，不代表正式保障；默认阻断。
+   * 只有调用方显式确认后才放行，并把 `assurance_scope`/`assurance_open`
+   * 写入发布记录。
+   */
+  allowContract?: boolean;
 }
 
 export interface PublishAutomationCodeResult {
   recordPath: string;
   record: Record<string, unknown>;
+}
+
+/** 基线声明的保障范围；缺失/非法按 assurance（fail closed）处理。 */
+interface AssuranceScope {
+  scope: 'contract' | 'assurance';
+  open: boolean;
+}
+
+function assuranceScopeOf(manifest: Dict): AssuranceScope {
+  const scope = manifest['assurance_scope'] === 'contract' ? 'contract' : 'assurance';
+  const declaredOpen = manifest['assurance_open'];
+  // 契约基线即使没有显式 assurance_open 也被视为 open；assurance 基线只有
+  // 显式声明 open 时才阻断（不信任缺失字段给出“已闭合”的假象）。
+  const open =
+    typeof declaredOpen === 'boolean' ? declaredOpen : scope === 'contract';
+  return { scope, open };
 }
 
 function isFile(path: string): boolean {
@@ -193,6 +219,7 @@ function publishLocked(
   targetRoot: string,
   force: boolean,
   dryRun: boolean,
+  allowContract: boolean,
 ): PublishAutomationCodeResult {
   const targetRootResolved = resolve(targetRoot);
 
@@ -204,6 +231,14 @@ function publishLocked(
   const runPath = join(runDir, 'run.json');
   const run = isFile(runPath) ? requireRecord(loadJson(runPath), 'run.json') : {};
   const baselineManifest = loadBaselineManifest(baselineDir);
+  const assurance = assuranceScopeOf(baselineManifest);
+  if (assurance.open && !allowContract) {
+    throw new ValueError(
+      `基线 assurance_scope=${assurance.scope}、assurance_open=true` +
+        '（证据来自 mock/契约桩，不代表正式保障），默认禁止发布；' +
+        '确认后使用 --allow-contract 显式放行',
+    );
+  }
   const runId =
     nonEmptyString(run['run_id']) ?? nonEmptyString(baselineManifest['run_id']);
   if (runId === null) {
@@ -315,6 +350,8 @@ function publishLocked(
     published_by: publishedBy(),
     status: failure === null ? 'published' : 'publish_failed',
     dry_run: dryRun,
+    assurance_scope: assurance.scope,
+    assurance_open: assurance.open,
     files,
     error: failure,
   };
@@ -337,6 +374,7 @@ export function publishAutomationCode(
       targetRoot,
       options.force === true,
       options.dryRun === true,
+      options.allowContract === true,
     ),
   );
 }

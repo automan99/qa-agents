@@ -10,6 +10,8 @@
     "published_at",
     "published_by",
     "status",
+    "assurance_scope",
+    "assurance_open",
     "files"
   ],
   "properties": {
@@ -22,6 +24,8 @@
     "published_by": { "type": "string", "minLength": 1 },
     "status": { "enum": ["published", "publish_failed"] },
     "dry_run": { "type": "boolean" },
+    "assurance_scope": { "enum": ["contract", "assurance"] },
+    "assurance_open": { "type": "boolean" },
     "files": {
       "type": "array",
       "items": {

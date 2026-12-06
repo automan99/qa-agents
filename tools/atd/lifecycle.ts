@@ -77,6 +77,10 @@ export const ANCILLARY_FILES = new Set([
   'change-plan.json',
   'assembly-narrative.json',
   'rule-conflicts.json',
+  // 发布记录是运行级审计附件，不是 lifecycle 产物：它没有 draft → published
+  // 的状态链，也不使用通用 content_hash 封套。放入 artifacts/ 时必须跳过
+  // 通用生命周期校验，否则 publish 之后的 verify-lifecycle 必然误报。
+  'publish-record.json',
 ]);
 
 export const SCHEMAS_DIR = join(repoRoot(), 'schemas');

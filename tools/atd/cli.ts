@@ -2130,6 +2130,7 @@ function _cmd_publish_automation_code(args: Args): number {
       targetRoot: String(args.target_root),
       force: args.force === true,
       dryRun: args.dry_run === true,
+      allowContract: args.allow_contract === true,
     });
     const status = String(result.record['status']);
     if (json) {
@@ -2139,6 +2140,8 @@ function _cmd_publish_automation_code(args: Args): number {
             record_path: result.recordPath,
             status,
             dry_run: result.record['dry_run'] === true,
+            assurance_scope: result.record['assurance_scope'] ?? null,
+            assurance_open: result.record['assurance_open'] === true,
             files: result.record['files'] ?? [],
             error: result.record['error'] ?? null,
             record: result.record,
@@ -4693,6 +4696,7 @@ const COMMANDS: CliCommand[] = [
       opt('target-root', { required: true }),
       opt('force', { kind: 'flag' }),
       opt('dry-run', { kind: 'flag' }),
+      opt('allow-contract', { kind: 'flag' }),
       opt('json', { kind: 'flag' }),
     ],
   },

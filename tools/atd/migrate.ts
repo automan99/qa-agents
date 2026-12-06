@@ -48,6 +48,8 @@ export const ANCILLARY_FILES = new Set([
   'change-plan.json',
   'assembly-narrative.json',
   'rule-conflicts.json',
+  // 与 lifecycle.ANCILLARY_FILES 保持一致：发布记录没有 lifecycle 封套。
+  'publish-record.json',
 ]);
 
 function relativePosix(parent: string, child: string): string {

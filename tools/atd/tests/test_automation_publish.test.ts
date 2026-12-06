@@ -27,7 +27,9 @@ interface SealedFixture {
 }
 
 async function sealedFixture(t: Parameters<typeof buildDeliveryRun>[0]): Promise<SealedFixture> {
-  const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });
+  // 发布复制语义用默认放行的 assurance 基线；contract 基线的显式放行由
+  // test_automation_publish_lifecycle.test.ts 覆盖。
+  const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
   const baselineDir = join(run.runDir, 'baseline');
   const sealed = sealAutomationBaseline({
     runDir: run.runDir,
