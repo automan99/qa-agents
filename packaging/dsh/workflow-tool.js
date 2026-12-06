@@ -338,7 +338,7 @@ export function apply(ctx) {
         },
         baseline_dir: {
           type: 'string',
-          description: '可选基线目录；automation-change 必填，publish 时作为封存目标',
+          description: '可选基线目录；automation-change 必填，作为增量比较的输入基线',
         },
         automation: {
           type: 'string',
