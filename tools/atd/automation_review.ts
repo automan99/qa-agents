@@ -401,7 +401,9 @@ export function checkAutomationReviewGate(
   }
 
   /* 静态代码校验 -------------------------------------------------- */
-  const validation = validateCode({ runDir });
+  // 门禁只读：不得在校验后推进 manifest 状态，否则会在 input_manifest_hash
+  // 绑定之后改变清单哈希，导致后续门禁（或重复 E-G4）误报哈希漂移。
+  const validation = validateCode({ runDir, updateStatus: false });
   for (const blocker of validation.blockers) {
     blockers.push(`code_validation: ${blocker}`);
   }

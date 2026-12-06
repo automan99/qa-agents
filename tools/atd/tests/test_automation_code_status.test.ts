@@ -11,11 +11,16 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 import { checkAutomationPublishGate } from '../automation_publish_gate.js';
+import {
+  automationReviewInputHash,
+  checkAutomationReviewGate,
+} from '../automation_review.js';
 import { isStubSource, validateCode } from '../code_validate.js';
-import { syncAutomationCode } from '../code_sync.js';
-import { loadJson } from '../common.js';
+import { manifestContentHash, syncAutomationCode } from '../code_sync.js';
+import { loadJson, writeJsonAtomic } from '../common.js';
 import { recordExecution } from '../execution_record.js';
 import type { RawExecutionResult } from '../execution_types.js';
+import { computeContentHash } from '../lifecycle.js';
 import { buildDeliveryRun } from './automation_delivery_helpers.js';
 
 type Dict = Record<string, unknown>;
@@ -108,6 +113,18 @@ function passedRaw(items: PlanItem[]): RawExecutionResult {
   };
 }
 
+/** 产物变化后把评审报告重新绑定到当前输入哈希。 */
+function rebindReviewHash(runDir: string): string {
+  const input = automationReviewInputHash(runDir);
+  assert.ok(input.hash, `评审输入缺失：${input.missing.join(', ')}`);
+  const reviewPath = join(runDir, 'artifacts', 'automation-review-report.json');
+  const review = loadJson(reviewPath);
+  review['input_manifest_hash'] = input.hash;
+  review['content_hash'] = computeContentHash(review);
+  writeJsonAtomic(reviewPath, review);
+  return input.hash;
+}
+
 test('E-G5 assurance blocks a P3 stub baseline', async (t) => {
   const run = await buildDeliveryRun(t, {
     assuranceScope: 'assurance',
@@ -191,5 +208,98 @@ test('contract scope keeps an explicit stub exception with assurance_open', asyn
   assert.ok(
     result.warnings.includes('contract_scope_code_status_exception'),
     result.warnings.join('; '),
+  );
+});
+
+test('E-G4 and E-G5 are idempotent and keep the review input hash stable', async (t) => {
+  const run = await buildDeliveryRun(t, {
+    assuranceScope: 'assurance',
+    provider: 'pytest-local',
+  });
+  const manifestPath = join(run.runDir, 'artifacts', 'code-manifest.json');
+
+  // 构造「评审时 conftest.py 尚未 validated」的状态：门禁若在校验后顺手
+  // 推进状态，就会在 input_manifest_hash 绑定之后改动清单哈希。
+  const manifest = loadJson(manifestPath);
+  const artifacts = manifestArtifacts(run.runDir);
+  for (const artifact of artifacts) {
+    if (artifact['path'] === 'conftest.py') artifact['status'] = 'generated';
+  }
+  manifest['artifacts'] = artifacts;
+  manifest['content_hash'] = manifestContentHash(manifest);
+  writeJsonAtomic(manifestPath, manifest);
+  const boundHash = rebindReviewHash(run.runDir);
+
+  const firstReview = checkAutomationReviewGate(run.runDir);
+  assert.equal(firstReview.status, 'pass', firstReview.blockers.join('; '));
+  // 门禁只读：状态与清单自哈希都不应变。
+  const afterFirst = loadJson(manifestPath);
+  assert.equal(afterFirst['content_hash'], manifest['content_hash']);
+  assert.equal(
+    (afterFirst['artifacts'] as Dict[]).find(
+      (artifact) => artifact['path'] === 'conftest.py',
+    )?.['status'],
+    'generated',
+  );
+  assert.equal(automationReviewInputHash(run.runDir).hash, boundHash);
+
+  const secondReview = checkAutomationReviewGate(run.runDir);
+  assert.equal(secondReview.status, 'pass', secondReview.blockers.join('; '));
+
+  const eg5First = checkAutomationPublishGate({
+    runDir: run.runDir,
+    gate: 'E-G5',
+  });
+  const eg5Second = checkAutomationPublishGate({
+    runDir: run.runDir,
+    gate: 'E-G5',
+  });
+  assert.deepEqual(eg5Second.blockers, eg5First.blockers);
+  assert.ok(
+    eg5First.blockers.includes('code_not_validated: conftest.py status=generated'),
+    eg5First.blockers.join('; '),
+  );
+  // E-G5 复算同样不得改写清单，重复运行后评审哈希保持不变。
+  assert.equal(automationReviewInputHash(run.runDir).hash, boundHash);
+});
+
+test('E-G5 blocks a planned file omitted from the code manifest', async (t) => {
+  const run = await buildDeliveryRun(t, {
+    assuranceScope: 'assurance',
+    provider: 'pytest-local',
+    priority: 'P3',
+  });
+  const [item] = planItems(run.runDir);
+  assert.ok(item);
+
+  // 计划项仍是 stub，且从 code-manifest 中删掉它的登记。
+  await writeFile(
+    codeFile(run.codeRoot, item.code_artifact),
+    stubSource(item.case_id),
+    'utf8',
+  );
+  syncAutomationCode({ runDir: run.runDir });
+  validateCode({ runDir: run.runDir });
+  const manifestPath = join(run.runDir, 'artifacts', 'code-manifest.json');
+  const manifest = loadJson(manifestPath);
+  manifest['artifacts'] = manifestArtifacts(run.runDir).filter(
+    (artifact) => artifact['path'] !== item.code_artifact,
+  );
+  manifest['content_hash'] = manifestContentHash(manifest);
+  writeJsonAtomic(manifestPath, manifest);
+  rebindReviewHash(run.runDir);
+
+  const result = checkAutomationPublishGate({
+    runDir: run.runDir,
+    gate: 'E-G5',
+  });
+  assert.equal(result.status, 'fail');
+  assert.ok(
+    result.blockers.includes(`code_missing_from_manifest: ${item.code_artifact}`),
+    result.blockers.join('; '),
+  );
+  assert.ok(
+    result.blockers.includes(`code_stub: ${item.code_artifact}`),
+    result.blockers.join('; '),
   );
 });

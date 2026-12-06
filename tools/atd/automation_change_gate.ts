@@ -192,7 +192,8 @@ function checkIncrementalCodeGate(
   warnings: string[],
 ): void {
   /* 1. 全量静态校验：任何 blocker 都上抛 -------------------------- */
-  const validation = validateCode({ runDir });
+  // 门禁只读：状态推进只由显式 validate-code 命令完成。
+  const validation = validateCode({ runDir, updateStatus: false });
   for (const blocker of validation.blockers) {
     blockers.push(`code_validation: ${blocker}`);
   }

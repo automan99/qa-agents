@@ -302,22 +302,44 @@ export function checkAutomationPublishGate(
   blockers.push(...code.blockers);
   warnings.push(...code.warnings);
 
-  /* 5b. assurance：代码状态必须是 validated|verified 且不得是 stub --- */
+  /* 5b. assurance：计划代码必须 validated|verified 且不得是 stub --- */
   if (assuranceScope === 'assurance') {
     const manifest = readJsonIfFile(
       join(runDir, ARTIFACTS_DIR, 'code-manifest.json'),
     );
     const codeRoot = manifestCodeRoot(runDir, manifest);
+
+    // 清单是代码文件的权威登记；计划项必须全部登记在册，否则可以靠删除
+    // manifest 条目绕过状态与 stub 检查。这里取并集：计划项 ∪ 清单条目，
+    // 让 `conftest.py` 等非计划产物也继续被覆盖。
+    const statusByPath = new Map<string, unknown>();
     for (const entry of dictArray(manifest?.['artifacts'])) {
       const artifactPath = entry['path'];
-      if (typeof artifactPath !== 'string' || artifactPath.trim() === '') {
-        continue;
+      if (typeof artifactPath === 'string' && artifactPath.trim() !== '') {
+        statusByPath.set(artifactPath, entry['status']);
       }
-      const status = entry['status'];
-      if (status !== 'validated' && status !== 'verified') {
-        blockers.push(
-          `code_not_validated: ${artifactPath} status=${String(status ?? '<missing>')}`,
-        );
+    }
+    const plan = readJsonIfFile(
+      join(runDir, ARTIFACTS_DIR, 'automation-plan-ir.json'),
+    );
+    const required = new Set<string>(statusByPath.keys());
+    for (const item of dictArray(plan?.['items'])) {
+      const artifactPath = item['code_artifact'];
+      if (typeof artifactPath === 'string' && artifactPath.trim() !== '') {
+        required.add(artifactPath);
+      }
+    }
+
+    for (const artifactPath of required) {
+      if (!statusByPath.has(artifactPath)) {
+        blockers.push(`code_missing_from_manifest: ${artifactPath}`);
+      } else {
+        const status = statusByPath.get(artifactPath);
+        if (status !== 'validated' && status !== 'verified') {
+          blockers.push(
+            `code_not_validated: ${artifactPath} status=${String(status ?? '<missing>')}`,
+          );
+        }
       }
       if (!artifactPath.endsWith('.py')) continue;
       // 缺文件/越界已由 E-G2 阻断，这里只负责识别仍残留的 scaffold stub。
