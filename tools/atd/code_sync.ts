@@ -136,7 +136,17 @@ export function syncAutomationCode(
 
     if (absolute.endsWith('.py')) {
       const source = readFileSync(absolute, 'utf8');
-      next['status'] = STUB_RE.test(source) ? 'scaffolded' : 'generated';
+      const priorStatus =
+        typeof entry['status'] === 'string' ? entry['status'] : '';
+      const contentUnchanged = entry['content_hash'] === contentHash;
+      // 内容未变时保留已推进的 validated/verified；代码一改就退回生成态，
+      // 由 validate-code / execution 重新推进。
+      const keepAssured =
+        contentUnchanged &&
+        (priorStatus === 'validated' || priorStatus === 'verified');
+      if (!keepAssured) {
+        next['status'] = STUB_RE.test(source) ? 'scaffolded' : 'generated';
+      }
     }
 
     if (

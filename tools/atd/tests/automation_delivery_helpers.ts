@@ -8,8 +8,8 @@
  * 标为 `pytest-local`），不会启动 Python，也不会真的运行 pytest。它在测试里
  * 仅表示“已记录的保障证据”，不是一次真实执行。
  */
-import { copyFile, mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 
 import { approveAutomationArtifacts } from '../automation_approval.js';
@@ -60,6 +60,41 @@ export interface DeliveryRunHandle {
   runDir: string;
   codeRoot: string;
   reviewHash: string;
+}
+
+/** assurance 基线必须有可执行实现：把脚手架 stub 替换成确定性通过版本。 */
+function filledImplementation(caseId: string): string {
+  const functionName = `test_${caseId
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')}`;
+  const literal = JSON.stringify(caseId);
+  return [
+    'from __future__ import annotations',
+    '',
+    'from conftest import case',
+    '',
+    '',
+    `@case(case_id=${literal})`,
+    `def ${functionName}():`,
+    `    """Generated implementation for ${caseId}."""`,
+    `    observed = {"case_id": ${literal}}`,
+    `    assert observed["case_id"] == ${literal}`,
+    '',
+  ].join('\n');
+}
+
+async function fillAssuranceCode(runDir: string, codeRoot: string): Promise<void> {
+  const plan = loadJson(join(runDir, 'artifacts', 'automation-plan-ir.json'));
+  const items = Array.isArray(plan['items']) ? plan['items'].filter(isDict) : [];
+  for (const item of items) {
+    const caseId = typeof item['case_id'] === 'string' ? item['case_id'] : '';
+    const artifact = typeof item['code_artifact'] === 'string' ? item['code_artifact'] : '';
+    if (caseId === '' || artifact === '') continue;
+    const target = join(codeRoot, ...artifact.split('/'));
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, filledImplementation(caseId), 'utf8');
+  }
 }
 
 export async function buildDeliveryRun(
@@ -125,6 +160,10 @@ export async function buildDeliveryRun(
   deriveAutomationDesign({ runDir, projectId: 'PROJ-1', taskId: 'TASK-1' });
   planAutomation({ runDir, projectId: 'PROJ-1', taskId: 'TASK-1' });
   scaffoldAutomation({ runDir, projectId: 'PROJ-1', taskId: 'TASK-1' });
+  // assurance 要求代码不含 scaffold stub；契约夹具保留 stub 以验证例外。
+  if (assuranceScope === 'assurance') {
+    await fillAssuranceCode(runDir, codeRoot);
+  }
   syncAutomationCode({ runDir });
   validateCode({ runDir });
 

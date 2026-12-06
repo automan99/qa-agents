@@ -125,7 +125,8 @@ test('CLI: scaffold → validate → fill → sync → validate', async (t) => {
 
   const beforeManifest = await readJson<Record<string, unknown>>(manifestPath);
   const before = testArtifact(beforeManifest);
-  assert.equal(before.status, 'scaffolded');
+  // validate-code 通过后清单状态由 scaffolded 推进到 validated。
+  assert.equal(before.status, 'validated');
   const target = join(codeRoot, before.path);
   const beforeHash = sha256File(target);
   assert.equal(before.content_hash, beforeHash);

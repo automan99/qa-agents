@@ -16,6 +16,7 @@ import {
   ValueError,
   writeJsonAtomic,
 } from './common.js';
+import { manifestContentHash } from './code_sync.js';
 import {
   EXECUTION_STATUSES,
   FAILURE_CATEGORIES,
@@ -77,6 +78,59 @@ const HASH_EXCLUDED_FIELDS = new Set([
   'started_at',
   'finished_at',
 ]);
+
+/** code-manifest artifact 状态只升不降。 */
+const CODE_STATUS_RANK: Record<string, number> = {
+  scaffolded: 0,
+  generated: 1,
+  validated: 2,
+  verified: 3,
+};
+
+function normalizedArtifactPath(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.replace(/\\/g, '/').replace(/^\.\//, '');
+  return normalized === '' ? null : normalized;
+}
+
+/**
+ * 把通过用例对应的代码文件在 `code-manifest` 中推进到 `verified`。
+ * 只改 `status` 并重算清单自哈希，不触碰代码文件哈希；返回是否写盘。
+ */
+function markPassedCodeVerified(
+  manifestPath: string,
+  results: ReportResult[],
+): void {
+  const passed = new Set<string>();
+  for (const result of results) {
+    if (result.status !== 'passed') continue;
+    const artifactPath = normalizedArtifactPath(result.code_artifact);
+    if (artifactPath !== null) passed.add(artifactPath);
+  }
+  if (passed.size === 0) return;
+
+  let manifest: Dict;
+  try {
+    manifest = loadJson(manifestPath);
+  } catch {
+    return;
+  }
+  const artifacts = Array.isArray(manifest['artifacts']) ? manifest['artifacts'] : [];
+  let changed = false;
+  for (const entry of artifacts) {
+    if (!isDict(entry)) continue;
+    const artifactPath = normalizedArtifactPath(entry['path']);
+    if (artifactPath === null || !passed.has(artifactPath)) continue;
+    const current = typeof entry['status'] === 'string' ? entry['status'] : '';
+    if ((CODE_STATUS_RANK[current] ?? -1) < CODE_STATUS_RANK['verified']) {
+      entry['status'] = 'verified';
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  manifest['content_hash'] = manifestContentHash(manifest);
+  writeJsonAtomic(manifestPath, manifest);
+}
 
 function isFile(path: string): boolean {
   return existsSync(path) && statSync(path).isFile();
@@ -327,6 +381,9 @@ export function recordExecution(
   const manifestPath = join(runDir, MANIFEST_RELATIVE_PATH);
   let codeManifestHash: string | null = null;
   if (isFile(manifestPath)) {
+    // 先把 passed 用例的代码文件推进到 verified，再取清单哈希，保证执行报告
+    // 绑定的 `code_manifest_hash` 与落盘清单一致。
+    markPassedCodeVerified(manifestPath, results);
     codeManifestHash = sha256File(manifestPath);
   } else {
     warnings.push('missing_code_manifest');

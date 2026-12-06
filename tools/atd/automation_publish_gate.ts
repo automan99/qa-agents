@@ -5,7 +5,7 @@
  * `assurance_scope`、代码静态校验通过、覆盖义务已核实、自动化产物已批准、
  * 没有未决决策。门禁只读取 run 目录与既有工具平面，不执行 Python。
  */
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { isDict, loadJson, utcNow } from './common.js';
@@ -15,9 +15,10 @@ import {
 } from './automation_profile.js';
 import type { AutomationProfile } from './automation_profile.js';
 import { automationReviewInputHash } from './automation_review.js';
-import { checkAutomationCodeGate } from './code_validate.js';
+import { checkAutomationCodeGate, isStubSource } from './code_validate.js';
 import { listDecisions } from './decisions.js';
 import { checkExecutionGate } from './execution_record.js';
+import { isWithin } from './security.js';
 
 type Dict = Record<string, unknown>;
 
@@ -171,6 +172,14 @@ function dedupe(values: string[]): string[] {
   return [...new Set(values)];
 }
 
+/** code-manifest 声明的代码根；缺失时退回默认 `workspace/code`。 */
+function manifestCodeRoot(runDir: string, manifest: Dict | null): string {
+  const declared = manifest?.['code_root'];
+  return typeof declared === 'string' && declared.trim() !== ''
+    ? resolve(runDir, declared)
+    : join(runDir, 'workspace', 'code');
+}
+
 /**
  * 计算 E-G5 / E-C-G5 发布门禁。结果不落盘，由 CLI 写 `gates/<gate>.json`
  * 并调用 `recordGate`。
@@ -292,6 +301,40 @@ export function checkAutomationPublishGate(
   const code = checkAutomationCodeGate(runDir);
   blockers.push(...code.blockers);
   warnings.push(...code.warnings);
+
+  /* 5b. assurance：代码状态必须是 validated|verified 且不得是 stub --- */
+  if (assuranceScope === 'assurance') {
+    const manifest = readJsonIfFile(
+      join(runDir, ARTIFACTS_DIR, 'code-manifest.json'),
+    );
+    const codeRoot = manifestCodeRoot(runDir, manifest);
+    for (const entry of dictArray(manifest?.['artifacts'])) {
+      const artifactPath = entry['path'];
+      if (typeof artifactPath !== 'string' || artifactPath.trim() === '') {
+        continue;
+      }
+      const status = entry['status'];
+      if (status !== 'validated' && status !== 'verified') {
+        blockers.push(
+          `code_not_validated: ${artifactPath} status=${String(status ?? '<missing>')}`,
+        );
+      }
+      if (!artifactPath.endsWith('.py')) continue;
+      // 缺文件/越界已由 E-G2 阻断，这里只负责识别仍残留的 scaffold stub。
+      const absolute = resolve(codeRoot, artifactPath);
+      if (!isWithin(codeRoot, absolute) || !isFile(absolute)) continue;
+      let source: string;
+      try {
+        source = readFileSync(absolute, 'utf8');
+      } catch {
+        continue;
+      }
+      if (isStubSource(source)) blockers.push(`code_stub: ${artifactPath}`);
+    }
+  } else {
+    // contract 是显式契约参考：允许 stub 与未验证状态，但不得冒充正式保障。
+    warnings.push('contract_scope_code_status_exception');
+  }
 
   /* 6. 覆盖义务（assurance 才要求 verified） ----------------------- */
   const coverage = readJsonIfFile(join(runDir, ARTIFACTS_DIR, COVERAGE));
