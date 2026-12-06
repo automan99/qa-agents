@@ -14,6 +14,7 @@ import type {
   ReviewView,
   TestCaseView,
   TestPointView,
+  TreeNode,
 } from '../../api/types';
 import { Badge } from '../../ui/Badge';
 import type { BadgeTone } from '../../ui/Badge';
@@ -24,6 +25,8 @@ import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
 import { Spinner } from '../../ui/Spinner';
 import { apiErrorMessage } from '../artifacts/format';
+import { TreeView } from '../artifacts/TreeView';
+import { collectLeafIds } from '../artifacts/useTree';
 import { ProjectHitlDrawer } from './ProjectHitlDrawer';
 import { ReviewArtifactPanel } from './ReviewArtifactPanel';
 import { ReviewItems } from './ReviewItems';
@@ -37,6 +40,21 @@ const STAGE_LABEL: Record<HitlStage, string> = {
   test_points: '测试点',
   cases: '用例',
 };
+
+const STAGE_ORDER: HitlStage[] = [
+  'requirement',
+  'strategy',
+  'test_points',
+  'cases',
+];
+
+function firstActiveStage(reviews: ReviewView[]): HitlStage | null {
+  return (
+    STAGE_ORDER.find((stage) =>
+      reviews.some((review) => review.stage === stage),
+    ) ?? null
+  );
+}
 
 const STATUS_LABEL: Record<ReviewStatus, string> = {
   open: '待评审',
@@ -78,6 +96,48 @@ export interface RunReviewViewProps {
   runId: string;
 }
 
+function StageTabs({
+  stage,
+  counts,
+  onSelect,
+}: {
+  stage: HitlStage;
+  counts: Map<HitlStage, number>;
+  onSelect: (stage: HitlStage) => void;
+}) {
+  const options = STAGE_ORDER.filter(
+    (option) =>
+      counts.has(option) || option === 'test_points' || option === 'cases',
+  );
+  return (
+    <div
+      role="group"
+      aria-label="评审对象"
+      className="inline-flex flex-wrap gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] p-1"
+    >
+      {options.map((option) => {
+        const active = option === stage;
+        return (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onSelect(option)}
+            className={[
+              'rounded-full px-3 py-1 text-xs transition-colors',
+              active
+                ? 'bg-[var(--surface)] font-medium text-[var(--text)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+                : 'text-[var(--text-muted)] hover:text-[var(--text)]',
+            ].join(' ')}
+          >
+            {STAGE_LABEL[option]} {counts.get(option) ?? 0}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
   const queryClient = useQueryClient();
   const reviewsQuery = useQuery({
@@ -90,7 +150,10 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
   const activeReviews = hasActiveFlags
     ? reviews.filter((item) => item.active)
     : reviews;
-  const candidate = activeReviews.find(isActive) ?? activeReviews[0] ?? null;
+  const [chosenStage, setChosenStage] = useState<HitlStage | null>(null);
+  const stage = chosenStage ?? firstActiveStage(activeReviews) ?? 'cases';
+  const stageReviews = activeReviews.filter((item) => item.stage === stage);
+  const candidate = stageReviews.find(isActive) ?? stageReviews[0] ?? null;
   const historyReviews = hasActiveFlags
     ? reviews
         .filter((item) => !item.active)
@@ -117,11 +180,23 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
   });
 
   const review = detailQuery.data ?? candidate;
-  const stage = review?.stage;
   const isItemStage = stage === 'test_points' || stage === 'cases';
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [visibleIds, setVisibleIds] = useState<Set<string> | null>(null);
+
+  function chooseStage(next: HitlStage): void {
+    setChosenStage(next);
+    setSelectedNodeId(null);
+    setVisibleIds(null);
+  }
+
+  function selectTreeNode(node: TreeNode | null): void {
+    setSelectedNodeId(node?.id ?? null);
+    setVisibleIds(node ? new Set(collectLeafIds(node)) : null);
+  }
 
   const itemsQuery = useQuery({
-    queryKey: ['review-items', projectId, runId, stage ?? 'none'],
+    queryKey: ['review-items', projectId, runId, stage],
     enabled: Boolean(review && isItemStage),
     queryFn: async (): Promise<{ items: ReviewItemRow[] }> => {
       if (stage === 'test_points') {
@@ -162,6 +237,10 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
+  const stageCounts = new Map<HitlStage, number>();
+  for (const item of reviews) {
+    stageCounts.set(item.stage, (stageCounts.get(item.stage) ?? 0) + 1);
+  }
 
   if (reviewsQuery.isPending) {
     return <Spinner label="加载评审" />;
@@ -178,10 +257,17 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
   }
   if (!review) {
     return (
-      <EmptyState
-        title="暂无评审"
-        description="该运行没有进行中的评审；阶段门禁通过后会自动出现。"
-      />
+      <div className="space-y-4">
+        <StageTabs
+          stage={stage}
+          counts={stageCounts}
+          onSelect={chooseStage}
+        />
+        <EmptyState
+          title="该阶段暂无评审"
+          description="该阶段还没有打开的人工评审；门禁通过并启用 HITL 后会自动出现。"
+        />
+      </div>
     );
   }
 
@@ -241,6 +327,7 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
 
   return (
     <div className="min-w-0 space-y-4">
+      <StageTabs stage={stage} counts={stageCounts} onSelect={chooseStage} />
       <Card
         title={`评审 · ${STAGE_LABEL[review.stage]}（${review.phase}）`}
         actions={
@@ -308,12 +395,30 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
             }}
           />
         ) : (
-          <ReviewItems
-            items={rows}
-            marks={marks}
-            disabled={!editable}
-            onOpen={(itemId, problem) => setSelected({ itemId, problem })}
-          />
+          <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+            <div className="min-w-0">
+              <TreeView
+                projectId={projectId}
+                runId={runId}
+                type={
+                  stage === 'test_points' ? 'test_points' : 'test_cases'
+                }
+                selectedId={selectedNodeId ?? undefined}
+                onSelect={selectTreeNode}
+              />
+            </div>
+            <div className="min-w-0">
+              <ReviewItems
+                items={rows}
+                marks={marks}
+                disabled={!editable}
+                visibleIds={visibleIds ?? undefined}
+                onOpen={(itemId, problem) =>
+                  setSelected({ itemId, problem })
+                }
+              />
+            </div>
+          </div>
         )
       ) : (
         <ReviewArtifactPanel

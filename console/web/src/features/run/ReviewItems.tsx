@@ -19,6 +19,7 @@ export interface ReviewItemsProps {
   marks: ReviewMark[];
   disabled?: boolean;
   onOpen: (itemId: string, problem?: boolean) => void;
+  visibleIds?: Set<string>;
 }
 
 function compareText(left: string, right: string): number {
@@ -30,6 +31,7 @@ export function ReviewItems({
   marks,
   disabled = false,
   onOpen,
+  visibleIds,
 }: ReviewItemsProps) {
   const [search, setSearch] = useState('');
   const [module, setModule] = useState('');
@@ -49,6 +51,9 @@ export function ReviewItems({
 
   const needle = search.trim().toLowerCase();
   const filtered = items.filter((item) => {
+    if (visibleIds && !visibleIds.has(item.id)) {
+      return false;
+    }
     if (module && item.module !== module) {
       return false;
     }

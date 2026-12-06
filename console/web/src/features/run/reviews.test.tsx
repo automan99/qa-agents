@@ -267,6 +267,120 @@ describe('RunReviewView', () => {
     expect(screen.queryByText('TC-001')).not.toBeInTheDocument();
     expect(screen.getByText('TC-002')).toBeInTheDocument();
   });
+
+  it('switches review object between test points and cases', async () => {
+    const testPointsReview = review({
+      review_id: 'REV-TP',
+      stage: 'test_points',
+      phase: 'A5',
+      targets: [
+        {
+          artifact: 'test-point-ir.json',
+          path: 'artifacts/test-point-ir.json',
+          item_kind: 'test_point',
+          content_hash: 'sha256:tp',
+          item_count: 1,
+        },
+      ],
+      item_hashes: { 'TP-1': 'sha256:tp' },
+    });
+    const casesReview = review({
+      review_id: 'REV-TC',
+      stage: 'cases',
+      phase: 'A8',
+    });
+    server.use(
+      http.get('/api/runs/P1/RUN-1/reviews', () =>
+        HttpResponse.json({
+          items: [testPointsReview, casesReview],
+          errors: [],
+        }),
+      ),
+      http.get('/api/runs/P1/RUN-1/reviews/:reviewId', ({ params }) =>
+        HttpResponse.json(
+          params.reviewId === 'REV-TP' ? testPointsReview : casesReview,
+        ),
+      ),
+      http.get('/api/runs/P1/RUN-1/views/test-points', () =>
+        HttpResponse.json({
+          kind: 'test_points',
+          items: [
+            {
+              id: 'TP-1',
+              title: '测试点一',
+              module: 'M',
+              category: '',
+              status: 'covered',
+              requirementIds: [],
+              ruleIds: [],
+              designMethods: [],
+              coverageDimensions: [],
+              interfaceRefs: [],
+              sourceRefs: [],
+            },
+          ],
+        }),
+      ),
+      testCasesHandler([testCase('TC-001', '登录成功返回会话')]),
+    );
+
+    renderReview();
+
+    expect(await screen.findByText('TP-1')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '测试点 1' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '用例 1' }));
+
+    expect(await screen.findByText(/评审 · 用例/)).toBeInTheDocument();
+    expect(await screen.findByText('TC-001')).toBeInTheDocument();
+  });
+
+  it('filters review items to the selected tree node', async () => {
+    server.use(
+      ...reviewsHandler(() => review()),
+      testCasesHandler([
+        testCase('TC-001', '登录成功返回会话', 'S1 登录'),
+        testCase('TC-002', '错误密码提示', 'S2 注册'),
+      ]),
+      http.get('/api/runs/P1/RUN-1/tree', () =>
+        HttpResponse.json({
+          kind: 'tree',
+          type: 'test_cases',
+          roots: [
+            {
+              id: 'node-login',
+              kind: 'feature',
+              label: '登录',
+              count: 1,
+              children: [],
+              leaves: [{ id: 'TC-001', title: '登录成功返回会话' }],
+            },
+            {
+              id: 'node-register',
+              kind: 'feature',
+              label: '注册',
+              count: 1,
+              children: [],
+              leaves: [{ id: 'TC-002', title: '错误密码提示' }],
+            },
+          ],
+        }),
+      ),
+    );
+
+    renderReview();
+
+    expect(await screen.findByText('TC-001')).toBeInTheDocument();
+    expect(screen.getByText('TC-002')).toBeInTheDocument();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: '登录' }),
+    );
+
+    expect(screen.queryByText('TC-002')).not.toBeInTheDocument();
+    expect(screen.getByText('TC-001')).toBeInTheDocument();
+  });
 });
 
 function requirementView(): RequirementView {
