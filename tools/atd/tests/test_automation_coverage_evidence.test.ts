@@ -1,16 +1,24 @@
 import assert from 'node:assert/strict';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { approveAutomationArtifacts } from '../automation_approval.js';
 import {
   automationCoverageContentHash,
   automationCoverageSummaryFromObligations,
+  buildAutomationCoverage,
 } from '../automation_coverage.js';
 import { checkAutomationPublishGate } from '../automation_publish_gate.js';
+import { readAutomationProfile } from '../automation_profile.js';
+import { checkAutomationReviewGate } from '../automation_review.js';
 import { loadJson, writeJsonAtomic } from '../common.js';
+import { createWaiver } from '../waiver.js';
 import { buildDeliveryRun } from './automation_delivery_helpers.js';
 
 type Dict = Record<string, unknown>;
+
+const LEDGER_KEY = 'task6-test-ledger-key';
 
 interface DeliveryRunHandle {
   runDir: string;
@@ -22,6 +30,14 @@ function coveragePath(runDir: string): string {
 
 function readCoverage(runDir: string): Dict {
   return loadJson(coveragePath(runDir));
+}
+
+function firstObligation(report: Dict): Dict {
+  const obligations = Array.isArray(report['obligations'])
+    ? (report['obligations'] as Dict[])
+    : [];
+  assert.ok(obligations.length > 0, 'fixture must contain an obligation');
+  return obligations[0];
 }
 
 interface RewriteOptions {
@@ -109,34 +125,15 @@ test('waived disposition without waiver evidence still blocks', async (t) => {
   assert.ok(blockersContaining(run.runDir, 'coverage_unverified').length > 0);
 });
 
-test('a legal signed waiver object satisfies an unverified HIGH obligation', async (t) => {
+test('a forged waiver reference does not satisfy an unverified HIGH obligation', async (t) => {
   const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
-  const obligation = setObligation(run, 'HIGH', {
+  setObligation(run, 'HIGH', {
     verified: false,
     disposition: 'waived',
-    waiver: {
-      waiver_id: 'WVR-COV-1',
-      obligation_id: 'OBL-FIXTURE',
-      risk_level: 'HIGH',
-      approved_by: ['alice'],
-      approved_at: '2026-12-01T00:00:00Z',
-      expires_at: '2029-01-01T00:00:00Z',
-      compensating_verification: [
-        {
-          type: 'manual_verification',
-          description: 'soak test in staging',
-          evidence_ref: 'EVID-1',
-        },
-      ],
-    },
+    waiver_id: 'WVR-FORGED',
   });
 
-  const result = checkAutomationPublishGate({ runDir: run.runDir });
-  assert.equal(
-    result.blockers.some((blocker) => blocker.includes('coverage_unverified')),
-    false,
-    `obligation ${String(obligation['obligation_id'])}: ${result.blockers.join('; ')}`,
-  );
+  assert.ok(blockersContaining(run.runDir, 'coverage_unverified').length > 0);
 });
 
 test('structured manual evidence with owner and time satisfies an unverified HIGH obligation', async (t) => {
@@ -170,7 +167,204 @@ test('manual evidence without owner or time still blocks', async (t) => {
 });
 
 /* ------------------------------------------------------------------ */
-/* summary / content_hash / source_refs 完整性                         */
+/* waiver 平面：签名、有效期、批准人                                   */
+/* ------------------------------------------------------------------ */
+
+function isoSeconds(milliseconds: number): string {
+  return new Date(milliseconds).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
+const NOW_MS = Math.floor(Date.now() / 1000) * 1000;
+const NOW = isoSeconds(NOW_MS);
+
+function tsFromNow(days: number): string {
+  return isoSeconds(NOW_MS + days * 86_400_000);
+}
+
+function waiverLedger(entries: Array<{ obligation_id: string; risk_level: string }>): Dict {
+  return {
+    artifact_type: 'coverage_obligation_ir',
+    schema_version: '1.0',
+    obligations: entries,
+    summary: { total: entries.length },
+  };
+}
+
+function writeWaiverLedger(
+  runDir: string,
+  entries: Array<{ obligation_id: string; risk_level: string }>,
+): Dict {
+  const ledger = waiverLedger(entries);
+  writeJsonAtomic(
+    join(runDir, 'artifacts', 'coverage-obligation-ir.json'),
+    ledger,
+  );
+  return ledger;
+}
+
+function waiverRequest(overrides: Dict = {}): Dict {
+  return {
+    waiver_id: 'WVR-COV-1',
+    obligation_id: 'OBL-FIXTURE',
+    risk_level: 'HIGH',
+    reason_code: 'environment_unavailable',
+    rationale: 'no stable environment',
+    residual_risk: 'timeout path unverified',
+    residual_risk_owner: 'owner@example.com',
+    compensating_verification: [
+      {
+        type: 'manual_verification',
+        description: 'soak test in staging',
+        evidence_ref: 'EVID-1',
+      },
+    ],
+    remediation_plan: { description: 'add env', target_date: '2027-01-01' },
+    approved_by: ['alice@example.com'],
+    approved_at: NOW,
+    expires_at: tsFromNow(20),
+    ...overrides,
+  };
+}
+
+function writeWaiverArtifact(runDir: string, waivers: Dict[]): void {
+  writeJsonAtomic(join(runDir, 'artifacts', 'coverage-waiver.json'), {
+    artifact_type: 'coverage_waiver',
+    schema_version: '1.0',
+    waivers,
+  });
+}
+
+async function withLedgerKey<T>(fn: () => Promise<T> | T): Promise<T> {
+  const previous = process.env['ATD_LEDGER_KEY'];
+  process.env['ATD_LEDGER_KEY'] = LEDGER_KEY;
+  try {
+    return await fn();
+  } finally {
+    if (previous === undefined) delete process.env['ATD_LEDGER_KEY'];
+    else process.env['ATD_LEDGER_KEY'] = previous;
+  }
+}
+
+function approveCoverage(runDir: string): void {
+  const profile = readAutomationProfile(loadJson(join(runDir, 'run.json')));
+  assert.ok(profile !== null);
+  const approval = approveAutomationArtifacts({
+    runDir,
+    profile,
+    phases: 'post-review',
+  });
+  assert.deepEqual(approval.blockers, []);
+}
+
+test('a legitimate signed waiver satisfies an unverified HIGH obligation end-to-end', async (t) => {
+  await withLedgerKey(async () => {
+    const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+    const obligationId = String(firstObligation(readCoverage(run.runDir))['obligation_id']);
+    const ledger = writeWaiverLedger(run.runDir, [
+      { obligation_id: obligationId, risk_level: 'HIGH' },
+    ]);
+    const waiver = createWaiver(
+      waiverRequest({ obligation_id: obligationId, risk_level: 'HIGH' }),
+      ledger,
+      { key: LEDGER_KEY, now: NOW },
+    );
+    writeWaiverArtifact(run.runDir, [waiver]);
+
+    // 生产构建路径自动传播验签后的豁免；无需手改 coverage IR。
+    buildAutomationCoverage({ runDir: run.runDir });
+    const rebuilt = firstObligation(readCoverage(run.runDir));
+    assert.equal(rebuilt['disposition'], 'waived');
+    assert.ok(rebuilt['waiver'], 'verified waiver must be propagated');
+    approveCoverage(run.runDir);
+
+    const result = checkAutomationPublishGate({ runDir: run.runDir });
+    assert.equal(result.status, 'pass', result.blockers.join('; '));
+  });
+});
+
+test('an expired waiver is rejected', async (t) => {
+  await withLedgerKey(async () => {
+    const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+    const obligationId = String(firstObligation(readCoverage(run.runDir))['obligation_id']);
+    const ledger = writeWaiverLedger(run.runDir, [
+      { obligation_id: obligationId, risk_level: 'HIGH' },
+    ]);
+    const past = isoSeconds(NOW_MS - 40 * 86_400_000);
+    const expired = createWaiver(
+      waiverRequest({
+        obligation_id: obligationId,
+        approved_at: past,
+        expires_at: isoSeconds(NOW_MS - 20 * 86_400_000),
+      }),
+      ledger,
+      { key: LEDGER_KEY, now: past },
+    );
+    writeWaiverArtifact(run.runDir, [expired]);
+    setObligation(run, 'HIGH', {
+      verified: false,
+      disposition: 'waived',
+      waiver: expired,
+    });
+
+    assert.ok(blockersContaining(run.runDir, 'coverage_unverified').length > 0);
+  });
+});
+
+test('a waiver without expires_at is rejected', async (t) => {
+  await withLedgerKey(async () => {
+    const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+    const obligationId = String(firstObligation(readCoverage(run.runDir))['obligation_id']);
+    const ledger = writeWaiverLedger(run.runDir, [
+      { obligation_id: obligationId, risk_level: 'HIGH' },
+    ]);
+    const waiver = createWaiver(
+      waiverRequest({ obligation_id: obligationId }),
+      ledger,
+      { key: LEDGER_KEY, now: NOW },
+    );
+    delete waiver['expires_at'];
+    writeWaiverArtifact(run.runDir, [waiver]);
+    setObligation(run, 'HIGH', {
+      verified: false,
+      disposition: 'waived',
+      waiver,
+    });
+
+    assert.ok(blockersContaining(run.runDir, 'coverage_unverified').length > 0);
+  });
+});
+
+test('CRITICAL waiver requires two distinct trimmed approvers', async (t) => {
+  await withLedgerKey(async () => {
+    const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+    const obligationId = String(firstObligation(readCoverage(run.runDir))['obligation_id']);
+    const ledger = writeWaiverLedger(run.runDir, [
+      { obligation_id: obligationId, risk_level: 'CRITICAL' },
+    ]);
+    // 未 trim 时集合大小为 2，trim 后只有 alice 一人；必须阻断。
+    const waiver = createWaiver(
+      waiverRequest({
+        obligation_id: obligationId,
+        risk_level: 'CRITICAL',
+        approved_by: ['alice@example.com', ' alice@example.com '],
+        expires_at: tsFromNow(10),
+      }),
+      ledger,
+      { key: LEDGER_KEY, now: NOW },
+    );
+    writeWaiverArtifact(run.runDir, [waiver]);
+    setObligation(run, 'CRITICAL', {
+      verified: false,
+      disposition: 'waived',
+      waiver,
+    });
+
+    assert.ok(blockersContaining(run.runDir, 'coverage_unverified').length > 0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* summary / content_hash / source_refs / 义务集合                    */
 /* ------------------------------------------------------------------ */
 
 test('coverage summary must match details', async (t) => {
@@ -231,6 +425,39 @@ test('empty obligations cannot satisfy coverage', async (t) => {
   );
 });
 
+test('downgrading an obligation risk against the design ledger blocks', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+  const obligationId = String(firstObligation(readCoverage(run.runDir))['obligation_id']);
+  // 先按“已降级并重封”的文件改写 coverage，再声明设计台账为 HIGH。
+  setObligation(run, 'MEDIUM', { verified: false, disposition: 'pending' });
+  writeWaiverLedger(run.runDir, [
+    { obligation_id: obligationId, risk_level: 'HIGH' },
+  ]);
+
+  const result = checkAutomationPublishGate({ runDir: run.runDir });
+  assert.ok(
+    result.blockers.includes(`coverage_obligation_risk_mismatch: ${obligationId}`),
+    result.blockers.join('; '),
+  );
+});
+
+test('removing an obligation from coverage against the design ledger blocks', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+  const obligation = firstObligation(readCoverage(run.runDir));
+  const obligationId = String(obligation['obligation_id']);
+  const riskLevel = String(obligation['risk_level']);
+  writeWaiverLedger(run.runDir, [
+    { obligation_id: obligationId, risk_level: riskLevel },
+    { obligation_id: 'OBL-DROPPED', risk_level: 'HIGH' },
+  ]);
+
+  const result = checkAutomationPublishGate({ runDir: run.runDir });
+  assert.ok(
+    result.blockers.includes('coverage_obligation_missing: OBL-DROPPED'),
+    result.blockers.join('; '),
+  );
+});
+
 /* ------------------------------------------------------------------ */
 /* 与 execution/manifest 绑定                                          */
 /* ------------------------------------------------------------------ */
@@ -267,9 +494,30 @@ test('automated obligation code artifacts must exist in the manifest', async (t)
   );
 });
 
+test('missing manifest or execution report is not silently skipped', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+  await rm(join(run.runDir, 'artifacts', 'code-manifest.json'));
+  await rm(join(run.runDir, 'artifacts', 'execution-report-ir.json'));
+
+  const result = checkAutomationPublishGate({ runDir: run.runDir });
+  assert.ok(result.blockers.includes('coverage_manifest_missing'));
+  assert.ok(result.blockers.includes('coverage_execution_missing'));
+});
+
 /* ------------------------------------------------------------------ */
-/* contract scope 语义保持不变                                        */
+/* E-G4 与 contract scope                                             */
 /* ------------------------------------------------------------------ */
+
+test('E-G4 does not accept a covered disposition for an unverified HIGH obligation', async (t) => {
+  const run = await buildDeliveryRun(t, { assuranceScope: 'assurance' });
+  setObligation(run, 'HIGH', { verified: false, disposition: 'covered' });
+
+  const result = checkAutomationReviewGate(run.runDir);
+  assert.ok(
+    result.blockers.some((blocker) => blocker.includes('coverage_unverified')),
+    result.blockers.join('; '),
+  );
+});
 
 test('contract scope keeps verified=false and assurance_open semantics', async (t) => {
   const run = await buildDeliveryRun(t, { assuranceScope: 'contract' });

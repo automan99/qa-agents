@@ -16,6 +16,11 @@ import {
   sha256Text,
   utcNow,
 } from './common.js';
+import {
+  coverageRiskLevel,
+  hasLegalCoverageEvidence,
+  readCoverageEvidenceContext,
+} from './automation_coverage.js';
 import { validateCode } from './code_validate.js';
 import { isWithin } from './security.js';
 
@@ -286,31 +291,6 @@ function obligationAffectsCases(
   );
 }
 
-function nonEmpty(value: unknown): boolean {
-  if (typeof value === 'string') return value.trim() !== '';
-  if (Array.isArray(value)) return value.length > 0;
-  if (isDict(value)) return Object.keys(value).length > 0;
-  return value !== null && value !== undefined;
-}
-
-/**
- * 可替代 `verified` 的处置证据：合法的 disposition，或显式 waiver 引用。
- * `pending` / `unresolved` 不算处置完成。
- */
-function hasDispositionEvidence(obligation: Dict): boolean {
-  const disposition = obligation['disposition'];
-  if (typeof disposition === 'string') {
-    const value = disposition.trim().toLowerCase();
-    if (value !== '' && !['pending', 'unresolved'].includes(value)) return true;
-  } else if (nonEmpty(disposition)) {
-    return true;
-  }
-  for (const key of ['waiver', 'waiver_id', 'waiver_ref', 'waiver_evidence']) {
-    if (nonEmpty(obligation[key])) return true;
-  }
-  return false;
-}
-
 /** 评审通过时，缺省的隔离/关键字复用检查由人工负责，只发静态警告。 */
 function hasIsolationFinding(findings: Dict[]): boolean {
   return findings.some((finding) => {
@@ -489,6 +469,7 @@ export function checkAutomationReviewGate(
   if (coverage.present && !coverage.valid) {
     blockers.push('invalid_automation_coverage_ir');
   } else {
+    const evidenceContext = readCoverageEvidenceContext(runDir);
     for (const obligation of coverageObligations(coverage.data)) {
       // 增量评审（requiredCaseIds 存在）只要求受影响义务本次核实；未受影响
       // 义务沿用基线状态，不得因缺少本次执行证据而阻断。
@@ -498,9 +479,9 @@ export function checkAutomationReviewGate(
       ) {
         continue;
       }
-      const risk = String(obligation['risk_level'] ?? obligation['risk'] ?? '');
+      const risk = coverageRiskLevel(obligation);
       if (!HIGH_RISK.has(risk) || obligation['verified'] === true) continue;
-      if (hasDispositionEvidence(obligation)) continue;
+      if (hasLegalCoverageEvidence(obligation, evidenceContext)) continue;
       const obligationId = String(
         obligation['obligation_id'] ?? obligation['id'] ?? '<unknown>',
       );

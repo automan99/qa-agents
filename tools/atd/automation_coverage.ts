@@ -23,6 +23,7 @@ import {
   ValueError,
   writeJsonAtomic,
 } from './common.js';
+import { collect_waivers, verify_waiver } from './waiver.js';
 
 type Dict = Record<string, unknown>;
 
@@ -46,6 +47,39 @@ const OBLIGATION_FILE = 'coverage-obligation-ir.json';
 const DISPOSITION_FILE = 'coverage-disposition-ir.json';
 const EXECUTION_FILE = 'execution-report-ir.json';
 const FLAKE_FILE = 'flake-report-ir.json';
+const WAIVER_FILES = ['coverage-waiver.json', 'coverage-waiver-ir.json'] as const;
+const WAIVER_ARTIFACT_KEYS = ['coverage_waiver', 'coverage_waiver_ir'] as const;
+const LEDGER_KEY_ENV = 'ATD_LEDGER_KEY';
+
+/** 可从 disposition IR 传播到 coverage IR 的人工证据字段。 */
+export const COVERAGE_WAIVER_REF_KEYS = [
+  'waiver',
+  'waiver_id',
+  'waiver_ref',
+  'waiver_evidence',
+] as const;
+export const COVERAGE_MANUAL_EVIDENCE_KEYS = [
+  'manual_evidence',
+  'manual_execution',
+  'human_evidence',
+] as const;
+export const COVERAGE_EVIDENCE_OWNER_KEYS = [
+  'responsible_person',
+  'residual_risk_owner',
+  'manual_owner',
+  'owner',
+  'executed_by',
+  'executor',
+  'approved_by',
+] as const;
+export const COVERAGE_EVIDENCE_TIME_KEYS = [
+  'executed_at',
+  'manual_executed_at',
+  'recorded_at',
+  'approved_at',
+  'timestamp',
+  'at',
+] as const;
 
 const RISK_LEVELS = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
 type RiskLevel = (typeof RISK_LEVELS)[number];
@@ -149,6 +183,15 @@ function normalizeRisk(value: unknown): RiskLevel | null {
     : null;
 }
 
+/** 义务风险层（统一大写）；未知值返回空串。 */
+export function coverageRiskLevel(obligation: Dict): string {
+  return (
+    normalizeRisk(obligation['risk_level']) ??
+    normalizeRisk(obligation['risk']) ??
+    ''
+  );
+}
+
 function riskOfCase(testCase: Dict): RiskLevel {
   const explicit = normalizeRisk(testCase['risk_level']);
   if (explicit !== null) return explicit;
@@ -192,10 +235,12 @@ export interface AutomationCoverageIssue {
 }
 
 export interface ValidateAutomationCoverageOptions {
-  /** 当前 code-manifest；提供时校验义务代码产物确实在册且有哈希。 */
+  /** 当前 code-manifest；显式传 null 视为缺失并阻断。 */
   manifest?: Dict | null;
-  /** 当前 execution-report-ir；提供时校验执行证据可追溯到通过的运行结果。 */
+  /** 当前 execution-report-ir；显式传 null 视为缺失并阻断。 */
   execution?: Dict | null;
+  /** 设计期 coverage-obligation-ir；提供时要求义务 ID/风险层完全一致。 */
+  obligationLedger?: Dict | null;
 }
 
 function manifestHashIndex(manifest: Dict): Map<string, boolean> {
@@ -206,6 +251,44 @@ function manifestHashIndex(manifest: Dict): Map<string, boolean> {
     index.set(path, nonEmptyString(artifact['content_hash']) !== null);
   }
   return index;
+}
+
+/**
+ * 覆盖 IR 的义务集合必须与设计期台账一致：缺失、额外、降级风险层都阻断，
+ * 防止实现者改写 coverage IR 后重算 summary/content_hash 绕过门禁。
+ */
+function obligationSetIssues(
+  coverageObligations: Dict[],
+  ledger: Dict,
+): AutomationCoverageIssue[] {
+  const issues: AutomationCoverageIssue[] = [];
+  const ledgerById = new Map<string, string>();
+  for (const row of dictArray(ledger['obligations'])) {
+    const id = nonEmptyString(row['obligation_id']);
+    if (id === null || ledgerById.has(id)) continue;
+    ledgerById.set(id, normalizeRisk(row['risk_level']) ?? '');
+  }
+  const coverageById = new Map<string, string>();
+  for (const row of coverageObligations) {
+    const id = nonEmptyString(row['obligation_id']);
+    if (id === null) continue;
+    coverageById.set(id, normalizeRisk(row['risk_level']) ?? '');
+  }
+
+  for (const [id, risk] of ledgerById) {
+    const actual = coverageById.get(id);
+    if (actual === undefined) {
+      issues.push({ code: `coverage_obligation_missing: ${id}` });
+    } else if (risk === '' || actual !== risk) {
+      issues.push({ code: `coverage_obligation_risk_mismatch: ${id}` });
+    }
+  }
+  for (const id of coverageById.keys()) {
+    if (!ledgerById.has(id)) {
+      issues.push({ code: `coverage_obligation_unexpected: ${id}` });
+    }
+  }
+  return issues;
 }
 
 /** run_id -> 该轮通过的 case_id 集合。 */
@@ -269,10 +352,20 @@ export function validateAutomationCoverageReport(
     options.manifest === undefined || options.manifest === null
       ? null
       : manifestHashIndex(options.manifest);
+  if (options.manifest === null) {
+    issues.push({ code: 'coverage_manifest_missing' });
+  }
   const executionIndex =
     options.execution === undefined || options.execution === null
       ? null
       : passedResultIndex(options.execution);
+  if (options.execution === null) {
+    issues.push({ code: 'coverage_execution_missing' });
+  }
+
+  if (options.obligationLedger !== undefined && options.obligationLedger !== null) {
+    issues.push(...obligationSetIssues(obligations, options.obligationLedger));
+  }
 
   const seen = new Set<string>();
   obligations.forEach((obligation, position) => {
@@ -336,6 +429,199 @@ export function validateAutomationCoverageReport(
   });
 
   return issues;
+}
+
+export interface CoverageEvidenceContext {
+  /** 从 coverage-waiver(-ir).json 收集到的原始豁免记录（未验签）。 */
+  waiverRows: Dict[];
+  /** 设计期 coverage-obligation-ir；验签摘要必须对着同一份台账。 */
+  obligationLedger: Dict | null;
+  /** 台账存在但无法解析；必须阻断而不是静默跳过集合比对。 */
+  obligationLedgerInvalid: boolean;
+  /** ATD_LEDGER_KEY；缺失时任何豁免都无法验签，按 fail closed 处理。 */
+  ledgerKey: string | null;
+}
+
+function hasEvidenceValue(value: unknown): boolean {
+  if (typeof value === 'string') return value.trim() !== '';
+  if (Array.isArray(value)) return value.length > 0;
+  if (isDict(value)) return Object.keys(value).length > 0;
+  return value !== null && value !== undefined;
+}
+
+function firstNonEmptyIn(record: Dict, keys: readonly string[]): string | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim() !== '') return value;
+  }
+  return null;
+}
+
+function firstTimestampIn(record: Dict, keys: readonly string[]): Date | null {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value !== 'string' || value.trim() === '') continue;
+    const parsed = Date.parse(value);
+    if (!Number.isNaN(parsed)) return new Date(parsed);
+  }
+  return null;
+}
+
+function approverList(value: unknown): string[] {
+  if (typeof value === 'string') {
+    return value.trim() === '' ? [] : [value.trim()];
+  }
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item !== '');
+}
+
+function readLedgerKey(): string | null {
+  const value = process.env[LEDGER_KEY_ENV];
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+function readCoverageWaiverRows(runDir: string): Dict[] {
+  const artifacts: Dict = {};
+  WAIVER_FILES.forEach((file, index) => {
+    const path = join(runDir, ARTIFACTS_DIR, file);
+    if (!isFile(path)) return;
+    try {
+      artifacts[WAIVER_ARTIFACT_KEYS[index]] = loadJson(path);
+    } catch {
+      // 无法解析的豁免产物提供不了任何合法证据（fail closed）。
+    }
+  });
+  return collect_waivers(artifacts);
+}
+
+/** 读取覆盖证据所需的豁免台账、豁免记录与签名密钥。 */
+export function readCoverageEvidenceContext(
+  runDir: string,
+): CoverageEvidenceContext {
+  let obligationLedger: Dict | null = null;
+  let obligationLedgerInvalid = false;
+  try {
+    obligationLedger = optionalArtifact(runDir, OBLIGATION_FILE);
+  } catch {
+    obligationLedger = null;
+    obligationLedgerInvalid = true;
+  }
+  return {
+    waiverRows: readCoverageWaiverRows(runDir),
+    obligationLedger,
+    obligationLedgerInvalid,
+    ledgerKey: readLedgerKey(),
+  };
+}
+
+function waiverBelongsToObligation(waiver: Dict, obligation: Dict): boolean {
+  const waiverObligationId = nonEmptyString(waiver['obligation_id']);
+  const obligationId =
+    nonEmptyString(obligation['obligation_id']) ??
+    nonEmptyString(obligation['id']);
+  if (
+    waiverObligationId !== null &&
+    obligationId !== null &&
+    waiverObligationId !== obligationId
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 通过 waiver 工具平面验签：结构、职责分离、有效期、台账摘要与 HMAC 签名
+ * 全部通过才算合法；CRITICAL 的批准人先去空白再去重。
+ */
+function isVerifiedWaiverRow(
+  waiver: Dict,
+  obligation: Dict,
+  context: CoverageEvidenceContext,
+): boolean {
+  if (context.obligationLedger === null) return false;
+  const errors = verify_waiver(waiver, context.obligationLedger, {
+    key: context.ledgerKey,
+  });
+  if (errors.length > 0) return false;
+  const risk = normalizeRisk(obligation['risk_level']) ?? '';
+  const approvers = approverList(waiver['approved_by']);
+  if (approvers.length === 0) return false;
+  if (risk === 'CRITICAL' && new Set(approvers).size < 2) return false;
+  return true;
+}
+
+function manualEvidenceSatisfies(obligation: Dict): boolean {
+  const obligationOwner = firstNonEmptyIn(
+    obligation,
+    COVERAGE_EVIDENCE_OWNER_KEYS,
+  );
+  const obligationTime = firstTimestampIn(
+    obligation,
+    COVERAGE_EVIDENCE_TIME_KEYS,
+  );
+
+  for (const key of COVERAGE_MANUAL_EVIDENCE_KEYS) {
+    const value = obligation[key];
+    if (isDict(value)) {
+      const owner =
+        firstNonEmptyIn(value, COVERAGE_EVIDENCE_OWNER_KEYS) ?? obligationOwner;
+      const at =
+        firstTimestampIn(value, COVERAGE_EVIDENCE_TIME_KEYS) ?? obligationTime;
+      const detail =
+        hasEvidenceValue(value['evidence']) ||
+        hasEvidenceValue(value['description']) ||
+        hasEvidenceValue(value['evidence_ref']) ||
+        hasEvidenceValue(value['result']);
+      if (owner !== null && at !== null && detail) return true;
+    } else if (typeof value === 'string' && value.trim() !== '') {
+      if (obligationOwner !== null && obligationTime !== null) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 未验证义务的合法替代证据：经 waiver 平面验签的豁免，或带责任人与时间
+ * 的人工执行证据。`covered` / `point_covered` 等 disposition 一律不算。
+ */
+export function hasLegalCoverageEvidence(
+  obligation: Dict,
+  context: CoverageEvidenceContext,
+): boolean {
+  for (const key of COVERAGE_WAIVER_REF_KEYS) {
+    const value = obligation[key];
+    if (typeof value === 'string' && value.trim() !== '') {
+      const reference = value.trim();
+      const row = context.waiverRows.find((candidate) => {
+        for (const idKey of ['waiver_id', 'id']) {
+          const candidateId = candidate[idKey];
+          if (typeof candidateId === 'string' && candidateId.trim() === reference) {
+            return true;
+          }
+        }
+        return false;
+      });
+      if (
+        row !== undefined &&
+        waiverBelongsToObligation(row, obligation) &&
+        isVerifiedWaiverRow(row, obligation, context)
+      ) {
+        return true;
+      }
+    } else if (isDict(value)) {
+      if (
+        waiverBelongsToObligation(value, obligation) &&
+        isVerifiedWaiverRow(value, obligation, context)
+      ) {
+        return true;
+      }
+    }
+  }
+
+  return manualEvidenceSatisfies(obligation);
 }
 
 function ratio(numerator: number, denominator: number): number {
@@ -431,21 +717,27 @@ function flakyCaseIds(report: Dict | null): Set<string> {
   return ids;
 }
 
-function dispositionIndex(report: Dict | null): Map<string, string> {
-  const index = new Map<string, string>();
+/** obligation_id -> 首条 disposition 记录（用于传播合法处置与人工证据）。 */
+function dispositionEntryIndex(report: Dict | null): Map<string, Dict> {
+  const index = new Map<string, Dict>();
   if (!report) return index;
   for (const entry of dictArray(report['dispositions'])) {
     const obligationId = nonEmptyString(entry['obligation_id']);
     if (obligationId === null || index.has(obligationId)) continue;
-    for (const key of ['disposition', 'requested_disposition']) {
-      const candidate = entry[key];
-      if (typeof candidate === 'string' && DISPOSITIONS.has(candidate)) {
-        index.set(obligationId, candidate);
-        break;
-      }
-    }
+    index.set(obligationId, entry);
   }
   return index;
+}
+
+function dispositionOf(entry: Dict | undefined): string | undefined {
+  if (entry === undefined) return undefined;
+  for (const key of ['disposition', 'requested_disposition']) {
+    const candidate = entry[key];
+    if (typeof candidate === 'string' && DISPOSITIONS.has(candidate)) {
+      return candidate;
+    }
+  }
+  return undefined;
 }
 
 function planCaseIds(plan: Dict): Set<string> {
@@ -578,6 +870,7 @@ function buildSourceRefs(
     dispositions: boolean;
     execution: boolean;
     flake: boolean;
+    waivers: string[];
   },
 ): Dict[] {
   const refs: Dict[] = [
@@ -622,6 +915,9 @@ function buildSourceRefs(
       path: 'artifacts/flake-report-ir.json',
     });
   }
+  for (const path of has.waivers) {
+    refs.push({ artifact_type: 'coverage_waiver', path });
+  }
   return refs;
 }
 
@@ -651,7 +947,35 @@ export function buildAutomationCoverage(
   const artifacts = manifestArtifacts(manifest);
   const latest = latestRun(execution);
   const flaky = flakyCaseIds(flake);
-  const dispositions = dispositionIndex(coverageDispositions);
+  const dispositionEntries = dispositionEntryIndex(coverageDispositions);
+
+  // 豁免必须经 waiver 平台验签后才传播到 coverage IR；密钥缺失时按
+  // fail closed 处理（义务保持未验证，E-G5 会阻断）。
+  const evidenceContext: CoverageEvidenceContext = {
+    waiverRows: readCoverageWaiverRows(runDir),
+    obligationLedger: coverageObligations,
+    obligationLedgerInvalid: false,
+    ledgerKey: readLedgerKey(),
+  };
+  const verifiedWaivers = new Map<string, Dict>();
+  for (const row of evidenceContext.waiverRows) {
+    const obligationId = nonEmptyString(row['obligation_id']);
+    if (obligationId === null) continue;
+    const waiverObligation = {
+      obligation_id: obligationId,
+      risk_level: row['risk_level'],
+    };
+    if (isVerifiedWaiverRow(row, waiverObligation, evidenceContext)) {
+      verifiedWaivers.set(obligationId, row);
+    }
+  }
+
+  const propagatedEvidenceKeys: readonly string[] = [
+    ...COVERAGE_WAIVER_REF_KEYS,
+    ...COVERAGE_MANUAL_EVIDENCE_KEYS,
+    ...COVERAGE_EVIDENCE_OWNER_KEYS,
+    ...COVERAGE_EVIDENCE_TIME_KEYS,
+  ];
 
   const obligations: Dict[] = [];
 
@@ -682,9 +1006,26 @@ export function buildAutomationCoverage(
     const verification = evaluateVerification(caseIds, latest, flaky);
     const verified = automated && verification.verified;
 
-    const explicitDisposition = dispositions.get(seed.obligation_id);
+    const dispositionEntry = dispositionEntries.get(seed.obligation_id);
+    const waiver = verifiedWaivers.get(seed.obligation_id);
+    const explicitDisposition = dispositionOf(dispositionEntry);
     const disposition =
-      explicitDisposition ?? (verified ? 'covered' : 'pending');
+      waiver !== undefined
+        ? 'waived'
+        : explicitDisposition ?? (verified ? 'covered' : 'pending');
+
+    const propagatedEvidence: Dict = {};
+    if (waiver !== undefined) {
+      propagatedEvidence['waiver'] = waiver;
+      propagatedEvidence['waiver_id'] = waiver['waiver_id'];
+    }
+    if (dispositionEntry !== undefined) {
+      for (const key of propagatedEvidenceKeys) {
+        if (key in dispositionEntry) {
+          propagatedEvidence[key] = dispositionEntry[key];
+        }
+      }
+    }
 
     obligations.push({
       obligation_id: seed.obligation_id,
@@ -696,6 +1037,7 @@ export function buildAutomationCoverage(
       code_artifacts: codeArtifacts,
       execution_evidence: verification.evidence,
       disposition,
+      ...propagatedEvidence,
     });
   }
 
@@ -712,6 +1054,9 @@ export function buildAutomationCoverage(
     dispositions: coverageDispositions !== null,
     execution: execution !== null,
     flake: flake !== null,
+    waivers: WAIVER_FILES.filter((file) =>
+      isFile(join(runDir, ARTIFACTS_DIR, file)),
+    ).map((file) => `${ARTIFACTS_DIR}/${file}`),
   });
 
   const coreDigest = sha256Text(
