@@ -86,6 +86,139 @@ test('README documents E-G5/publish as implemented plus the contract publish gua
   assert.ok(readme.includes('environment-profile'));
 });
 
+test('automation DAGs add a report-render node after the final gate', () => {
+  const automationDag = readFileSync(
+    repoPath('orchestration', 'dag', 'automation.yaml'),
+    'utf8',
+  );
+  for (const token of ['E13', 'report-render', 'automation-report.md']) {
+    assert.ok(
+      automationDag.includes(token),
+      `orchestration/dag/automation.yaml missing ${token}`,
+    );
+  }
+
+  const changeDag = readFileSync(
+    repoPath('orchestration', 'dag', 'automation-change.yaml'),
+    'utf8',
+  );
+  for (const token of ['E-C7', 'report-render', 'automation-report.md']) {
+    assert.ok(
+      changeDag.includes(token),
+      `orchestration/dag/automation-change.yaml missing ${token}`,
+    );
+  }
+});
+
+test('automation command docs render the report after E-G5', () => {
+  for (const command of ['automate.md', 'automation-review.md']) {
+    const text = readFileSync(
+      repoPath('packaging', 'claude-code', 'commands', command),
+      'utf8',
+    );
+    for (const token of [
+      'render-doc --kind automation',
+      'automation-report.md',
+    ]) {
+      assert.ok(
+        text.includes(token),
+        `packaging/claude-code/commands/${command} missing ${token}`,
+      );
+    }
+  }
+
+  const runDoc = readFileSync(
+    repoPath('packaging', 'claude-code', 'commands', 'automation-run.md'),
+    'utf8',
+  );
+  assert.ok(
+    runDoc.includes('render-doc --kind automation'),
+    'automation-run.md does not point at the render step',
+  );
+});
+
+test('automation-change workflow renders the sealed baseline report', () => {
+  const workflow = readFileSync(
+    repoPath('packaging', 'dsh', 'workflows', 'automation-change.workflow.js'),
+    'utf8',
+  );
+  for (const token of ['atd_render_doc', '--kind automation']) {
+    assert.ok(
+      workflow.includes(token),
+      `automation-change.workflow.js missing ${token}`,
+    );
+  }
+  assert.ok(
+    workflow.includes('sealedBaseline'),
+    'automation-change.workflow.js must render against the sealed baseline',
+  );
+});
+
+test('command reference documents render-doc --kind automation', () => {
+  const commands = readFileSync(COMMANDS, 'utf8');
+  for (const token of [
+    'render-doc --kind automation',
+    'automation-report.md',
+  ]) {
+    assert.ok(
+      commands.includes(token),
+      `docs/automation-commands.md missing ${token}`,
+    );
+  }
+});
+
+function renderDocSection(): string {
+  const commands = readFileSync(COMMANDS, 'utf8');
+  const start = commands.indexOf('## render-doc');
+  const end = commands.indexOf('## 示例', start);
+  assert.ok(start >= 0 && end > start, 'render-doc section not found');
+  return commands.slice(start, end);
+}
+
+test('render-doc usage and examples do not advertise --json', () => {
+  const section = renderDocSection();
+  for (const match of section.matchAll(/```bash\n([\s\S]*?)```/g)) {
+    assert.equal(
+      match[1].includes('--json'),
+      false,
+      'render-doc usage block must not advertise --json',
+    );
+  }
+
+  const commands = readFileSync(COMMANDS, 'utf8');
+  const example = commands.slice(commands.indexOf('## 示例'));
+  for (const line of example.split('\n')) {
+    if (line.includes('render-doc')) {
+      assert.equal(
+        line.includes('--json'),
+        false,
+        `render-doc example must not pass --json: ${line}`,
+      );
+    }
+  }
+});
+
+test('render-doc docs describe partial output and artifact-only inputs', () => {
+  const section = renderDocSection();
+  assert.ok(section.includes('产物缺失'));
+  assert.ok(section.includes('部分报告'));
+  assert.ok(section.includes('不读取'));
+  assert.equal(section.includes('缺产物或写入失败'), false);
+});
+
+test('automation workflow notes the explicit render-doc step after E-G5', () => {
+  const workflow = readFileSync(
+    repoPath('packaging', 'dsh', 'workflows', 'automation.workflow.js'),
+    'utf8',
+  );
+  assert.ok(
+    workflow.includes(
+      'E13 自动化报告由命令文档在 E-G5 后显式调用 render-doc --kind automation 生成；本顺序工作流不自动触发。',
+    ),
+    'automation.workflow.js missing the E13 render-doc note',
+  );
+});
+
 test('roadmap records batch A and batch A.1 as complete after the real E2E', () => {
   const roadmap = readFileSync(repoPath('ROADMAP.md'), 'utf8');
   // A.1 关闭最终评审项后，批次 A 的三条需求也应转为已完成。

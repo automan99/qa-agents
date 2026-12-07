@@ -17,6 +17,7 @@ import type {
   RequirementDetail,
   RequirementSummary,
   RequirementView,
+  ReportKind,
   ReviewRecord,
   ReviewView,
   RuleSaveRequest,
@@ -25,6 +26,8 @@ import type {
   RunEvent,
   RunListItem,
   RunOverviewView,
+  RunReportDetail,
+  RunReportSummary,
   RunStatus,
   SettingsView,
   StrategyView,
@@ -82,6 +85,23 @@ export function getRunGates(
   runId: string,
 ): Promise<GateView> {
   return apiGet(`${runPath(projectId, runId)}/gates`);
+}
+
+export function getRunReports(
+  projectId: string,
+  runId: string,
+): Promise<{ items: RunReportSummary[] }> {
+  return apiGet(`${runPath(projectId, runId)}/reports`);
+}
+
+export function getRunReport(
+  projectId: string,
+  runId: string,
+  kind: ReportKind,
+): Promise<RunReportDetail> {
+  return apiGet(
+    `${runPath(projectId, runId)}/reports/${encodeURIComponent(kind)}`,
+  );
 }
 
 export function getRunWaivers(

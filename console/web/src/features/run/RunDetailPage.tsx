@@ -25,6 +25,7 @@ import { RunArtifactsView } from './RunArtifactsView';
 import { RunGatesView } from './RunGatesView';
 import { RunLogsView } from './RunLogsView';
 import { RunOverviewView } from './RunOverviewView';
+import { RunReportView } from './RunReportView';
 import { RunReviewView } from './RunReviewView';
 import { RunWaiversView } from './RunWaiversView';
 import { StageRibbon } from './StageRibbon';
@@ -32,7 +33,15 @@ import { formatTime, statusLabel, statusTone } from './status';
 import { useDecisionEvents } from './useDecisionEvents';
 import { useReviewEvents } from './useReviewEvents';
 
-const TAB_IDS = ['overview', 'review', 'artifacts', 'gates', 'waivers', 'logs'];
+const TAB_IDS = [
+  'overview',
+  'report',
+  'review',
+  'artifacts',
+  'gates',
+  'waivers',
+  'logs',
+];
 
 function isFailedGate(status: string | undefined): boolean {
   return ['fail', 'failed', 'blocked', 'error'].includes(
@@ -118,6 +127,7 @@ export function RunDetailPage() {
   const hasWaivers = status.has_waivers === true;
   const tabs = [
     { id: 'overview', label: '概览' },
+    { id: 'report', label: '报告' },
     {
       id: 'review',
       label:
@@ -232,6 +242,16 @@ export function RunDetailPage() {
                 basePath={basePath}
                 loading={overviewQuery.isPending}
                 error={overviewError}
+              />
+            }
+          />
+          <Route
+            path="report"
+            element={
+              <RunReportView
+                projectId={projectId}
+                runId={runId}
+                status={status}
               />
             }
           />

@@ -31,6 +31,7 @@ const RUN_1: RunListItem = {
   updatedAt: '2026-12-05T10:00:00Z',
   lastEventAt: '2026-12-05T10:00:00Z',
   signals: signals(1, 0, 1),
+  hasReport: false,
 };
 
 const RUN_2: RunListItem = {
@@ -42,6 +43,7 @@ const RUN_2: RunListItem = {
   updatedAt: '2026-12-05T09:00:00Z',
   lastEventAt: '2026-12-05T09:00:00Z',
   signals: signals(0, 0, 0),
+  hasReport: false,
 };
 
 const RUN_3: RunListItem = {
@@ -53,6 +55,7 @@ const RUN_3: RunListItem = {
   updatedAt: '2026-12-04T09:00:00Z',
   lastEventAt: '2026-12-04T09:00:00Z',
   signals: signals(0, 0, 0),
+  hasReport: false,
 };
 
 function useRuns(items: RunListItem[] = [RUN_1, RUN_2, RUN_3]) {

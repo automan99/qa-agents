@@ -398,9 +398,18 @@ export const TOOL_SPECS = [
   },
   {
     name: 'atd_render_doc',
-    description: '为运行渲染测试设计报告。',
-    parameters: { run_dir: { type: 'string', required: true } },
-    buildArgs: (args) => ['render-doc', '--run-dir', args.run_dir],
+    description: '为运行渲染测试设计或自动化报告。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      kind: { type: 'string' },
+      baseline_dir: { type: 'string' },
+    },
+    buildArgs: (args) => {
+      const argv = ['render-doc', '--run-dir', args.run_dir];
+      if (args.kind) argv.push('--kind', args.kind);
+      if (args.baseline_dir) argv.push('--baseline-dir', args.baseline_dir);
+      return argv;
+    },
   },
   {
     name: 'atd_update_phase',

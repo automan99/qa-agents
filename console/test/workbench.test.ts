@@ -141,8 +141,39 @@ async function fixture(): Promise<{
   await writeDecision(productRoot, 'P1', 'RUN-1');
   await writeReview(productRoot, 'P1', 'RUN-1');
   await writeRun(productRoot, 'P2', 'RUN-2', {
+    dag: 'automation',
     state: 'passed',
     phases: { A8: { status: 'passed', finished_at: '2026-12-05T10:00:00Z' } },
+    gates: {},
+  });
+  await mkdir(
+    join(
+      productRoot,
+      '.atd',
+      'projects',
+      'P2',
+      'runs',
+      'RUN-2',
+      'final',
+    ),
+    { recursive: true },
+  );
+  await writeFile(
+    join(
+      productRoot,
+      '.atd',
+      'projects',
+      'P2',
+      'runs',
+      'RUN-2',
+      'final',
+      'automation-report.md',
+    ),
+    '# 自动化测试报告\n',
+  );
+  await writeRun(productRoot, 'P2', 'RUN-3', {
+    state: 'passed',
+    phases: { A8: { status: 'passed', finished_at: '2026-12-04T10:00:00Z' } },
     gates: {},
   });
   await writeJson(join(productRoot, 'cases', '交易', '订单退款', 'cases.yaml'), [
@@ -196,9 +227,14 @@ test('workbench aggregates inbox, running, completed, and health', async () => {
   assert.equal(view.running[0].runId, 'RUN-1');
   assert.equal(view.running[0].currentPhase, 'A5');
 
-  assert.equal(view.completed.length, 1);
+  assert.equal(view.completed.length, 2);
   assert.equal(view.completed[0].runId, 'RUN-2');
   assert.equal(view.completed[0].completedAt, '2026-12-05T10:00:00Z');
+  assert.equal(view.completed[0].hasReport, true);
+  const plainCompleted = view.completed.find(
+    (item) => item.runId === 'RUN-3',
+  );
+  assert.equal(plainCompleted?.hasReport, false);
 
   assert.ok(
     view.health.items.some((item) => item.kind === 'missing_design'),

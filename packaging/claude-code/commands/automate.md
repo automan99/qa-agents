@@ -264,8 +264,15 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
   --gate E-G5 \
   --run-dir "<run_dir>" \
   --json
+
+# 5. 渲染自动化最终报告（final/automation-report.md）
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" render-doc \
+  --run-dir "<run_dir>" --kind automation --baseline-dir "<baseline>"
 ```
 
+- `render-doc --kind automation` 读取本次运行产物与封存基线，写
+  `<run_dir>/final/automation-report.md`；它**不新增门禁**，渲染失败不改变 E-G5 结论。
+  控制台“报告”标签可直接查看该报告。
 - 发布是**显式**步骤：默认 dry-run，只有 `--apply` 才复制文件；`--target-root`
   缺省时沿用 `automation-plan-ir.target_root`。
 - 发布记录写 `artifacts/publish-record-ir.json`；输出包含 `record_path`、`applied`、
@@ -309,4 +316,6 @@ blockers。工具面在 `update-phase` 与 `check-gate` 落盘时也会自动判
 - 明确写出：代码只在 staging workspace；**默认没有发布到目标仓库**。若执行了第 10 步，
   写明 `publish-record-ir.json` 与 `automation-baseline-ir.json` 的路径、`applied` 状态、
   基线描述符路径与 E-G5 结论，并说明这是显式发布与封存。
+- 自动化最终报告：渲染后给出 `final/automation-report.md` 路径，并指向控制台“报告”
+  标签入口；报告只汇总产物与门禁，不新增结论。
   本命令**没有执行任何测试**；执行本地 pytest 请用 `/automation-run`（需 Python + pytest）。

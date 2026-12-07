@@ -115,6 +115,14 @@ nodes:
     outputs:
       - automation-baseline-manifest.json
       - publish-record.json
+  - id: E13
+    name: report-render
+    agent: tool-plane
+    depends_on:
+      - E11.5
+      - E12
+    outputs:
+      - automation-report.md
 gates:
   - id: E-G1
     after:
@@ -142,3 +150,4 @@ notes:
   - E3.5 environment-profile 可选接入：preflight-execution 与 execute-automation 支持 --env-profile，未提供时自动读取 <run_dir>/artifacts/environment-profile-ir.json。
   - E10 失败归因未在本顺序工作流中单独编排；E4/E8/E9 目前由 CLI 驱动（scaffold-automation / preflight-execution / execute-automation），尚未由工具平面编排。
   - 本 DAG 是目标编排形态；packaging/dsh/workflows/automation.workflow.js 的顺序工作流已编排 pre-review 审批与覆盖台账，当前执行到 E11/E-G4；post-review 审批、E-G5、封存与发布需显式运行对应 CLI。
+  - E13 report-render 在 E-G5 与封存/发布之后由 render-doc --kind automation 执行，写 final/automation-report.md；它不新增门禁，也不由现有顺序工作流自动触发。

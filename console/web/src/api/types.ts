@@ -154,6 +154,21 @@ export interface RunSignals {
   breakdown: { reviews: number; decisions: number; gates: number };
 }
 
+export type ReportKind = 'design' | 'automation';
+
+export interface RunReportSummary {
+  kind: ReportKind;
+  title: string;
+  filename: string;
+  available: boolean;
+  generatedAt: string | null;
+  gateId: string;
+}
+
+export interface RunReportDetail extends RunReportSummary {
+  markdown: string | null;
+}
+
 export interface RunListItem {
   projectId: string;
   runId: string;
@@ -163,6 +178,8 @@ export interface RunListItem {
   updatedAt: string;
   lastEventAt: string | null;
   signals: RunSignals | null;
+  /** Always sent by the API; optional until every fixture sets it. */
+  hasReport?: boolean;
 }
 
 export type InboxKind = 'review' | 'decision' | 'gate';
@@ -201,6 +218,8 @@ export interface CompletedRun {
   dag: string;
   state: string;
   completedAt: string;
+  /** Always sent by the API; optional until every fixture sets it. */
+  hasReport?: boolean;
 }
 
 export interface HealthItem {

@@ -156,6 +156,7 @@ import { updateModule } from './progress.js';
 import { loadPatterns, patternsFromEnv, redactText } from './redaction.js';
 import { reduceStage } from './reducer.js';
 import { render_document } from './render.js';
+import { render_automation_document } from './render_automation.js';
 import { verifyUnaffected } from './regression.js';
 import {
   checkRuleCompliance,
@@ -1471,6 +1472,21 @@ function _cmd_run_timing(args: Args): number {
 function _cmd_render_doc(args: Args): number {
   const runDir = String(args.run_dir);
   const artifacts = _load_artifacts(runDir);
+  if (args.kind === 'automation') {
+    const narrativePath = join(
+      runDir,
+      'artifacts',
+      'automation-assembly-narrative.json',
+    );
+    const narrative = existsSync(narrativePath) ? loadJson(narrativePath) : null;
+    const document = render_automation_document(artifacts, narrative, {
+      baselineDir: args.baseline_dir ? String(args.baseline_dir) : null,
+    });
+    const output = join(runDir, 'final', 'automation-report.md');
+    writeTextAtomic(output, document);
+    console.log(output);
+    return 0;
+  }
   const narrativePath = join(runDir, 'artifacts', 'assembly-narrative.json');
   const narrative = existsSync(narrativePath) ? loadJson(narrativePath) : null;
   const document = render_document(artifacts, narrative);
@@ -4442,9 +4458,16 @@ const COMMANDS: CliCommand[] = [
   },
   {
     name: 'render-doc',
-    help: '渲染设计文档',
+    help: '渲染设计或自动化报告',
     run: _cmd_render_doc,
-    options: [opt('run-dir', { required: true })],
+    options: [
+      opt('run-dir', { required: true }),
+      opt('kind', {
+        choices: ['design', 'automation'],
+        default: 'design',
+      }),
+      opt('baseline-dir'),
+    ],
   },
   {
     name: 'derive-obligations',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { http, HttpResponse } from 'msw';
 import type { RunListItem, RunStatus } from '../../api/types';
@@ -17,6 +17,7 @@ const RUN_1: RunListItem = {
   updatedAt: '2026-12-04T10:00:00Z',
   lastEventAt: '2026-12-04T10:00:00Z',
   signals: null,
+  hasReport: true,
 };
 
 const RUN_2: RunListItem = {
@@ -28,6 +29,7 @@ const RUN_2: RunListItem = {
   updatedAt: '2026-12-04T09:00:00Z',
   lastEventAt: '2026-12-04T09:00:00Z',
   signals: null,
+  hasReport: false,
 };
 
 function runStatus(overrides: Partial<RunStatus> = {}): RunStatus {
@@ -105,6 +107,30 @@ describe('RunListPage', () => {
     expect(screen.getByText('RUN-2')).toBeInTheDocument();
     expect(screen.getAllByText('进行中').length).toBeGreaterThan(0);
     expect(screen.getAllByText('通过').length).toBeGreaterThan(0);
+  });
+
+  it('shows the report link only for runs with a report', async () => {
+    server.use(
+      http.get('/api/runs', () =>
+        HttpResponse.json({ items: [RUN_1, RUN_2] }),
+      ),
+    );
+
+    renderList();
+
+    const run1Row = (
+      await screen.findByRole('link', { name: 'RUN-1' })
+    ).closest('tr');
+    expect(run1Row).not.toBeNull();
+    expect(
+      within(run1Row as HTMLElement).getByRole('link', { name: '报告' }),
+    ).toHaveAttribute('href', '/runs/P1/RUN-1/report');
+
+    const run2Row = screen.getByRole('link', { name: 'RUN-2' }).closest('tr');
+    expect(run2Row).not.toBeNull();
+    expect(
+      within(run2Row as HTMLElement).queryByRole('link', { name: '报告' }),
+    ).not.toBeInTheDocument();
   });
 
   it('navigates to the run detail path when a run is clicked', async () => {
@@ -207,7 +233,7 @@ describe('RunDetailPage', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/DAG：first-design/)).toBeInTheDocument();
     expect(screen.getByText(/最近更新/)).toBeInTheDocument();
-    for (const label of ['概览', '评审', '产物', '门禁', '日志']) {
+    for (const label of ['概览', '报告', '评审', '产物', '门禁', '日志']) {
       expect(
         await screen.findByRole('tab', { name: label }),
       ).toBeInTheDocument();
@@ -259,6 +285,47 @@ describe('RunDetailPage', () => {
       'aria-selected',
       'true',
     );
+  });
+
+  it('routes to the report tab and renders the report title', async () => {
+    server.use(
+      http.get('/api/runs/P1/RUN-1', () =>
+        HttpResponse.json({ ...runStatus(), runDir: '/tmp/run-1' }),
+      ),
+      http.get('/api/runs/P1/RUN-1/reports', () =>
+        HttpResponse.json({
+          items: [
+            {
+              kind: 'design',
+              title: '测试设计报告',
+              filename: 'test-design-report.md',
+              available: true,
+              generatedAt: '2026-12-07T02:00:00Z',
+              gateId: 'G5',
+            },
+          ],
+        }),
+      ),
+      http.get('/api/runs/P1/RUN-1/reports/design', () =>
+        HttpResponse.json({
+          kind: 'design',
+          title: '测试设计报告',
+          filename: 'test-design-report.md',
+          available: true,
+          generatedAt: '2026-12-07T02:00:00Z',
+          gateId: 'G5',
+          markdown: '# 测试设计报告\n\n内容',
+        }),
+      ),
+    );
+
+    renderDetail('/runs/P1/RUN-1/report');
+
+    expect(await screen.findByRole('tab', { name: '报告' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(await screen.findByText('内容')).toBeInTheDocument();
   });
 
   it('shows the waiver tab and routes to it when the run has waivers', async () => {
