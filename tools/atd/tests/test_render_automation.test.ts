@@ -104,9 +104,83 @@ test('missing execution report says missing instead of fabricating zero passes',
   assert.ok(!document.includes('通过 0'));
 });
 
+test('plan table omits the absent title column', () => {
+  const artifacts = makeArtifacts();
+  artifacts.automation_plan_ir.items[0].title = '不应渲染的标题';
+
+  const document = render_automation_document(artifacts);
+
+  assert.ok(document.includes('| 用例 | 处置 | 代码目标 | 场景 |'));
+  assert.ok(!document.includes('标题'));
+  assert.ok(!document.includes('不应渲染的标题'));
+});
+
+test('renders keyword table from keyword-ir schema fields', () => {
+  const artifacts = makeArtifacts();
+  artifacts.keyword_ir = {
+    keywords: [
+      {
+        keyword_id: 'KW-1',
+        namespace: 'orders',
+        path: 'kw/orders.py',
+        status: 'verified',
+      },
+    ],
+  };
+
+  const document = render_automation_document(artifacts);
+
+  assert.ok(document.includes('| 关键字 | 命名空间/路径 | 实现状态 |'));
+  assert.ok(document.includes('KW-1'));
+  assert.ok(document.includes('orders'));
+  assert.ok(document.includes('verified'));
+});
+
+test('renders publish file table from source/target/action fields', () => {
+  const artifacts = makeArtifacts();
+  artifacts.publish_record.files = [
+    { source: '/src/a.py', target: '/dst/a.py', action: 'copied' },
+  ];
+
+  const document = render_automation_document(artifacts);
+
+  assert.ok(document.includes('| 目标 | 动作 |'));
+  assert.ok(document.includes('/dst/a.py'));
+  assert.ok(document.includes('copied'));
+  assert.ok(document.includes('文件：1 个'));
+});
+
+test('publish file table falls back to source when target is absent', () => {
+  const artifacts = makeArtifacts();
+  artifacts.publish_record.files = [{ source: '/src/b.py', action: 'skipped' }];
+
+  const document = render_automation_document(artifacts);
+
+  assert.ok(document.includes('/src/b.py'));
+  assert.ok(document.includes('skipped'));
+});
+
+test('section 11 lists missing core artifacts explicitly', () => {
+  const document = render_automation_document({});
+
+  for (const line of [
+    '- 自动化设计：未生成。',
+    '- 自动化计划：未生成。',
+    '- 代码清单：未生成。',
+    '- 关键字清单：未生成。',
+    '- 执行报告：未生成。',
+    '- 自动化覆盖报告：未生成。',
+    '- 评审报告：未生成。',
+    '- 发布记录：未生成。',
+  ]) {
+    assert.ok(document.includes(line), `missing pending line: ${line}`);
+  }
+  assert.ok(!document.includes('无待定项。'));
+});
+
 test('escapes untrusted table cells', () => {
   const artifacts = makeArtifacts();
-  artifacts.automation_plan_ir.items[0].title = '<script>alert(1)</script>';
+  artifacts.automation_plan_ir.items[0].case_id = '<script>alert(1)</script>';
 
   const document = render_automation_document(artifacts);
 

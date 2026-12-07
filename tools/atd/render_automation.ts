@@ -230,7 +230,9 @@ function _pendingSectionLines(artifacts: Obj): string[] {
   const pending: string[] = [];
 
   const design = _artifact(artifacts, 'automation_design_ir');
-  if (design && Array.isArray(design['unresolved']) && design['unresolved'].length > 0) {
+  if (!design) {
+    pending.push('- 自动化设计：未生成。');
+  } else if (Array.isArray(design['unresolved']) && design['unresolved'].length > 0) {
     const unresolved = design['unresolved']
       .map((item) =>
         isDict(item)
@@ -244,6 +246,11 @@ function _pendingSectionLines(artifacts: Obj): string[] {
     }
   }
 
+  const planArtifact = _artifact(artifacts, 'automation_plan_ir');
+  if (!planArtifact && !_artifact(artifacts, 'automation_plan_incremental_ir')) {
+    pending.push('- 自动化计划：未生成。');
+  }
+
   const manualOrPending = _sortBy(rows(artifacts, 'automation_plan_ir', 'items'), 'case_id')
     .filter((item) => {
       const disposition = _firstText(item['automation_disposition']);
@@ -252,6 +259,22 @@ function _pendingSectionLines(artifacts: Obj): string[] {
     .map((item) => `${_firstText(item['case_id'])}（${_firstText(item['automation_disposition'])}）`);
   if (manualOrPending.length > 0) {
     pending.push(`- 非自动处置：${manualOrPending.map((item) => escapeCell(item)).join('，')}`);
+  }
+
+  if (!_artifact(artifacts, 'code_manifest')) {
+    pending.push('- 代码清单：未生成。');
+  }
+  if (!_artifact(artifacts, 'keyword_ir')) {
+    pending.push('- 关键字清单：未生成。');
+  }
+  if (!_artifact(artifacts, 'execution_report_ir')) {
+    pending.push('- 执行报告：未生成。');
+  }
+  if (!_artifact(artifacts, 'automation_coverage_ir')) {
+    pending.push('- 自动化覆盖报告：未生成。');
+  }
+  if (!_artifact(artifacts, 'automation_review_report')) {
+    pending.push('- 评审报告：未生成。');
   }
 
   const preflight = _artifact(artifacts, 'preflight_report_ir');
@@ -281,7 +304,9 @@ function _pendingSectionLines(artifacts: Obj): string[] {
   }
 
   const publish = _publishRecord(artifacts);
-  if (publish && !_published(publish)) {
+  if (!publish) {
+    pending.push('- 发布记录：未生成。');
+  } else if (!_published(publish)) {
     pending.push(`- 未发布：状态 ${escapeCell(pyOr(publish['status'], '未知'))}。`);
   }
 
@@ -402,13 +427,13 @@ export function render_automation_document(
       '',
       `计划来源：${sourceLabel}`,
       '',
-      '| 用例 | 标题 | 处置 | 代码目标 | 场景 |',
-      '|---|---|---|---|---|',
+      '| 用例 | 处置 | 代码目标 | 场景 |',
+      '|---|---|---|---|',
     );
     for (const item of selectedItems) {
       const scenes = _textValues(item['scenes']).join(', ');
       lines.push(
-        `| ${escapeCell(pyOr(item['case_id'], ''))} | ${escapeCell(pyOr(item['title'], ''))} | ` +
+        `| ${escapeCell(pyOr(item['case_id'], ''))} | ` +
           `${escapeCell(pyOr(item['automation_disposition'], ''))} | ` +
           `${escapeCell(pyOr(item['code_artifact'], ''))} | ${escapeCell(scenes)} |`,
       );
@@ -460,12 +485,12 @@ export function render_automation_document(
     if (keywords.length === 0) {
       lines.push('', '无关键字。');
     } else {
-      lines.push('', '| 关键字 | 类型 | 实现状态 |', '|---|---|---|');
+      lines.push('', '| 关键字 | 命名空间/路径 | 实现状态 |', '|---|---|---|');
       for (const keyword of keywords) {
         lines.push(
           `| ${escapeCell(pyOr(keyword['keyword_id'], ''))} | ` +
-            `${escapeCell(pyOr(keyword['kind'], ''))} | ` +
-            `${escapeCell(pyOr(keyword['implementation_status'], ''))} |`,
+            `${escapeCell(pyOr(keyword['namespace'], keyword['path']))} | ` +
+            `${escapeCell(keyword['status'])} |`,
         );
       }
     }
@@ -631,7 +656,7 @@ export function render_automation_document(
   if (!publish) {
     lines.push('未生成发布记录。');
   } else {
-    const publishFiles = Array.isArray(publish['files']) ? publish['files'] : [];
+    const publishFiles = (Array.isArray(publish['files']) ? publish['files'] : []).filter(isDict);
     lines.push(
       `- 状态：${escapeCell(pyOr(publish['status'], '未知'))}`,
       `- 已发布：${_published(publish) ? '是' : '否'}`,
@@ -643,12 +668,17 @@ export function render_automation_document(
     if (_firstText(publish['error']) !== '') {
       lines.push(`- 错误：${escapeCell(publish['error'])}`);
     }
-    const fileRows = _sortBy(publishFiles.filter(isDict), 'path');
+    const fileRows = [...publishFiles].sort((left, right) => {
+      const leftKey = pyStr(pyOr(left['target'], pyOr(left['source'], '')));
+      const rightKey = pyStr(pyOr(right['target'], pyOr(right['source'], '')));
+      return leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0;
+    });
     if (fileRows.length > 0) {
-      lines.push('', '| 路径 | 状态 |', '|---|---|');
+      lines.push('', '| 目标 | 动作 |', '|---|---|');
       for (const file of fileRows) {
         lines.push(
-          `| ${escapeCell(pyOr(file['path'], ''))} | ${escapeCell(pyOr(file['status'], ''))} |`,
+          `| ${escapeCell(pyOr(file['target'], file['source']))} | ` +
+            `${escapeCell(pyOr(file['action'], ''))} |`,
         );
       }
     }

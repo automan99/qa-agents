@@ -238,22 +238,22 @@ node --import tsx tools/atd/cli.ts publish-automation-code \
 
 ## render-doc
 
-渲染运行的人类可读报告。`kind` 缺省为 `design`；自动化链路使用 `--kind automation`：
+渲染运行的人类可读报告。`kind` 缺省为 `design`；自动化链路使用 `--kind automation`。
+`render-doc` 不接受 `--json`，传入会按用法错误退出 2：
 
 ```bash
 node --import tsx tools/atd/cli.ts render-doc \
   --run-dir <run> \
   [--kind design|automation] \
-  [--baseline-dir <baseline>] \
-  [--json]
+  [--baseline-dir <baseline>]
 ```
 
-- `render-doc --kind automation` 从执行报告、评审报告、覆盖台账与 `run.json` 生成
-  `<run>/final/automation-report.md`；提供 `--baseline-dir` 时把封存基线信息写入报告。
+- `render-doc --kind automation` 读取 `<run>/artifacts/*.json`（以及显式提供时的外部基线目录），
+  生成 `<run>/final/automation-report.md`；不读取 `run.json`。
 - `kind` 缺省为 `design`，写 `<run>/final/test-design-report.md`；未知 `kind` 是用法错误。
 - 渲染是只读汇总：**不计算门禁、不新增门禁**，也不改变 E-G5/E-C-G5 结论。
 - 控制台“报告”标签可直接查看渲染后的 `automation-report.md`。
-- 退出码：`0` 渲染成功；`2` 用法错误（如未知 `kind`）；`1` 缺产物或写入失败。
+- 退出码：`0` 渲染成功；产物缺失时仍写出部分报告并在待定项列出缺失产物（退出 `0`）；`2` 用法错误（如未知 `kind` 或传入 `--json`）；`1` 写入失败。
 
 ## 示例：完整自动化链
 
@@ -272,7 +272,7 @@ node --import tsx tools/atd/cli.ts approve-automation-artifacts --run-dir <run> 
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G5 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts seal-automation-baseline --run-dir <run> --baseline-dir <baseline> --gate E-G5 --json
 node --import tsx tools/atd/cli.ts publish-automation-code --run-dir <run> --baseline-dir <baseline> --target-root <repo> --dry-run --json
-node --import tsx tools/atd/cli.ts render-doc --run-dir <run> --kind automation --baseline-dir <baseline> --json
+node --import tsx tools/atd/cli.ts render-doc --run-dir <run> --kind automation --baseline-dir <baseline>
 ```
 
 环境档案（`environment-profile-ir`，E3.5）、`lingce` 执行适配器以及

@@ -167,6 +167,58 @@ test('command reference documents render-doc --kind automation', () => {
   }
 });
 
+function renderDocSection(): string {
+  const commands = readFileSync(COMMANDS, 'utf8');
+  const start = commands.indexOf('## render-doc');
+  const end = commands.indexOf('## 示例', start);
+  assert.ok(start >= 0 && end > start, 'render-doc section not found');
+  return commands.slice(start, end);
+}
+
+test('render-doc usage and examples do not advertise --json', () => {
+  const section = renderDocSection();
+  for (const match of section.matchAll(/```bash\n([\s\S]*?)```/g)) {
+    assert.equal(
+      match[1].includes('--json'),
+      false,
+      'render-doc usage block must not advertise --json',
+    );
+  }
+
+  const commands = readFileSync(COMMANDS, 'utf8');
+  const example = commands.slice(commands.indexOf('## 示例'));
+  for (const line of example.split('\n')) {
+    if (line.includes('render-doc')) {
+      assert.equal(
+        line.includes('--json'),
+        false,
+        `render-doc example must not pass --json: ${line}`,
+      );
+    }
+  }
+});
+
+test('render-doc docs describe partial output and artifact-only inputs', () => {
+  const section = renderDocSection();
+  assert.ok(section.includes('产物缺失'));
+  assert.ok(section.includes('部分报告'));
+  assert.ok(section.includes('不读取'));
+  assert.equal(section.includes('缺产物或写入失败'), false);
+});
+
+test('automation workflow notes the explicit render-doc step after E-G5', () => {
+  const workflow = readFileSync(
+    repoPath('packaging', 'dsh', 'workflows', 'automation.workflow.js'),
+    'utf8',
+  );
+  assert.ok(
+    workflow.includes(
+      'E13 自动化报告由命令文档在 E-G5 后显式调用 render-doc --kind automation 生成；本顺序工作流不自动触发。',
+    ),
+    'automation.workflow.js missing the E13 render-doc note',
+  );
+});
+
 test('roadmap records batch A and batch A.1 as complete after the real E2E', () => {
   const roadmap = readFileSync(repoPath('ROADMAP.md'), 'utf8');
   // A.1 关闭最终评审项后，批次 A 的三条需求也应转为已完成。

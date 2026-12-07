@@ -179,6 +179,10 @@ notes.push(
 )
 
 notes.push(
+  'E13 自动化报告由命令文档在 E-G5 后显式调用 render-doc --kind automation 生成；本顺序工作流不自动触发。',
+)
+
+notes.push(
   'E3.5 environment-profile 可选接入：preflight-execution 与 execute-automation 支持 --env-profile，未提供时自动读取 <run_dir>/artifacts/environment-profile-ir.json。',
 )
 notes.push(
