@@ -1,0 +1,20 @@
+{
+  "name": "atd-local",
+  "owner": {
+    "name": "ATD Engine"
+  },
+  "metadata": {
+    "description": "本地 ATD 插件市场（安装 dist/claude-code 构建产物）。"
+  },
+  "plugins": [
+    {
+      "name": "atd-test-design",
+      "description": "ATD QA 测试 agent harness：从需求与变更到可执行、可评审的测试资产（M6）。",
+      "version": "0.9.0",
+      "source": "./dist/claude-code",
+      "author": {
+        "name": "ATD Engine"
+      }
+    }
+  ]
+}

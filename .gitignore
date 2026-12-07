@@ -1,11 +1,26 @@
+# 构建产物
 dist/
 node_modules/
 tools/atd/dist/
+console/node_modules/
+console/dist/
+console/web/node_modules/
+console/web/dist/
+
+# 运行态数据与本地工作区
 .atd/
 lingce-report/
 .superpowers/
-console/node_modules/
-console/dist/
+.claude/worktrees/
+.claude/settings.local.json
 
-console/web/node_modules/
-console/web/dist/
+# 本地工具临时产物（Playwright MCP 日志、页面快照与截图）
+.playwright-mcp/
+
+# 杂项
+*.log
+*.tmp
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
