@@ -1,8 +1,16 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { getRunWaivers } from '../../api/endpoints';
+import {
+  getRunWaivers,
+  getWaiverLinks,
+  rerunGate,
+  resetWaiverApprovals,
+} from '../../api/endpoints';
 import type {
+  GateCheckView,
+  WaiverApprovalView,
   WaiverCheckView,
+  WaiverGeneratedLinkView,
   WaiverRequestView,
 } from '../../api/types';
 import { Badge, type BadgeTone } from '../../ui/Badge';
@@ -31,6 +39,38 @@ function riskTone(level: string): BadgeTone {
     default:
       return 'neutral';
   }
+}
+
+function approvalLabel(
+  approval: WaiverApprovalView | undefined,
+  signed: boolean,
+): string {
+  if (approval?.status === 'signed' || signed) {
+    return '已签署';
+  }
+  if (approval?.status === 'error') {
+    return '审批失败';
+  }
+  if (approval?.status === 'partial') {
+    return '部分审批';
+  }
+  return '待审批';
+}
+
+function approvalTone(
+  approval: WaiverApprovalView | undefined,
+  signed: boolean,
+): BadgeTone {
+  if (approval?.status === 'error') {
+    return 'danger';
+  }
+  if (approval?.status === 'signed' || signed) {
+    return 'success';
+  }
+  if (approval?.status === 'partial') {
+    return 'accent';
+  }
+  return 'warning';
 }
 
 function CheckRow({ check }: { check: WaiverCheckView }) {
@@ -146,6 +186,44 @@ export function RunWaiversView({
   });
   const [selected, setSelected] = useState<WaiverRequestView | null>(null);
   const [copied, setCopied] = useState(false);
+  const queryClient = useQueryClient();
+  const [generated, setGenerated] = useState<
+    Array<{ waiverId: string; links: WaiverGeneratedLinkView[] }>
+  >([]);
+  const [gateResult, setGateResult] = useState<GateCheckView | null>(null);
+
+  const invalidateWaivers = (): void => {
+    void queryClient.invalidateQueries({
+      queryKey: ['run-waivers', projectId, runId],
+    });
+  };
+
+  const generate = useMutation({
+    mutationFn: (waiverId: string) =>
+      getWaiverLinks(projectId, runId, waiverId),
+    onSuccess: (result, waiverId) => {
+      setGenerated((previous) => [
+        ...previous.filter((group) => group.waiverId !== waiverId),
+        { waiverId, links: result.links },
+      ]);
+      invalidateWaivers();
+    },
+  });
+
+  const reset = useMutation({
+    mutationFn: (waiverId: string) =>
+      resetWaiverApprovals(projectId, runId, waiverId),
+    onSuccess: () => {
+      invalidateWaivers();
+    },
+  });
+
+  const rerun = useMutation({
+    mutationFn: () => rerunGate(projectId, runId, 'G4'),
+    onSuccess: (result) => {
+      setGateResult(result);
+    },
+  });
 
   if (query.isPending) {
     return <Spinner label="加载豁免" />;
@@ -173,6 +251,10 @@ export function RunWaiversView({
 
   const { counts, ledger, checks, requests, reviewOnly, command, signed } =
     data;
+  const approvalFor = (
+    request: WaiverRequestView,
+  ): WaiverApprovalView | undefined =>
+    data.approval?.[request.waiver_id];
 
   async function copyCommand(): Promise<void> {
     const ok = await copyText(command.lines.join('\n'));
@@ -216,9 +298,60 @@ export function RunWaiversView({
           </p>
         ) : null}
         <p className="mt-2 text-xs text-[var(--text-muted)]">
-          控制台只展示，不重算；签名仍由独立操作员进程完成。
+          {data.linkEnabled
+            ? 'TP 登录后可生成一次性审批链接；批准人确认后由控制台完成签名与 G4。'
+            : '控制台只展示，不重算；签名仍由独立操作员进程完成。'}
         </p>
       </Card>
+
+      {generated.length > 0 || generate.isError ? (
+        <Card title="审批链接">
+          {generate.isError ? (
+            <p role="alert" className="mb-3 text-sm text-[var(--danger)]">
+              {apiErrorMessage(generate.error, '生成审批链接失败')}
+            </p>
+          ) : null}
+          <div className="space-y-4">
+            {generated.map((group) => (
+              <div key={group.waiverId}>
+                <p className="text-xs font-medium text-[var(--text-muted)]">
+                  {group.waiverId} · 一次性链接
+                </p>
+                <div className="mt-1 space-y-2">
+                  {group.links.map((link) => (
+                    <div key={link.link_id} className="flex gap-2">
+                      <input
+                        readOnly
+                        aria-label={`审批链接 ${group.waiverId}`}
+                        value={link.url}
+                        className="min-w-0 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1 font-mono text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void copyText(link.url);
+                        }}
+                        className="inline-flex h-8 shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text-muted)] hover:text-[var(--text)]"
+                      >
+                        复制
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-3 text-xs text-[var(--text-muted)]">
+            链接只显示一次；重新生成会撤销该豁免未使用的旧链接。
+          </p>
+        </Card>
+      ) : null}
+
+      {reset.isError ? (
+        <p role="alert" className="text-sm text-[var(--danger)]">
+          {apiErrorMessage(reset.error, '重置审批失败')}
+        </p>
+      ) : null}
 
       {checks.length > 0 ? (
         <Card title="预检提示">
@@ -296,19 +429,67 @@ export function RunWaiversView({
                     {request.expires_at || '—'}
                   </td>
                   <td className="py-2.5 pr-3">
-                    <Badge tone={request.signed ? 'success' : 'warning'}>
-                      {request.signed ? '已签' : '待签'}
+                    <Badge
+                      tone={approvalTone(
+                        approvalFor(request),
+                        request.signed,
+                      )}
+                    >
+                      {approvalLabel(
+                        approvalFor(request),
+                        request.signed,
+                      )}
                     </Badge>
+                    {approvalFor(request)?.approvals.length ? (
+                      <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                        {approvalFor(request)
+                          ?.approvals.map((item) => item.name)
+                          .join('、')}
+                      </span>
+                    ) : null}
+                    {approvalFor(request)?.activeLinkCount ? (
+                      <span className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                        有效链接 {approvalFor(request)?.activeLinkCount}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="py-2.5">
-                    <button
-                      type="button"
-                      aria-label={`查看 ${request.waiver_id}`}
-                      onClick={() => setSelected(request)}
-                      className="text-xs font-medium text-[var(--accent-ink)] hover:underline"
-                    >
-                      查看
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        aria-label={`查看 ${request.waiver_id}`}
+                        onClick={() => setSelected(request)}
+                        className="text-xs font-medium text-[var(--accent-ink)] hover:underline"
+                      >
+                        查看
+                      </button>
+                      {data.linkEnabled && !request.signed ? (
+                        <button
+                          type="button"
+                          onClick={() => generate.mutate(request.waiver_id)}
+                          disabled={generate.isPending}
+                          className="text-xs font-medium text-[var(--accent-ink)] hover:underline disabled:opacity-50"
+                        >
+                          生成审批链接
+                        </button>
+                      ) : null}
+                      {data.linkEnabled &&
+                      approvalFor(request)?.status === 'error' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              window.confirm('重置该豁免的审批记录？')
+                            ) {
+                              reset.mutate(request.waiver_id);
+                            }
+                          }}
+                          className="text-xs font-medium text-[var(--danger)] hover:underline"
+                        >
+                          重置审批
+                        </button>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -360,6 +541,44 @@ export function RunWaiversView({
           <p className="mt-2 text-xs text-[var(--text-muted)]">
             这些 N/A 不在 waiver-requests.json 中，仍由独立评审确认。
           </p>
+        </Card>
+      ) : null}
+
+      {data.linkEnabled ? (
+        <Card title="G4">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => rerun.mutate()}
+              disabled={rerun.isPending}
+              className="inline-flex h-8 items-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-xs text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
+            >
+              {rerun.isPending ? '检查中…' : '重新检查 G4'}
+            </button>
+            {gateResult ? (
+              <Badge
+                tone={
+                  gateResult.status === 'pass' ? 'success' : 'danger'
+                }
+              >
+                {gateResult.status}
+              </Badge>
+            ) : null}
+          </div>
+          {gateResult && gateResult.blockers.length > 0 ? (
+            <ul className="mt-2 space-y-1 text-xs text-[var(--danger)]">
+              {gateResult.blockers.map((blocker) => (
+                <li key={blocker} className="break-words">
+                  {blocker}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {rerun.isError ? (
+            <p role="alert" className="mt-2 text-xs text-[var(--danger)]">
+              {apiErrorMessage(rerun.error, 'G4 检查失败')}
+            </p>
+          ) : null}
         </Card>
       ) : null}
 

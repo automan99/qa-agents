@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildServer } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
+import { waiverView } from '../src/runWaivers.js';
 import { TOKEN } from './helpers.js';
 
 const auth = { 'x-atd-token': TOKEN };
@@ -251,6 +252,21 @@ test('invalid waiver requests produce a warning instead of a 500', async () => {
     ),
   );
   await app.close();
+});
+
+test('waiver view reports link support and approval status', async (t) => {
+  const root = await fixture();
+  const runDir = join(root, 'projects', 'P1', 'runs', 'RUN-1');
+  const stateDir = await mkdtemp(join(tmpdir(), 'atd-waiver-view-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  const body = await waiverView(
+    loadConfig({ token: TOKEN, stateDir }),
+    runDir,
+  );
+  assert.equal(body.linkEnabled, false);
+  assert.equal(body.approval['WVR-1'].status, 'none');
+  assert.equal(body.approval['WVR-1'].requiredApprovers, 1);
+  assert.equal(body.approval['WVR-2'].requiredApprovers, 2);
 });
 
 test('run status reports whether waiver files exist', async () => {

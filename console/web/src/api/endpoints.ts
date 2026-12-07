@@ -1,10 +1,12 @@
 import { apiDelete, apiGet, apiPost, apiPut } from './client';
 import type {
   ArtifactEntry,
+  AuthMeView,
   CapabilitiesView,
   DecisionRecord,
   DirectoryListingView,
   GateView,
+  GateCheckView,
   HitlConfig,
   ProductCaseDetail,
   ProductCaseSummary,
@@ -29,6 +31,9 @@ import type {
   TestCaseView,
   TestPointView,
   TreeResponse,
+  WaiverGeneratedLinkView,
+  WaiverLinkView,
+  ApproveLinkResult,
   WaiverView,
   WorkbenchView,
   WorkspaceListView,
@@ -84,6 +89,58 @@ export function getRunWaivers(
   runId: string,
 ): Promise<WaiverView> {
   return apiGet(`${runPath(projectId, runId)}/waivers`);
+}
+
+export function getWaiverLinks(
+  projectId: string,
+  runId: string,
+  waiverId: string,
+): Promise<{ links: WaiverGeneratedLinkView[] }> {
+  return apiPost(
+    `${runPath(projectId, runId)}/waivers/${encodeURIComponent(
+      waiverId,
+    )}/links`,
+    {},
+  );
+}
+
+export function resetWaiverApprovals(
+  projectId: string,
+  runId: string,
+  waiverId: string,
+): Promise<{ ok: true }> {
+  return apiPost(
+    `${runPath(projectId, runId)}/waivers/${encodeURIComponent(
+      waiverId,
+    )}/approvals/reset`,
+    {},
+  );
+}
+
+export function rerunGate(
+  projectId: string,
+  runId: string,
+  gate: 'G4',
+): Promise<GateCheckView> {
+  return apiPost(
+    `${runPath(projectId, runId)}/gates/${encodeURIComponent(
+      gate,
+    )}/run`,
+    {},
+  );
+}
+
+export function getWaiverLink(token: string): Promise<WaiverLinkView> {
+  return apiGet(`/api/waiver-links/${encodeURIComponent(token)}`);
+}
+
+export function approveWaiverLink(
+  token: string,
+): Promise<ApproveLinkResult> {
+  return apiPost(
+    `/api/waiver-links/${encodeURIComponent(token)}/approve`,
+    {},
+  );
 }
 
 export function getRunOverview(
@@ -321,6 +378,14 @@ export function setRuleEnabled(
 
 export function getSettings(): Promise<SettingsView> {
   return apiGet('/api/settings');
+}
+
+export function getAuthMe(): Promise<AuthMeView> {
+  return apiGet('/api/auth/me');
+}
+
+export function logout(): Promise<{ ok: true }> {
+  return apiPost('/api/auth/logout', {});
 }
 
 export function getWorkbench(): Promise<WorkbenchView> {

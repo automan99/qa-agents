@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { getProductOverview, getSettings } from '../../api/endpoints';
+import { getAuthMe, getProductOverview, getSettings } from '../../api/endpoints';
 import { Badge } from '../../ui/Badge';
 import { Card } from '../../ui/Card';
 import { ErrorState } from '../../ui/ErrorState';
@@ -49,6 +49,7 @@ export function SettingsPage() {
     queryKey: ['product-overview'],
     queryFn: getProductOverview,
   });
+  const auth = useQuery({ queryKey: ['auth-me'], queryFn: getAuthMe });
 
   if (settings.isPending) {
     return <Spinner />;
@@ -91,6 +92,22 @@ export function SettingsPage() {
               ))}
             </dd>
           </div>
+        </dl>
+      </Card>
+
+      <Card title="登录与身份">
+        <dl className="grid gap-4 sm:grid-cols-3">
+          <Field
+            label="认证模式"
+            value={data.authMode === 'oauth' ? 'TP OAuth' : '本地 token'}
+            mono={false}
+          />
+          <Field label="公开地址" value={data.publicUrl ?? '—'} />
+          <Field
+            label="当前用户"
+            value={auth.data?.user?.name ?? '—'}
+            mono={false}
+          />
         </dl>
       </Card>
 

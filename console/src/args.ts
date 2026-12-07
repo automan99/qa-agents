@@ -4,6 +4,7 @@ export interface CliArgs {
   root?: string;
   port?: number;
   token?: string;
+  host?: string;
   webRoot?: string;
   rulesRoot?: string;
   productDirs?: ProductDirs;
@@ -50,6 +51,15 @@ export function parseArgs(argv: string[]): CliArgs {
           throw new Error(`invalid port: ${raw}`);
         }
         args.port = port;
+        index += 1;
+        break;
+      }
+      case '--host': {
+        const host = value(argv, index, flag);
+        if (!host.trim()) {
+          throw new Error('invalid host');
+        }
+        args.host = host;
         index += 1;
         break;
       }

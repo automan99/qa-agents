@@ -59,13 +59,72 @@
   自动化文件数与显式运行 ↔ 需求关联。
 - `GET /api/runs/:projectId/:runId/waivers`：只读汇总运行根的 `waiver-requests.json`、
   `artifacts/coverage-obligation-ir.json` 与 `artifacts/coverage-waiver.json`，
-  列出待签 / 已签、预检提示和可复制的签署命令。控制台不接收、不保存、不回显
-  `ATD_LEDGER_KEY`；签名仍由独立操作员进程完成。
+  列出待签 / 已签、预检提示和可复制的签署命令。token 模式下签名仍由独立操作员进程完成；
+  OAuth 模式下可生成一次性 TP 审批链接，由控制台服务端完成签名与 G4。
 - 视图为「概览 / 评审 / 产物 / 门禁 / 豁免 / 日志」；「豁免」页签只在运行存在
   `waiver-requests.json` 或 `artifacts/coverage-waiver.json` 时显示。
   阶段条只表达位置，不兼任导航。运行详情不展示代理看板。
 - 「打开需求」只认显式入库字段（`run.json.requirement` 等）；没有记录时隐藏，
   不按项目名或目录名猜测。
+
+## TP OAuth 登录与豁免审批链接
+
+控制台支持两种认证模式：
+
+- `token`（默认）：本机使用，`x-atd-token` 鉴权；豁免签署仍走独立终端。
+- `oauth`：团队内网部署，所有 `/api/*`（除 health/auth）要求 TP 登录会话；`x-atd-token`
+  被忽略。
+
+启用 OAuth 需要同时设置：
+
+```bash
+export ATD_TP_OAUTH_AUTHORIZE_URL="https://tp.example.com/oauth/authorize"
+export ATD_TP_OAUTH_TOKEN_URL="https://tp.example.com/oauth/token"
+export ATD_TP_OAUTH_USERINFO_URL="https://tp.example.com/oauth/userinfo"
+export ATD_TP_OAUTH_CLIENT_ID="atd-console"
+export ATD_TP_OAUTH_CLIENT_SECRET="<secret>"
+export ATD_CONSOLE_PUBLIC_URL="https://atd.example.com"
+export ATD_CONSOLE_TRUST_PROXY=1
+export ATD_LEDGER_KEY="<ledger key>"
+node console/dist/main.js --root /srv/product/.atd --host 0.0.0.0 --port 5174
+```
+
+TP 侧回调地址为 `${ATD_CONSOLE_PUBLIC_URL}/api/auth/callback`。会话 Cookie 为
+`HttpOnly`/`SameSite=Lax`，HTTPS 下加 `Secure`；默认空闲 8 小时、绝对 24 小时。
+`ATD_LEDGER_KEY` 只在控制台服务进程环境，不返回给前端、不写日志；子进程默认剥离，
+只有 `approve-waiver`、`check-coverage`、`check-gate --gate G4` 注入。
+
+### 豁免审批链接
+
+- `POST /api/runs/:p/:r/waivers/:waiverId/links`：生成 `k` 条一次性链接
+  （CRITICAL 2 条，其他 1 条）；返回 `{links:[{link_id,url,expires_at}]}`。
+  原始 token 只出现一次。
+- `GET /api/waiver-links/:token`：链接摘要（需登录）。
+- `POST /api/waiver-links/:token/approve`：记录 TP 身份；达到人数后控制台调用
+  `approve-waiver`、`check-coverage` 和 `check-gate G4`。
+- `POST /api/runs/:p/:r/waivers/:waiverId/approvals/reset`：清空审批并撤销未用链接。
+- `DELETE /api/runs/:p/:r/waivers/:waiverId/links`：撤销该豁免的 active 链接。
+- `POST /api/runs/:p/:r/gates/G4/run`：用服务端密钥重跑 G4。
+
+token 模式下这些链接端点返回 `409 link_requires_oauth`。链接记录在
+`ATD_CONSOLE_STATE_DIR/waiver-links`（默认 `~/.atd-console`），审批状态在
+`waiver-approvals`；审计追加到运行根的 `waiver-approvals.jsonl`。链接默认 48 小时、
+单次使用；重新生成会撤销旧链接。CRITICAL 的两位审批人必须是不同的 TP 用户。
+
+A8 刷新后，控制台 watcher 监听 `artifacts/review-report.json` 哈希变化并自动重跑
+`check-coverage` + G4（默认 5 秒轮询、24 小时过期，控制台重启后从标记恢复）。
+
+Agent 本机等待审批事件（Claude Code 用后台任务）：
+
+```bash
+node tools/atd/cli.js wait-for-event --run-dir <run> --event waiver_approved \
+  --waiver-id <id> --timeout 3600 --json
+node tools/atd/cli.js wait-for-gate --run-dir <run> --gate G4 --expect pass \
+  --timeout 3600 --json
+```
+
+事件落盘后命令退出，宿主重新调用 Agent；会话关闭或宿主不支持后台任务时，用户回会话
+说“继续”。`wait-for-event` 匹配从当前审计日志开始的所有事件，已审批时立即返回。
 
 ## 规则来源与写入
 

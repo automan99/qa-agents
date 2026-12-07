@@ -20,5 +20,7 @@ export async function settingsRoutes(
     host: config.host,
     port: config.port,
     tokenSet: config.token.length > 0,
+    authMode: config.authMode,
+    publicUrl: config.publicUrl,
   }));
 }

@@ -4,6 +4,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ConsoleConfig } from './config.js';
 import { authHook } from './auth.js';
+import { authRoutes } from './routes/auth.js';
+import { createOAuthClient, type OAuthClient } from './oauth.js';
 import { healthRoutes } from './routes/health.js';
 import { runRoutes } from './routes/runs.js';
 import { decisionRoutes } from './routes/decisions.js';
@@ -21,10 +23,25 @@ import { waiverRoutes } from './routes/waivers.js';
 import { workspaceRoutes } from './routes/workspaces.js';
 import { WorkspaceManager } from './workspaces.js';
 import { HttpError } from './errors.js';
+import { SessionStore } from './sessions.js';
+import { KeyedLock } from './keyedLock.js';
+import { GateWatcher } from './gateWatcher.js';
+import { WaiverApprovalStore } from './waiverApprovals.js';
+import { WaiverLinkStore } from './waiverLinks.js';
+import { WaiverService } from './waiverService.js';
+import {
+  createWaiverToolInvoker,
+  type WaiverToolInvoker,
+} from './toolPlane.js';
+import { waiverLinkRoutes } from './routes/waiverLinks.js';
 
 export interface BuildServerOptions {
   workspaceStorePath?: string | null;
   rulesOverlayOverride?: string | null;
+  sessions?: SessionStore;
+  oauthClient?: OAuthClient | null;
+  waiverInvoke?: WaiverToolInvoker;
+  gateWatcher?: GateWatcher;
 }
 
 export function buildServer(
@@ -35,8 +52,42 @@ export function buildServer(
     storePath: options.workspaceStorePath ?? null,
     rulesOverlayOverride: options.rulesOverlayOverride ?? null,
   });
-  const app = Fastify({ logger: false });
-  app.addHook('preHandler', authHook(config));
+  const sessions = options.sessions ?? new SessionStore();
+  const links = new WaiverLinkStore(config.stateDir);
+  const approvals = new WaiverApprovalStore(config.stateDir);
+  const waiverInvoke =
+    options.waiverInvoke ?? createWaiverToolInvoker(config);
+  const waiverLock = new KeyedLock();
+  const gateWatcher =
+    options.gateWatcher ??
+    new GateWatcher({
+      config,
+      invoke: waiverInvoke,
+      lock: waiverLock,
+    });
+  const waiverService = new WaiverService({
+    config,
+    links,
+    approvals,
+    lock: waiverLock,
+    invoke: waiverInvoke,
+    onSigned: (runDir) => gateWatcher.register(runDir),
+  });
+  const app = Fastify({ logger: false, trustProxy: config.trustProxy });
+  app.addHook('preHandler', authHook(config, sessions));
+  gateWatcher.start();
+  app.addHook('onClose', async () => {
+    gateWatcher.stopAll();
+  });
+  app.register(async (instance) => {
+    await authRoutes(
+      instance,
+      config,
+      sessions,
+      options.oauthClient ??
+        (config.oauth ? createOAuthClient(config.oauth) : null),
+    );
+  });
   app.register(healthRoutes);
   app.register(async (instance) => {
     await runRoutes(instance, config);
@@ -78,6 +129,16 @@ export function buildServer(
     await waiverRoutes(instance, config);
   });
   app.register(async (instance) => {
+    await waiverLinkRoutes(instance, {
+      config,
+      workspaces,
+      links,
+      approvals,
+      service: waiverService,
+      invoke: waiverInvoke,
+    });
+  });
+  app.register(async (instance) => {
     await workspaceRoutes(instance, config, workspaces);
   });
   if (existsSync(config.webRoot)) {
@@ -104,7 +165,11 @@ export function buildServer(
     if (error instanceof HttpError) {
       return reply
         .status(error.statusCode)
-        .send({ error: error.code, message: error.message });
+        .send({
+          error: error.code,
+          message: error.message,
+          ...(error.details ?? {}),
+        });
     }
     const status = (error as { statusCode?: number }).statusCode;
     if (typeof status === 'number' && status >= 400 && status < 500) {

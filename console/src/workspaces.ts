@@ -176,6 +176,11 @@ export class WorkspaceManager {
     return this.ensureLoaded().then(() => this.view());
   }
 
+  async productRoots(): Promise<string[]> {
+    await this.ensureLoaded();
+    return this.entries.map((entry) => entry.productRoot);
+  }
+
   async add(rawPath: unknown): Promise<WorkspaceListView> {
     await this.ensureLoaded();
     const productRoot = await normalizeWorkspaceDir(rawPath);

@@ -22,6 +22,8 @@ const SETTINGS = {
   host: '127.0.0.1',
   port: 5174,
   tokenSet: true,
+  authMode: 'token' as const,
+  publicUrl: null,
 };
 
 const OVERVIEW = {

@@ -9,7 +9,10 @@ import {
   Users,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { NavLink } from 'react-router-dom';
+import { getAuthMe, logout } from '../api/endpoints';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 interface NavItem {
@@ -65,6 +68,44 @@ function NavRow({ item }: { item: NavItem }) {
   );
 }
 
+function SidebarUser() {
+  const me = useQuery({ queryKey: ['auth-me'], queryFn: getAuthMe });
+  const user = me.data?.user ?? null;
+  const [busy, setBusy] = useState(false);
+
+  async function handleLogout(): Promise<void> {
+    setBusy(true);
+    try {
+      await logout();
+      window.location.assign('/');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-2 flex items-center gap-2 px-2.5 py-1 text-[10.5px] text-[var(--text-muted)]">
+      <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />
+      <span className="truncate">{user?.name ?? '本地实例'}</span>
+      {user ? (
+        <button
+          type="button"
+          onClick={() => void handleLogout()}
+          disabled={busy}
+          className="ml-auto hover:text-[var(--text)]"
+          aria-label="退出登录"
+        >
+          退出
+        </button>
+      ) : (
+        <span className="ml-auto grid h-6 w-6 place-items-center rounded-full bg-[var(--text)] text-[9px] font-semibold text-[var(--bg)]">
+          AT
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function Sidebar() {
   return (
     <aside className="sticky top-0 flex h-screen w-[var(--sidebar-width)] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] px-3 py-4">
@@ -108,13 +149,7 @@ export function Sidebar() {
             <Settings2 aria-hidden="true" size={16} strokeWidth={1.6} />
             <span className="truncate">设置</span>
           </NavLink>
-          <div className="mt-2 flex items-center gap-2 px-2.5 py-1 text-[10.5px] text-[var(--text-muted)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />
-            <span>本地实例</span>
-            <span className="ml-auto grid h-6 w-6 place-items-center rounded-full bg-[var(--text)] text-[9px] font-semibold text-[var(--bg)]">
-              AT
-            </span>
-          </div>
+          <SidebarUser />
         </div>
       </nav>
     </aside>

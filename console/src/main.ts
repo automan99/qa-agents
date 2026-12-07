@@ -13,6 +13,7 @@ const config = loadConfig({
   root: args.root,
   port: args.port,
   token: args.token,
+  host: args.host,
   webRoot: args.webRoot,
   rulesOverlay: args.rulesRoot,
   productDirs: args.productDirs,
@@ -39,7 +40,10 @@ if (args.writeInstance) {
 }
 
 console.log(
-  `ATD console listening on http://${config.host}:${port}/`,
+  `ATD console listening on http://${config.host}:${port}/ ` +
+    `(auth: ${config.authMode}` +
+    (config.publicUrl ? `, public: ${config.publicUrl}` : '') +
+    ')',
 );
 
 let shuttingDown = false;

@@ -29,6 +29,13 @@ export const server = setupServer(
     HttpResponse.json({ items: [], coverage: null, warnings: [] }),
   ),
   http.get('/api/rules', () => HttpResponse.json({ items: [] })),
+  http.get('/api/auth/me', () =>
+    HttpResponse.json({
+      authenticated: true,
+      authMode: 'token',
+      user: null,
+    }),
+  ),
   http.get('/api/workspaces', () =>
     HttpResponse.json({
       items: [

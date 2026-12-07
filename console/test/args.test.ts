@@ -37,6 +37,13 @@ test('parses console CLI flags', () => {
   );
 });
 
+test('parses the host flag', () => {
+  assert.deepEqual(parseArgs(['--host', '0.0.0.0']), {
+    writeInstance: true,
+    host: '0.0.0.0',
+  });
+});
+
 test('rejects unknown flags and invalid ports', () => {
   assert.throws(() => parseArgs(['--nope']), /unknown argument/);
   assert.throws(() => parseArgs(['--port', 'abc']), /invalid port/);
