@@ -108,6 +108,7 @@ import type {
 import { EVENT_KINDS, emitEvent } from './events.js';
 import { analyzeExecutionFlakes } from './flake.js';
 import { checkGate } from './gate.js';
+import { waitForEvent, waitForGate } from './wait.js';
 import {
   ReviewError,
   cancelReview,
@@ -3742,7 +3743,7 @@ interface CliCommand {
   name: string;
   help: string;
   options: CliOption[];
-  run: (args: Args) => number;
+  run: (args: Args) => number | Promise<number>;
 }
 
 function opt(name: string, extra: Partial<CliOption> = {}): CliOption {
@@ -4245,6 +4246,68 @@ function _cmd_set_hitl(args: Args): number {
   }
 }
 
+async function _cmd_wait_for_event(args: Args): Promise<number> {
+  const runDir = String(args.run_dir);
+  const timeoutSeconds = Number(args.timeout ?? 3600);
+  const pollMs = Number(args.poll_ms ?? 1000);
+  if (
+    !Number.isFinite(timeoutSeconds) ||
+    timeoutSeconds <= 0 ||
+    !Number.isFinite(pollMs) ||
+    pollMs <= 0
+  ) {
+    console.error('wait-for-event：--timeout 和 --poll-ms 必须是正数');
+    return 2;
+  }
+  const result = await waitForEvent({
+    runDir,
+    event: String(args.event),
+    ...(args.waiver_id !== undefined
+      ? { waiverId: String(args.waiver_id) }
+      : {}),
+    timeoutMs: timeoutSeconds * 1000,
+    pollMs,
+  });
+  if (args.json) {
+    console.log(pyJsonDumps(result, { indent: 2 }));
+  } else if (result.status === 'matched') {
+    console.log(`matched: ${String(result.event.event)}`);
+  } else {
+    console.log('timeout');
+  }
+  return result.status === 'matched' ? 0 : 2;
+}
+
+async function _cmd_wait_for_gate(args: Args): Promise<number> {
+  const runDir = String(args.run_dir);
+  const timeoutSeconds = Number(args.timeout ?? 3600);
+  const pollMs = Number(args.poll_ms ?? 1000);
+  if (
+    !Number.isFinite(timeoutSeconds) ||
+    timeoutSeconds <= 0 ||
+    !Number.isFinite(pollMs) ||
+    pollMs <= 0
+  ) {
+    console.error('wait-for-gate：--timeout 和 --poll-ms 必须是正数');
+    return 2;
+  }
+  const result = await waitForGate({
+    runDir,
+    gate: String(args.gate),
+    expect: String(args.expect ?? 'pass'),
+    timeoutMs: timeoutSeconds * 1000,
+    pollMs,
+  });
+  if (args.json) {
+    console.log(pyJsonDumps(result, { indent: 2 }));
+  } else if (result.status === 'matched') {
+    console.log(`matched: ${String(result.gate.status)}`);
+  } else {
+    console.log('timeout');
+  }
+  return result.status === 'matched' ? 0 : 2;
+}
+
 const REVIEW_STAGE_CHOICES = [...HITL_STAGES];
 const REVIEW_STATUS_CHOICES = [
   'open',
@@ -4426,6 +4489,35 @@ const COMMANDS: CliCommand[] = [
         aliases: ['pre-design'],
         dest: 'allow_uncovered',
       }),
+    ],
+  },
+  {
+    name: 'wait-for-event',
+    help: '等待运行审计日志中出现指定事件（只读）',
+    run: _cmd_wait_for_event,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('event', { required: true }),
+      opt('waiver-id'),
+      opt('timeout', { kind: 'int', default: 3600 }),
+      opt('poll-ms', { kind: 'int', default: 1000 }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'wait-for-gate',
+    help: '等待门禁文件达到指定状态（只读）',
+    run: _cmd_wait_for_gate,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('gate', {
+        required: true,
+        choices: ['G1', 'G2', 'G3', 'G4', 'G5', 'C-G1', 'C-G4'],
+      }),
+      opt('expect', { default: 'pass' }),
+      opt('timeout', { kind: 'int', default: 3600 }),
+      opt('poll-ms', { kind: 'int', default: 1000 }),
+      opt('json', { kind: 'flag' }),
     ],
   },
   {
@@ -5632,7 +5724,7 @@ function parseArgv(argv: string[]): ParseOutcome {
   return parseCommand(command, rest);
 }
 
-export function main(argv: string[] | null = null): number {
+export async function main(argv: string[] | null = null): Promise<number> {
   const tokens = argv ?? process.argv.slice(2);
   const parsed = parseArgv(tokens);
   if (parsed.args === null) {
@@ -5644,10 +5736,12 @@ export function main(argv: string[] | null = null): number {
     for (const error of errors) console.error(error);
     return 1;
   }
-  return args.func(args);
+  return await args.func(args);
 }
 
 const invokedPath = process.argv[1] ? resolve(process.argv[1]) : '';
 if (invokedPath && invokedPath === fileURLToPath(import.meta.url)) {
-  process.exitCode = main(process.argv.slice(2));
+  void main(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  });
 }
