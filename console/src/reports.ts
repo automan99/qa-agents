@@ -54,19 +54,23 @@ interface ReportSignals {
   automationGateId: string;
 }
 
-function stepKindSignals(run: Record<string, unknown>): Set<string> {
+function workflowSteps(run: Record<string, unknown>): unknown[] | null {
   const plan = isDict(run['workflow_plan']) ? run['workflow_plan'] : null;
-  const steps = plan && Array.isArray(plan['steps']) ? plan['steps'] : [];
+  if (!plan || !Array.isArray(plan['steps'])) {
+    return null;
+  }
+  return plan['steps'];
+}
+
+function stepKindSignals(steps: unknown[]): Set<string> {
   const kinds = new Set<string>();
   for (const step of steps) {
     if (!isDict(step)) {
       continue;
     }
-    for (const key of ['kind', 'dag']) {
-      const value = step[key];
-      if (typeof value === 'string') {
-        kinds.add(value);
-      }
+    const value = step['kind'] ?? step['dag'];
+    if (typeof value === 'string') {
+      kinds.add(value);
     }
   }
   return kinds;
@@ -102,7 +106,25 @@ async function inferReportSignals(
   runDir: string,
   run: Record<string, unknown>,
 ): Promise<ReportSignals> {
-  const steps = stepKindSignals(run);
+  const steps = workflowSteps(run);
+
+  // Spec §2：`workflow_plan.steps` 存在且非空时它是唯一真相，legacy 的
+  // dag / capability_profile / 自动化产物信号一律不参与推断与门禁选择。
+  if (steps !== null && steps.length > 0) {
+    const kinds = stepKindSignals(steps);
+    const changeSignal = kinds.has('change');
+    const automationChangeSignal = kinds.has('automation-change');
+    const automationExpected =
+      kinds.has('automation') || automationChangeSignal;
+    return {
+      designExpected:
+        kinds.has('first-design') || changeSignal || !automationExpected,
+      automationExpected,
+      designGateId: changeSignal ? 'C-G4' : 'G5',
+      automationGateId: automationChangeSignal ? 'E-C-G5' : 'E-G5',
+    };
+  }
+
   const dag = typeof run['dag'] === 'string' ? run['dag'] : '';
   const profile =
     isDict(run['capability_profile']) &&
@@ -114,24 +136,17 @@ async function inferReportSignals(
 
   const artifacts = await automationArtifactsPresent(runDir);
 
-  const changeSignal = steps.has('change') || dag === 'change';
-  const automationChangeSignal =
-    steps.has('automation-change') || dag === 'automation-change';
+  const changeSignal = dag === 'change';
+  const automationChangeSignal = dag === 'automation-change';
 
   const automationExpected =
-    steps.has('automation') ||
-    automationChangeSignal ||
     (automationEnabled && scope !== 'off') ||
     artifacts.any ||
     dag === 'automation' ||
     dag === 'automation-change';
 
   const designExpected =
-    steps.has('first-design') ||
-    changeSignal ||
-    dag === 'first-design' ||
-    dag === 'change' ||
-    !automationExpected;
+    dag === 'first-design' || dag === 'change' || !automationExpected;
 
   return {
     designExpected,
@@ -201,34 +216,33 @@ export async function readRunReport(
   if (!summary) {
     return null;
   }
-  if (!summary.available) {
-    return { ...summary, markdown: null };
-  }
   const file = join(runDir, 'final', REPORTS[kind].filename);
-  let size: number;
+  // 只读一次，避免 stat 与 read 之间的 TOCTOU；文件在列表与读取之间消失时
+  // 以 ENOENT 回落为不可用，其余读取错误才是 500。
+  let content: Buffer;
   try {
-    const info = await stat(file);
-    if (!info.isFile()) {
-      return { ...summary, markdown: null };
+    content = await readFile(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return {
+        ...summary,
+        available: false,
+        generatedAt: null,
+        markdown: null,
+      };
     }
-    size = info.size;
-  } catch {
-    return { ...summary, markdown: null };
-  }
-  if (size > MAX_REPORT_BYTES) {
-    throw new HttpError(
-      413,
-      'report_too_large',
-      `report too large: ${REPORTS[kind].filename}`,
-    );
-  }
-  try {
-    return { ...summary, markdown: await readFile(file, 'utf8') };
-  } catch {
     throw new HttpError(
       500,
       'report_read_failed',
       `failed to read report: ${REPORTS[kind].filename}`,
     );
   }
+  if (content.byteLength > MAX_REPORT_BYTES) {
+    throw new HttpError(
+      413,
+      'report_too_large',
+      `report too large: ${REPORTS[kind].filename}`,
+    );
+  }
+  return { ...summary, markdown: content.toString('utf8') };
 }

@@ -224,6 +224,52 @@ test('automation artifacts alone imply the automation report', async () => {
   });
 });
 
+test('workflow steps take precedence over legacy automation signals', async () => {
+  const { root } = await fixtureRoot({
+    run: {
+      dag: 'first-design',
+      workflow_plan: {
+        steps: [
+          {
+            step_id: 'S1',
+            kind: 'first-design',
+            dag: 'first-design',
+            enabled: true,
+            reason: 'initial design',
+            status: 'completed',
+          },
+        ],
+      },
+      capability_profile: {
+        automation: { enabled: true, scope: 'full' },
+      },
+    },
+    designReport: 'design',
+    // 磁盘上存在自动化报告，但 steps 没有自动化 step，因此不得列出。
+    automationReport: 'automation',
+  });
+  await withServer(root, async (app) => {
+    const list = await app.inject({
+      url: '/api/runs/P1/RUN-1/reports',
+      headers: AUTH,
+    });
+    assert.equal(list.statusCode, 200);
+    assert.deepEqual(
+      (list.json().items as Array<Record<string, unknown>>).map(
+        (item) => item.kind,
+      ),
+      ['design'],
+    );
+
+    const detail = await app.inject({
+      url: '/api/runs/P1/RUN-1/reports/automation',
+      headers: AUTH,
+    });
+    assert.equal(detail.statusCode, 404);
+    assert.equal(detail.json().error, 'report_not_expected');
+  });
+});
+
 test('change and automation-change steps use change gates', async () => {
   const { root } = await fixtureRoot({
     run: {
@@ -349,6 +395,22 @@ test('oversized report returns 413', async () => {
     });
     assert.equal(response.statusCode, 413);
     assert.equal(response.json().error, 'report_too_large');
+  });
+});
+
+test('unreadable report file returns 500', async () => {
+  const { root, runDir } = await fixtureRoot({
+    run: { dag: 'first-design' },
+  });
+  // 目录存在但不是可读文件：stat 判为 available:false，读取时抛非 ENOENT。
+  await mkdir(join(runDir, 'final', 'test-design-report.md'));
+  await withServer(root, async (app) => {
+    const response = await app.inject({
+      url: '/api/runs/P1/RUN-1/reports/design',
+      headers: AUTH,
+    });
+    assert.equal(response.statusCode, 500);
+    assert.equal(response.json().error, 'report_read_failed');
   });
 });
 
