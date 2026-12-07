@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { mergeReviewerObligations } from '../coverage.js';
+import { mergeReviewerObligations, review_obligation_merge_key } from '../coverage.js';
 import { readJson, runCli, tempDir } from './helpers.js';
 
 type Obj = Record<string, any>;
@@ -1165,4 +1165,47 @@ test('canonical input id does not add a redundant reviewer_obligation_id', async
   const row = reviewArtifact['obligations'][0];
   assert.equal(row['obligation_id'], 'COB-REQUIREMENT-b7cc16ac3dc8');
   assert.equal('reviewer_obligation_id' in row, false);
+});
+
+test('exception merge keys distinguish free-text exception descriptions', () => {
+  const key = (target: Obj) =>
+    review_obligation_merge_key('exception', target, 'NULL', 'null');
+  const businessRuleA = key({
+    type: 'business_rule',
+    id: 'BR-AUTH-006',
+    condition: 0,
+    exception: '审计写入失败时的处理未定义',
+  });
+  const businessRuleB = key({
+    type: 'business_rule',
+    id: 'BR-AUTH-006',
+    condition: 0,
+    exception: '审计日志字段、存储位置与保留期未定义',
+  });
+  const requirementA = key({
+    type: 'requirement',
+    id: 'REQ-AUTH-006',
+    exception: '审计写入失败是否阻断锁定流程未定义',
+  });
+  const requirementB = key({
+    type: 'requirement',
+    id: 'REQ-AUTH-006',
+    exception: '审计日志字段、存储位置、保留期与防篡改要求未定义',
+  });
+  assert.ok(businessRuleA);
+  assert.ok(businessRuleB);
+  assert.ok(requirementA);
+  assert.ok(requirementB);
+  assert.notEqual(businessRuleA, businessRuleB);
+  assert.notEqual(requirementA, requirementB);
+  // 同一主对象、同一 exception 文本（忽略空白差异）仍保持稳定相等。
+  assert.equal(
+    businessRuleA,
+    key({
+      type: 'business_rule',
+      id: 'BR-AUTH-006',
+      condition: 0,
+      exception: '  审计写入失败时的处理未定义 ',
+    }),
+  );
 });
