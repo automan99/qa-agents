@@ -11,6 +11,7 @@ import { runRoutes } from './routes/runs.js';
 import { decisionRoutes } from './routes/decisions.js';
 import { reviewRoutes } from './routes/reviews.js';
 import { artifactRoutes } from './routes/artifacts.js';
+import { reportRoutes } from './routes/reports.js';
 import { viewRoutes } from './routes/views.js';
 import { agentRoutes } from './routes/agents.js';
 import { capabilityRoutes } from './routes/capabilities.js';
@@ -100,6 +101,9 @@ export function buildServer(
   });
   app.register(async (instance) => {
     await artifactRoutes(instance, config);
+  });
+  app.register(async (instance) => {
+    await reportRoutes(instance, config);
   });
   app.register(async (instance) => {
     await viewRoutes(instance, config);
