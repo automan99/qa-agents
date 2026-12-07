@@ -1,37 +1,8 @@
 /** 确定性测试设计报告渲染器。 */
 import { coverage_metrics } from './coverage.js';
 import { Obj, isDict, pyOr, pyStr, pyTruthy } from './coverage-core.js';
+import { rows, escapeCell, intValue, ratioText } from './render_common.js';
 import { build_traceability } from './traceability.js';
-
-function _rows(artifacts: Obj, artifactType: string, field: string): Obj[] {
-  const artifact = artifacts[artifactType];
-  if (!isDict(artifact)) return [];
-  const rows = artifact[field];
-  if (!Array.isArray(rows)) return [];
-  return rows.filter(isDict);
-}
-
-function _escape(value: any): string {
-  const text = pyStr(value);
-  return text
-    .replace(/\\/g, '\\\\')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\|/g, '\\|')
-    .replace(/\n/g, ' ');
-}
-
-function _int(value: any): number {
-  if (typeof value === 'boolean' || typeof value !== 'number' || !Number.isInteger(value)) return 0;
-  return value;
-}
-
-function _ratio_text(value: any): string {
-  const numeric = typeof value === 'boolean' ? (value ? 1 : 0) : Number(value);
-  if (Number.isNaN(numeric)) return '0.0%';
-  return (numeric * 100).toFixed(1) + '%';
-}
 
 function _coverage_rows(
   breakdown: any,
@@ -52,24 +23,24 @@ function _coverage_section_lines(artifacts: Obj, traceability: Obj): string[] {
   const summary = isDict(ledger['summary']) ? ledger['summary'] : {};
   const metrics = coverage_metrics(ledger);
   const requirements = traceability['coverage']['requirements'];
-  const total = _int(summary['total']);
+  const total = intValue(summary['total']);
   const lines: string[] = [
     `- L1 需求覆盖：${requirements['covered']}/${requirements['total']}`,
-    '- L2 覆盖项（点级）：' + `${_ratio_text(metrics['point_obligation_coverage'])}`,
-    '- L2 覆盖项（用例证据）：' + `${_ratio_text(metrics['obligation_evidence_coverage'])}`,
-    '- L2 处置完整度：' + `${_ratio_text(metrics['obligation_disposition_completeness'])}`,
-    '- L3 风险加权覆盖：' + `${_ratio_text(metrics['risk_coverage_weighted'])}`,
-    `- L4 参数组合覆盖：${_ratio_text(metrics['tuple_coverage'])}`,
+    '- L2 覆盖项（点级）：' + `${ratioText(metrics['point_obligation_coverage'])}`,
+    '- L2 覆盖项（用例证据）：' + `${ratioText(metrics['obligation_evidence_coverage'])}`,
+    '- L2 处置完整度：' + `${ratioText(metrics['obligation_disposition_completeness'])}`,
+    '- L3 风险加权覆盖：' + `${ratioText(metrics['risk_coverage_weighted'])}`,
+    `- L4 参数组合覆盖：${ratioText(metrics['tuple_coverage'])}`,
     `- 义务总数：${total}`,
     '- 状态计数：' +
-      `已覆盖 ${_int(summary['covered'])}，` +
-      `点级覆盖 ${_int(summary['point_covered'])}，` +
-      `待确认 ${_int(summary['pending'])}，` +
-      `N/A ${_int(summary['not_applicable'])}，` +
-      `N/A 提议 ${_int(summary['not_applicable_proposed'])}，` +
-      `豁免 ${_int(summary['waived'])}，` +
-      `未覆盖 ${_int(summary['uncovered'])}，` +
-      `失效 ${_int(summary['stale'])}`,
+      `已覆盖 ${intValue(summary['covered'])}，` +
+      `点级覆盖 ${intValue(summary['point_covered'])}，` +
+      `待确认 ${intValue(summary['pending'])}，` +
+      `N/A ${intValue(summary['not_applicable'])}，` +
+      `N/A 提议 ${intValue(summary['not_applicable_proposed'])}，` +
+      `豁免 ${intValue(summary['waived'])}，` +
+      `未覆盖 ${intValue(summary['uncovered'])}，` +
+      `失效 ${intValue(summary['stale'])}`,
     '',
     '### 按 family 统计',
     '',
@@ -78,10 +49,10 @@ function _coverage_section_lines(artifacts: Obj, traceability: Obj): string[] {
   ];
   for (const [family, bucket] of _coverage_rows(summary['by_family'])) {
     lines.push(
-      `| ${_escape(family)} | ${_int(bucket['total'])} | ${_int(bucket['covered'])} | ` +
-        `${_int(bucket['point_covered'])} | ${_int(bucket['pending'])} | ` +
-        `${_int(bucket['not_applicable'])} | ${_int(bucket['waived'])} | ` +
-        `${_int(bucket['uncovered'])} | ${_int(bucket['stale'])} |`,
+      `| ${escapeCell(family)} | ${intValue(bucket['total'])} | ${intValue(bucket['covered'])} | ` +
+        `${intValue(bucket['point_covered'])} | ${intValue(bucket['pending'])} | ` +
+        `${intValue(bucket['not_applicable'])} | ${intValue(bucket['waived'])} | ` +
+        `${intValue(bucket['uncovered'])} | ${intValue(bucket['stale'])} |`,
     );
   }
 
@@ -94,10 +65,10 @@ function _coverage_section_lines(artifacts: Obj, traceability: Obj): string[] {
   );
   for (const [tier, bucket] of _coverage_rows(summary['by_risk_tier'], { sortAlphabetically: false })) {
     lines.push(
-      `| ${_escape(tier)} | ${_int(bucket['total'])} | ${_int(bucket['covered'])} | ` +
-        `${_int(bucket['point_covered'])} | ${_int(bucket['pending'])} | ` +
-        `${_int(bucket['not_applicable'])} | ${_int(bucket['waived'])} | ` +
-        `${_int(bucket['uncovered'])} | ${_int(bucket['stale'])} |`,
+      `| ${escapeCell(tier)} | ${intValue(bucket['total'])} | ${intValue(bucket['covered'])} | ` +
+        `${intValue(bucket['point_covered'])} | ${intValue(bucket['pending'])} | ` +
+        `${intValue(bucket['not_applicable'])} | ${intValue(bucket['waived'])} | ` +
+        `${intValue(bucket['uncovered'])} | ${intValue(bucket['stale'])} |`,
     );
   }
 
@@ -106,9 +77,9 @@ function _coverage_section_lines(artifacts: Obj, traceability: Obj): string[] {
   if (gaps.length > 0) {
     for (const gap of gaps) {
       lines.push(
-        `- ${_escape(pyOr(gap['obligation_id'], ''))}` +
-          `（${_escape(pyOr(gap['family'], ''))}/${_escape(pyOr(gap['risk_level'], ''))}）：` +
-          `${_escape(pyOr(gap['status'], ''))} — ${_escape(pyOr(gap['reason'], ''))}`,
+        `- ${escapeCell(pyOr(gap['obligation_id'], ''))}` +
+          `（${escapeCell(pyOr(gap['family'], ''))}/${escapeCell(pyOr(gap['risk_level'], ''))}）：` +
+          `${escapeCell(pyOr(gap['status'], ''))} — ${escapeCell(pyOr(gap['reason'], ''))}`,
       );
     }
   } else {
@@ -124,10 +95,10 @@ function _coverage_section_lines(artifacts: Obj, traceability: Obj): string[] {
     for (const obligation of waived) {
       const disposition = isDict(obligation['disposition']) ? obligation['disposition'] : {};
       lines.push(
-        `- ${_escape(pyOr(obligation['obligation_id'], ''))}` +
-          `（${_escape(pyOr(obligation['risk_level'], ''))}）：` +
-          `waiver ${_escape(pyOr(disposition['waiver_id'], ''))}，` +
-          `到期 ${_escape(pyOr(disposition['expires_at'], ''))}`,
+        `- ${escapeCell(pyOr(obligation['obligation_id'], ''))}` +
+          `（${escapeCell(pyOr(obligation['risk_level'], ''))}）：` +
+          `waiver ${escapeCell(pyOr(disposition['waiver_id'], ''))}，` +
+          `到期 ${escapeCell(pyOr(disposition['expires_at'], ''))}`,
       );
     }
   } else {
@@ -137,10 +108,10 @@ function _coverage_section_lines(artifacts: Obj, traceability: Obj): string[] {
 }
 
 export function render_document(artifacts: Obj, narrative: Obj | null = null): string {
-  const requirements = _rows(artifacts, 'requirement_ir', 'requirements');
-  const rules = _rows(artifacts, 'business_rule_ir', 'rules');
-  const points = _rows(artifacts, 'test_point_ir', 'test_points');
-  const cases = _rows(artifacts, 'test_case_ir', 'test_cases');
+  const requirements = rows(artifacts, 'requirement_ir', 'requirements');
+  const rules = rows(artifacts, 'business_rule_ir', 'rules');
+  const points = rows(artifacts, 'test_point_ir', 'test_points');
+  const cases = rows(artifacts, 'test_case_ir', 'test_cases');
   const traceability = build_traceability(artifacts);
 
   const lines: string[] = [
@@ -166,8 +137,8 @@ export function render_document(artifacts: Obj, narrative: Obj | null = null): s
   ];
   for (const requirement of requirements) {
     lines.push(
-      `| ${_escape(pyOr(requirement['id'], ''))} | ${_escape(pyOr(requirement['title'], ''))} | ` +
-        `${_escape(pyOr(requirement['priority'], ''))} | ${_escape(pyOr(requirement['trust_level'], ''))} |`,
+      `| ${escapeCell(pyOr(requirement['id'], ''))} | ${escapeCell(pyOr(requirement['title'], ''))} | ` +
+        `${escapeCell(pyOr(requirement['priority'], ''))} | ${escapeCell(pyOr(requirement['trust_level'], ''))} |`,
     );
   }
 
@@ -179,7 +150,7 @@ export function render_document(artifacts: Obj, narrative: Obj | null = null): s
     '|---|---|',
   );
   for (const rule of rules) {
-    lines.push(`| ${_escape(pyOr(rule['id'], ''))} | ${_escape(pyOr(rule['content'], ''))} |`);
+    lines.push(`| ${escapeCell(pyOr(rule['id'], ''))} | ${escapeCell(pyOr(rule['content'], ''))} |`);
   }
 
   lines.push(
@@ -192,8 +163,8 @@ export function render_document(artifacts: Obj, narrative: Obj | null = null): s
   for (const point of points) {
     const reqs = (pyOr(point['requirement_ids'], []) as any[]).map((item) => pyStr(item)).join(', ');
     lines.push(
-      `| ${_escape(pyOr(point['id'], ''))} | ${_escape(pyOr(point['module'], ''))} | ` +
-        `${_escape(pyOr(point['category'], ''))} | ${_escape(reqs)} |`,
+      `| ${escapeCell(pyOr(point['id'], ''))} | ${escapeCell(pyOr(point['module'], ''))} | ` +
+        `${escapeCell(pyOr(point['category'], ''))} | ${escapeCell(reqs)} |`,
     );
   }
 
@@ -206,11 +177,11 @@ export function render_document(artifacts: Obj, narrative: Obj | null = null): s
   );
   for (const testCase of cases) {
     const expected = (pyOr(testCase['expected_results'], []) as any[])
-      .map((item) => _escape(item))
+      .map((item) => escapeCell(item))
       .join('<br>');
     lines.push(
-      `| ${_escape(pyOr(testCase['case_id'], ''))} | ${_escape(pyOr(testCase['title'], ''))} | ` +
-        `${_escape(pyOr(testCase['priority'], ''))} | ${expected} |`,
+      `| ${escapeCell(pyOr(testCase['case_id'], ''))} | ${escapeCell(pyOr(testCase['title'], ''))} | ` +
+        `${escapeCell(pyOr(testCase['priority'], ''))} | ${expected} |`,
     );
   }
 
@@ -263,7 +234,7 @@ export function render_document(artifacts: Obj, narrative: Obj | null = null): s
   const pendingItems = narrative ? pyOr(narrative['pending_items'], []) : [];
   if (Array.isArray(pendingItems) && pendingItems.length > 0) {
     lines.push('');
-    for (const item of pendingItems) lines.push(`- ${_escape(item)}`);
+    for (const item of pendingItems) lines.push(`- ${escapeCell(item)}`);
   }
 
   section += 1;
