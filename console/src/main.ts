@@ -13,6 +13,7 @@ const config = loadConfig({
   root: args.root,
   port: args.port,
   token: args.token,
+  host: args.host,
   webRoot: args.webRoot,
   rulesOverlay: args.rulesRoot,
   productDirs: args.productDirs,

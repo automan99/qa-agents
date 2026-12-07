@@ -1,7 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadConfig, parseProductDirs } from '../src/config.js';
+import { loadConfig, parseProductDirs, resolveAuthConfig } from '../src/config.js';
 import { repoRoot, TOKEN } from './helpers.js';
+
+const OAUTH_ENV = {
+  ATD_TP_OAUTH_AUTHORIZE_URL: 'https://tp.example.com/oauth/authorize',
+  ATD_TP_OAUTH_TOKEN_URL: 'https://tp.example.com/oauth/token',
+  ATD_TP_OAUTH_USERINFO_URL: 'https://tp.example.com/oauth/userinfo',
+  ATD_TP_OAUTH_CLIENT_ID: 'atd-console',
+  ATD_TP_OAUTH_CLIENT_SECRET: 'secret',
+  ATD_CONSOLE_PUBLIC_URL: 'https://atd.example.com',
+};
+
+test('partial TP OAuth env is rejected', () => {
+  assert.throws(
+    () => resolveAuthConfig({ ATD_TP_OAUTH_AUTHORIZE_URL: 'https://tp/auth' }),
+    /OAuth 配置不完整/,
+  );
+});
+
+test('full TP OAuth env selects oauth mode', () => {
+  const auth = resolveAuthConfig(OAUTH_ENV);
+  assert.equal(auth.mode, 'oauth');
+  assert.equal(auth.oauth?.clientId, 'atd-console');
+  assert.equal(auth.publicUrl, 'https://atd.example.com');
+  assert.equal(auth.trustProxy, false);
+});
 
 test('loadConfig defaults', () => {
   const c = loadConfig({ token: TOKEN });
