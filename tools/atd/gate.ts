@@ -560,14 +560,19 @@ function _checkG1(artifacts: Obj): [string[], string[]] {
       if (!isDict(ambiguity)) continue;
       const ambiguityStatus =
         'status' in ambiguity ? ambiguity['status'] : 'open';
+      const priority = _truthy(requirement['priority'])
+        ? pyStr(requirement['priority'])
+        : '';
+      const blocksMedium = ['P0', 'P1'].includes(priority);
+      const severity = pyStr(ambiguity['severity']);
       if (
-        ambiguity['severity'] === 'high' &&
-        ambiguityStatus === 'open'
+        ambiguityStatus === 'open' &&
+        (severity === 'high' || (blocksMedium && severity === 'medium'))
       ) {
         const ambiguityId =
           'id' in ambiguity ? ambiguity['id'] : '<unknown>';
         blockers.push(
-          `${requirementId}：存在未解决的高严重级歧义 ${ambiguityId}`,
+          `${requirementId}：存在未解决的${severity === 'high' ? '高' : '中'}严重级歧义 ${ambiguityId}`,
         );
       }
     }
@@ -792,6 +797,22 @@ function _coverageReviewBlockers(artifacts: Obj): string[] {
 function _checkG4(artifacts: Obj): [string[], string[]] {
   const blockers: string[] = [];
   const warnings: string[] = [];
+
+  // 族级完整性诊断：适用谓词为 true 却生成 0 条义务，说明来源 IR 形状缺失。
+  const coverageLedger = artifacts['coverage_obligation_ir'];
+  if (isDict(coverageLedger) && Array.isArray(coverageLedger['diagnostics'])) {
+    for (const diagnostic of coverageLedger['diagnostics']) {
+      if (!isDict(diagnostic)) continue;
+      const message = _truthy(diagnostic['message'])
+        ? pyStr(diagnostic['message'])
+        : '覆盖义务族级诊断失败';
+      if (diagnostic['severity'] === 'blocker') {
+        blockers.push(`覆盖诊断：${message}`);
+      } else {
+        warnings.push(`覆盖诊断：${message}`);
+      }
+    }
+  }
 
   const cases = _rows(artifacts, 'test_case_ir', 'test_cases');
   const points = _rows(artifacts, 'test_point_ir', 'test_points');

@@ -21,6 +21,67 @@ test('G1 blocks unresolved conflict', () => {
   assert.equal(result['status'], 'fail');
 });
 
+test('G1 blocks open medium ambiguity on a P0 requirement', () => {
+  const artifacts = {
+    requirement_ir: {
+      requirements: [{
+        id: 'REQ-1',
+        priority: 'P0',
+        source_refs: [{ document: 'PRD-1#1' }],
+        ambiguities: [{
+          id: 'AMB-1',
+          description: '30 分钟边界行为未定义',
+          severity: 'medium',
+          status: 'open',
+        }],
+      }],
+    },
+  };
+  const result = checkGate('G1', artifacts);
+  assert.equal(result['status'], 'fail');
+  assert.ok(result['blockers'].some((item: string) => item.includes('AMB-1')));
+});
+
+test('G1 allows open medium ambiguity on a low priority requirement', () => {
+  const artifacts = {
+    requirement_ir: {
+      requirements: [{
+        id: 'REQ-1',
+        priority: 'P2',
+        source_refs: [{ document: 'PRD-1#1' }],
+        ambiguities: [{
+          id: 'AMB-1',
+          description: '边界行为未定义',
+          severity: 'medium',
+          status: 'open',
+        }],
+      }],
+    },
+  };
+  const result = checkGate('G1', artifacts);
+  assert.equal(result['status'], 'pass');
+});
+
+test('G4 blocks family zero-obligation diagnostics', () => {
+  const artifacts = {
+    requirement_ir: { requirements: [{ id: 'REQ-1' }] },
+    coverage_obligation_ir: {
+      diagnostics: [{
+        severity: 'blocker',
+        family: 'security',
+        message: 'security 族适用谓词为 true，但生成 0 条义务',
+      }],
+    },
+  };
+  const result = checkGate('G4', artifacts);
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    result['blockers'].some((item: string) =>
+      item.includes('security 族适用谓词为 true，但生成 0 条义务'),
+    ),
+  );
+});
+
 test('G4 blocks case without expected_results', () => {
   const artifacts = {
     requirement_ir: { requirements: [{ id: 'REQ-1' }] },

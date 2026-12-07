@@ -28,6 +28,14 @@
 - 每个模型都必须引用其来源需求。
 - 状态、迁移、决策、角色/资源、实体约束、接口 operation、事件和时间字段必须落成
   结构化事实，供工具推导覆盖义务；不要只写自由文本描述。
+- decision_table 的规范形状：`conditions: [{id, name, values:[...]}]`（生成器也兼容
+  `domain`，但新输出优先 `values`）；`rules`/`decisions: [{id, when:{...}, actions:[...]}]`。
+  `when` 的键优先用条件 `name`（用 `id` 也可以，生成器会统一）；`actions` 用字符串
+  数组或带 `type` 的对象数组。
+- data_relation 的规范形状：`entities: [{name, fields:[{name, type, min?, max?}],
+  constraints:[{type, field, ...}]}]`；模型级 `constraints` 也可以，但每条必须有
+  `type`/`constraint`/`kind`（否则会被判为不可归类）。字段数值边界写在字段的
+  `min`/`max`，BVA 会从数据实体字段推导。
 - 不得自报覆盖率，也不得跳过适用维度。谓词适用但来源缺形状时标记待确认，由工具
   生成 `pending_info`，不要猜测。
 - 不要臆造来源中不存在的状态、迁移、角色或规则。

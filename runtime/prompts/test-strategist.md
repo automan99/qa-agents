@@ -34,6 +34,9 @@
 - `methods`（`id` 必须是 `methods/catalog.json` 的方法 ID，如 `boundary-value`；
   `name` 放显示名；另含 rationale、risks_covered）
 - `coverage_targets`（键使用 family ID，并为声明的每个风险层给出目标）
+- `coverage_exclusions`（可选；把 `scope.out_of_scope` 落成结构化排除项：
+  `{family, dimension_id?, reason, source_refs?}`。`dimension_id` 省略表示整族排除。
+  工具会把命中的义务标为 `not_applicable_proposed`，仍需人工豁免才能关闭）
 - `key_scenarios`
 - `inapplicable_methods`（name、reason）
 - `pending_items`
@@ -48,6 +51,8 @@
 - 每个不适用的方法都需要说明原因。
 - `coverage_targets` 不得低于 `coverage/catalog.yaml` 的风险分层最低要求；只能升高，
   不能降低。N/A/pending 政策要与台账处置语义一致。
+- `scope.out_of_scope` 里明确排除的覆盖区域，必须同步写入 `coverage_exclusions`
+  并给出 `reason`；只写在 prose 里不会影响台账或评审，仍会变成阻塞义务。
 - 不得自报覆盖率，也不得跳过任何适用覆盖项。覆盖率数字只来自工具（`check-coverage`），
   策略只声明目标和政策。
 - HIGH/CRITICAL 的 N/A 只能提出候选，必须由人工豁免流程批准；不要把“想不出测试”
