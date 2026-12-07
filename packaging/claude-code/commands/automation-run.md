@@ -126,7 +126,10 @@ E-G3 通过后，不要直接宣布完成；改用 `/automation-review --run-dir
 - 发布（`publish-automation-code` → `seal-automation-baseline` → `E-G5`）是 E-G4 之后的
   **独立显式步骤**，不在本命令内自动执行；发布后必须封存基线，可用
   `verify-automation-baseline` 复核目标文件未漂移，然后 E-G5 才会通过。
-  本命令只负责预检、执行与 E-G3 证据。
+- E-G5 通过后，用 `render-doc --kind automation` 生成 `final/automation-report.md`，
+  控制台“报告”标签可直接查看。它与本命令不是自动串联：**需要显式运行**
+  `publish-automation-code`、`seal-automation-baseline`、`check-automation-gate --gate E-G5`
+  再渲染；本命令只负责预检、执行与 E-G3 证据。
 
 ## 关于 mock（仅 conformance）
 

@@ -98,6 +98,8 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" seal-automation-baseline \
   --run-dir "<run_dir>" --baseline-dir "<baseline>" --json
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
   --gate E-G5 --run-dir "<run_dir>" --json
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" render-doc \
+  --run-dir "<run_dir>" --kind automation --baseline-dir "<baseline>"
 ```
 
 - `publish-automation-code` 默认 dry-run，只有 `--apply` 才写目标仓库；目标冲突时拒绝发布且不覆盖。
@@ -105,6 +107,8 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
   绑定发布记录、代码清单与目标文件哈希；可用 `verify-automation-baseline` 只读复核。
 - E-G5 校验：阶段门禁全部通过、评审通过、发布记录已 `apply`、**已存在封存基线**、
   目标哈希未漂移。缺少基线产物或未封存都会让 E-G5 失败；dry-run 记录不能当作已发布。
+- `render-doc --kind automation` 在 E-G5 之后生成 `final/automation-report.md`；控制台
+  “报告”标签可直接查看。它只汇总产物与门禁，**不新增门禁**，也不改变 E-G5 结论。
 
 ## 最终报告
 

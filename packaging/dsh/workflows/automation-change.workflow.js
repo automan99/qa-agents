@@ -223,6 +223,22 @@ if (reviewEnabled) {
   )
   sealedBaseline = seal.baseline_dir || newBaseline
   gates.E_C_G5_SEAL = 'pass'
+
+  phase('渲染自动化报告')
+  const rendered = requirePass(
+    parseJson(
+      await ask(
+        'render-report',
+        `${common}\n调用 atd_render_doc --run-dir ${runDir} --kind automation --baseline-dir ${sealedBaseline}，` +
+          `用本次运行产物与刚封存的基线生成自动化最终报告 final/automation-report.md；` +
+          `要求返回 {"status":"pass","report":"<path>"}，失败时返回 {"status":"fail","blockers":[...]}。`,
+      ),
+    ),
+    '渲染自动化报告',
+  )
+  notes.push(
+    `自动化最终报告：${rendered.report || `${runDir}/final/automation-report.md`}`,
+  )
 } else {
   notes.push('review=false 时缺少 E-C-G4 前置，跳过 E-C-G5 与封存。')
 }

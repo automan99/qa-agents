@@ -86,6 +86,87 @@ test('README documents E-G5/publish as implemented plus the contract publish gua
   assert.ok(readme.includes('environment-profile'));
 });
 
+test('automation DAGs add a report-render node after the final gate', () => {
+  const automationDag = readFileSync(
+    repoPath('orchestration', 'dag', 'automation.yaml'),
+    'utf8',
+  );
+  for (const token of ['E13', 'report-render', 'automation-report.md']) {
+    assert.ok(
+      automationDag.includes(token),
+      `orchestration/dag/automation.yaml missing ${token}`,
+    );
+  }
+
+  const changeDag = readFileSync(
+    repoPath('orchestration', 'dag', 'automation-change.yaml'),
+    'utf8',
+  );
+  for (const token of ['E-C7', 'report-render', 'automation-report.md']) {
+    assert.ok(
+      changeDag.includes(token),
+      `orchestration/dag/automation-change.yaml missing ${token}`,
+    );
+  }
+});
+
+test('automation command docs render the report after E-G5', () => {
+  for (const command of ['automate.md', 'automation-review.md']) {
+    const text = readFileSync(
+      repoPath('packaging', 'claude-code', 'commands', command),
+      'utf8',
+    );
+    for (const token of [
+      'render-doc --kind automation',
+      'automation-report.md',
+    ]) {
+      assert.ok(
+        text.includes(token),
+        `packaging/claude-code/commands/${command} missing ${token}`,
+      );
+    }
+  }
+
+  const runDoc = readFileSync(
+    repoPath('packaging', 'claude-code', 'commands', 'automation-run.md'),
+    'utf8',
+  );
+  assert.ok(
+    runDoc.includes('render-doc --kind automation'),
+    'automation-run.md does not point at the render step',
+  );
+});
+
+test('automation-change workflow renders the sealed baseline report', () => {
+  const workflow = readFileSync(
+    repoPath('packaging', 'dsh', 'workflows', 'automation-change.workflow.js'),
+    'utf8',
+  );
+  for (const token of ['atd_render_doc', '--kind automation']) {
+    assert.ok(
+      workflow.includes(token),
+      `automation-change.workflow.js missing ${token}`,
+    );
+  }
+  assert.ok(
+    workflow.includes('sealedBaseline'),
+    'automation-change.workflow.js must render against the sealed baseline',
+  );
+});
+
+test('command reference documents render-doc --kind automation', () => {
+  const commands = readFileSync(COMMANDS, 'utf8');
+  for (const token of [
+    'render-doc --kind automation',
+    'automation-report.md',
+  ]) {
+    assert.ok(
+      commands.includes(token),
+      `docs/automation-commands.md missing ${token}`,
+    );
+  }
+});
+
 test('roadmap records batch A and batch A.1 as complete after the real E2E', () => {
   const roadmap = readFileSync(repoPath('ROADMAP.md'), 'utf8');
   // A.1 关闭最终评审项后，批次 A 的三条需求也应转为已完成。

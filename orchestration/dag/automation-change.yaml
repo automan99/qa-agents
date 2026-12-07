@@ -53,6 +53,14 @@ nodes:
       - E-C5.5
     outputs:
       - automation-baseline-manifest.json
+  - id: E-C7
+    name: report-render
+    agent: tool-plane
+    depends_on:
+      - E-C5.5
+      - E-C6
+    outputs:
+      - automation-report.md
 gates:
   - id: E-C-G1
     after: E-C2
@@ -69,3 +77,4 @@ notes:
   - 评审前后需运行 approve-automation-artifacts：pre-review 在写评审报告之前，post-review 在 E-C-G4 之后、E-C-G5 与封存之前。
   - E-C-G5 通过后由 seal-automation-baseline 封存新基线（写入 parent_baseline_id / change_set_hash），不写入目标仓库；发布仍需人工显式执行。
   - 本 DAG 是目标编排形态；当前可执行路径是 packaging/dsh/workflows/automation-change.workflow.js 的顺序工作流。
+  - E-C7 report-render 在 E-C-G5 与封存之后由 render-doc --kind automation 执行，写 final/automation-report.md；它不新增门禁，顺序变更工作流在封存后已调用渲染。

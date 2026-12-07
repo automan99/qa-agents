@@ -1,6 +1,6 @@
 # 自动化交付命令参考（批次 A）
 
-本文档覆盖自动化保障（E1–E12）中批次 A 落地的 CLI 命令、输入、输出、退出码与门禁语义。
+本文档覆盖自动化保障（E1–E13）中批次 A 落地的 CLI 命令、输入、输出、退出码与门禁语义。
 所有命令都通过 Node 工具平面运行，不依赖 Python：
 
 ```bash
@@ -17,7 +17,7 @@ node --import tsx tools/atd/cli.ts <command> [options]
   `run.json.gates`。
 - DSH 的 `atd_run_automation_workflow` 顺序工作流执行到 E11/E-G4；E-G5、评审前/后
   审批、封存与发布需按本文命令显式调用。`atd_run_automation_change_workflow`
-  已按 E-C1→…→E-C-G5→封存执行。
+  已按 E-C1→…→E-C-G5→封存→渲染 `automation-report.md` 执行。
 
 ## init-run
 
@@ -236,6 +236,25 @@ node --import tsx tools/atd/cli.ts publish-automation-code \
   `automation_publish_refused` 事件（含 `target_writes: false`）。
 - 门禁（含 E-G5/E-C-G5）不会自动发布；发布必须显式调用本命令。
 
+## render-doc
+
+渲染运行的人类可读报告。`kind` 缺省为 `design`；自动化链路使用 `--kind automation`：
+
+```bash
+node --import tsx tools/atd/cli.ts render-doc \
+  --run-dir <run> \
+  [--kind design|automation] \
+  [--baseline-dir <baseline>] \
+  [--json]
+```
+
+- `render-doc --kind automation` 从执行报告、评审报告、覆盖台账与 `run.json` 生成
+  `<run>/final/automation-report.md`；提供 `--baseline-dir` 时把封存基线信息写入报告。
+- `kind` 缺省为 `design`，写 `<run>/final/test-design-report.md`；未知 `kind` 是用法错误。
+- 渲染是只读汇总：**不计算门禁、不新增门禁**，也不改变 E-G5/E-C-G5 结论。
+- 控制台“报告”标签可直接查看渲染后的 `automation-report.md`。
+- 退出码：`0` 渲染成功；`2` 用法错误（如未知 `kind`）；`1` 缺产物或写入失败。
+
 ## 示例：完整自动化链
 
 ```bash
@@ -253,6 +272,7 @@ node --import tsx tools/atd/cli.ts approve-automation-artifacts --run-dir <run> 
 node --import tsx tools/atd/cli.ts check-automation-gate --gate E-G5 --run-dir <run> --json
 node --import tsx tools/atd/cli.ts seal-automation-baseline --run-dir <run> --baseline-dir <baseline> --gate E-G5 --json
 node --import tsx tools/atd/cli.ts publish-automation-code --run-dir <run> --baseline-dir <baseline> --target-root <repo> --dry-run --json
+node --import tsx tools/atd/cli.ts render-doc --run-dir <run> --kind automation --baseline-dir <baseline> --json
 ```
 
 环境档案（`environment-profile-ir`，E3.5）、`lingce` 执行适配器以及
