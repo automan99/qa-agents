@@ -90,6 +90,15 @@ data:ENTITY-ORDER|field=amount|constraint=min
 5. 每个实例生成稳定 ID，并记录 `family`、`dimension_id`、`coverage_item`、
    `typed_target_key`、`source_refs`、`required_evidence`、`risk_tier`。
 
+## 形状契约优先
+
+谓词只看结构化形状：`has_security` 看 `security` 字段/角色模型，`has_temporal_field`
+看 `temporal_fields`/时间类型字段，`has_ordered_boundary` 看 `field` + `min/max`。
+**整族为 0 不等于不适用**。如果适用谓词为 true 但生成 0 条义务，工具会在台账写入
+`diagnostics`（`FAMILY_ZERO_OBLIGATIONS`），G4 会阻塞。上游代理必须按
+`runtime/prompts/requirement-analyzer.md` 与 `test-modeler.md` 的规范形状落结构化事实，
+不要依赖自由文本推断。
+
 ## pending_info 语义
 
 `pending_info` 表示“谓词适用，但来源信息不足，无法设计”。它不是 N/A，也不是豁免。

@@ -100,6 +100,23 @@ version: 2.0.0
 `target` 内，不要压进 `coverage_item`。工具为兼容历史产物也接受 `requirement_id`、
 `rule_id` 等别名，但新输出应使用上表的 `type`/`id` 规范形状，并尽量附上 `canonical_key`。
 
+其余 family 也要带可去重的判别字段：
+
+| family | 规范形状 |
+|---|---|
+| functional | `{"type":"requirement","id":"REQ-...","partition":"...","values":{...}}` |
+| boundary | `{"type":"boundary","id":"<field>","field":"...","boundary":"min|max|..."}` |
+| exception | `{"type":"exception","id":"<operation|requirement>","exception":"..."}` |
+| security | `{"type":"security","id":"<scope>","control":"...","condition":"..."}` |
+| time | `{"type":"time","id":"<field>","aspect":"...","field":"..."}` |
+
+## scope 排除
+
+`strategy_ir.scope.out_of_scope` 明确排除的区域，不得产出阻塞义务；在 `notes` 里记录
+scope 引用与理由。若 `strategy_ir.coverage_exclusions` 给出了结构化
+`{family, dimension_id?}`，按它执行。不要把 out_of_scope 事项变成 G4 阻塞后再让
+人工逐条 waiver。
+
 ## 输出 `review-obligations.json`
 
 ```json

@@ -62,8 +62,10 @@ import {
   writeTextAtomic,
 } from './common.js';
 import {
+  _dicts,
   buildLedger,
   collectExclusions,
+  coverage_family_diagnostics,
   deriveObligations,
   isDict,
   loadCatalog as loadCoverageCatalog,
@@ -75,6 +77,7 @@ import {
   pyStr,
   pyTruthy,
   sanitizeReviewInput,
+  scope_exclusions,
   sourceArtifactHashes,
 } from './coverage.js';
 import {
@@ -339,6 +342,8 @@ function _cmd_derive_obligations(args: Args): number {
     generated_at: generatedAt,
     exclusions: collectExclusions(sourceArtifacts),
   });
+  const diagnostics = coverage_family_diagnostics(sourceArtifacts, catalog, obligations);
+  if (diagnostics.length > 0) ledger['diagnostics'] = diagnostics;
   const existing = artifacts['coverage_obligation_ir'];
   const artifact = _build_coverage_artifact(
     _load_run_json(runDir),
@@ -492,6 +497,20 @@ function _cmd_check_coverage(args: Args): number {
     verified_waivers: verifiedWaivers,
     source_hashes: sourceHashes,
   });
+  // 族级诊断必须基于合并后的台账重算：评审员可能已经补上该族的独立义务。
+  try {
+    const catalog = loadCoverageCatalog(join(ROOT, 'coverage', 'catalog.yaml'));
+    const diagnostics = coverage_family_diagnostics(
+      sourceArtifacts,
+      catalog,
+      _dicts((context['ledger'] as Obj)['obligations']),
+    );
+    const ledger = context['ledger'] as Obj;
+    if (diagnostics.length > 0) ledger['diagnostics'] = diagnostics;
+    else delete ledger['diagnostics'];
+  } catch {
+    // 诊断是附加信息，失败不应阻断覆盖计算。
+  }
   const run = _load_run_json(runDir);
   const generatedAt = _run_created_at(runDir);
   const artifact = _build_coverage_artifact(
@@ -790,6 +809,7 @@ function _cmd_review_obligations(args: Args): number {
   let mergeStats: any = null;
   const merged = mergeReviewerObligations(ledger, reviewObligations, {
     entityAliases,
+    scopeExclusions: scope_exclusions(artifacts),
     onResult: (stats: any) => {
       mergeStats = stats;
     },

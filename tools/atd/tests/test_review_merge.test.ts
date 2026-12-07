@@ -1209,3 +1209,159 @@ test('exception merge keys distinguish free-text exception descriptions', () => 
     }),
   );
 });
+
+test('reviewer added obligation with pending_info stays pending instead of uncovered', () => {
+  const { merged, stats } = mergeStats(
+    ledgerWith([]),
+    {
+      obligations: [
+        reviewRow({
+          obligation_id: 'COB-INTERFACE-OP-LOGIN-MISSING',
+          family: 'interface',
+          dimension_id: 'OP',
+          coverage_item: 'operation',
+          target: { type: 'interface', id: 'login' },
+          pending_info: {
+            missing_field: 'login.path',
+            owner: '需求负责人',
+            blocking: 'HIGH',
+          },
+        }),
+      ],
+    },
+  );
+  assert.equal(stats['added'], 1);
+  const row = merged['obligations'][0];
+  assert.equal(row['status'], 'pending');
+  assert.deepEqual(row['pending_info'], {
+    missing_field: 'login.path',
+    owner: '需求负责人',
+    blocking: 'HIGH',
+  });
+  assert.equal(String(row['question'] ?? '').includes('login.path'), true);
+  assert.equal(row['disposition']['requested'], 'pending');
+});
+
+test('reviewer pending_info downgrades a covered HIGH risk obligation', () => {
+  const { merged, stats } = mergeStats(
+    ledgerWith([
+      catalogRow({
+        obligation_id: 'COB-STATE-3e787de8bcff',
+        family: 'state',
+        dimension_id: 'STATE',
+        coverage_item: 'state',
+        risk_level: 'HIGH',
+        status: 'covered',
+        target: { type: 'state', id: 'TM-AUTH-STATE-001', state: 'active' },
+      }),
+    ]),
+    {
+      obligations: [
+        reviewRow({
+          obligation_id: 'COB-STATE-TRANS-T-ST-05',
+          family: 'state',
+          dimension_id: 'STATE',
+          coverage_item: 'state',
+          risk_level: 'HIGH',
+          target: { state: 'active' },
+          pending_info: { missing_field: 'expiry_unlock_audit_scope' },
+        }),
+      ],
+    },
+  );
+  assert.equal(stats['merged'], 1);
+  const row = merged['obligations'][0];
+  assert.equal(row['status'], 'pending');
+  assert.deepEqual(row['pending_info'], { missing_field: 'expiry_unlock_audit_scope' });
+  assert.equal(String(row['question'] ?? '').includes('expiry_unlock_audit_scope'), true);
+});
+
+test('reviewer pending_info is preserved without downgrading a covered LOW risk obligation', () => {
+  const { merged } = mergeStats(
+    ledgerWith([
+      catalogRow({
+        obligation_id: 'COB-STATE-low',
+        family: 'state',
+        dimension_id: 'STATE',
+        coverage_item: 'state',
+        risk_level: 'LOW',
+        status: 'covered',
+        target: { type: 'state', id: 'TM-AUTH-STATE-001', state: 'active' },
+      }),
+    ]),
+    {
+      obligations: [
+        reviewRow({
+          obligation_id: 'COB-STATE-TRANS-low',
+          family: 'state',
+          dimension_id: 'STATE',
+          coverage_item: 'state',
+          risk_level: 'LOW',
+          target: { state: 'active' },
+          pending_info: { missing_field: 'low_priority_note' },
+        }),
+      ],
+    },
+  );
+  const row = merged['obligations'][0];
+  assert.equal(row['status'], 'covered');
+  assert.deepEqual(row['pending_info'], { missing_field: 'low_priority_note' });
+});
+
+test('re-merging pending_info reviewer obligations is idempotent', () => {
+  const ledger = ledgerWith([
+    catalogRow({
+      obligation_id: 'COB-STATE-idem',
+      family: 'state',
+      dimension_id: 'STATE',
+      coverage_item: 'state',
+      risk_level: 'HIGH',
+      status: 'covered',
+      target: { type: 'state', id: 'TM-AUTH-STATE-001', state: 'active' },
+    }),
+  ]);
+  const review = {
+    obligations: [
+      reviewRow({
+        obligation_id: 'COB-STATE-TRANS-idem',
+        family: 'state',
+        dimension_id: 'STATE',
+        coverage_item: 'state',
+        risk_level: 'HIGH',
+        target: { state: 'active' },
+        pending_info: { missing_field: 'idempotent_note' },
+      }),
+    ],
+  };
+  const first = mergeReviewerObligations(ledger, review);
+  const second = mergeReviewerObligations(first, review);
+  assert.equal(second['obligations'].length, 1);
+  assert.equal(second['obligations'][0]['status'], 'pending');
+  assert.deepEqual(second['obligations'][0]['pending_info'], { missing_field: 'idempotent_note' });
+});
+
+test('scope exclusions mark reviewer obligations as N/A proposals', () => {
+  const { merged, stats } = mergeStats(
+    ledgerWith([]),
+    {
+      obligations: [
+        reviewRow({
+          obligation_id: 'COB-INTERFACE-OP-LOGIN-MISSING',
+          family: 'interface',
+          dimension_id: 'OP',
+          coverage_item: 'operation',
+          target: { type: 'interface', id: 'login' },
+        }),
+      ],
+    },
+    { scopeExclusions: [{ family: 'interface', reason: 'no Interface IR contract' }] },
+  );
+  assert.equal(stats['added'], 1);
+  const row = merged['obligations'][0];
+  assert.equal(row['status'], 'not_applicable_proposed');
+  assert.equal(row['disposition']['requested'], 'not_applicable');
+  assert.equal(
+    String(row['disposition']['rationale']).includes('no Interface IR contract'),
+    true,
+  );
+});

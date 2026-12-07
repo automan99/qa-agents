@@ -34,6 +34,10 @@ import {
   _boundary_has_decimal,
   _boundary_has_length,
   _interface_criticality_tier,
+  looks_like_ambiguity,
+  matching_scope_exclusion,
+  scope_exclusions,
+  scope_exclusion_disposition,
 } from './coverage-core.js';
 
 export class KeyError extends Error {
@@ -371,6 +375,31 @@ export function _generate_collection(
   return obligations;
 }
 
+function _is_legacy_boundary(boundary: Obj): boolean {
+  // 上游代理曾用 {kind, parameter, value} 表示阈值；这种未规范化形状不能
+  // 逐条生成“缺少 field”的 pending，否则会把真正的 BVA 噪音化。
+  if (!_has_any_key(boundary, ['kind'])) return false;
+  if (
+    _has_any_key(boundary, [
+      'min', 'max', 'min_length', 'max_length',
+      'minLength', 'maxLength', 'precision', 'length',
+    ])
+  ) {
+    return false;
+  }
+  return _has_any_key(boundary, ['parameter', 'value']);
+}
+
+function _data_field_boundary(field: Obj): Obj | null {
+  const min = _numeric(field['min']);
+  const max = _numeric(field['max']);
+  if (min === null || max === null || max <= min) return null;
+  const boundary: Obj = { min, max };
+  if ('inclusive_min' in field) boundary['inclusive_min'] = field['inclusive_min'];
+  if ('inclusive_max' in field) boundary['inclusive_max'] = field['inclusive_max'];
+  return boundary;
+}
+
 export function _generate_boundary(
   artifacts: Obj,
   dimension: Obj,
@@ -386,6 +415,7 @@ export function _generate_boundary(
     const sourceRefs = pyOr(requirement['source_refs'], []);
     const pendingSource = _is_pending(requirement);
     for (const boundary of _dicts(requirement['boundaries'])) {
+      if (_is_legacy_boundary(boundary)) continue;
       if (dimensionId === 'LENGTH' && !_boundary_has_length(boundary)) continue;
       if (dimensionId === 'DECIMAL' && !_boundary_has_decimal(boundary)) continue;
       const field = pyOr(boundary['field'], boundary['name']);
@@ -473,6 +503,72 @@ export function _generate_boundary(
       }
     }
   }
+
+  if (dimensionId === 'BVA') {
+    // 数据实体字段的 min/max 是结构化边界来源；评审员与数据模型都依赖它。
+    const requirementBoundaryFields = new Set<string>();
+    for (const requirement of _eligible(_requirements(artifacts))) {
+      for (const boundary of _dicts(requirement['boundaries'])) {
+        const field = pyOr(boundary['field'], boundary['name']);
+        if (typeof field === 'string' && field) requirementBoundaryFields.add(field);
+      }
+    }
+    for (const entry of _data_source_entries(artifacts)) {
+      const entryName = pyStr(entry['name']);
+      const baseStatus = _entry_pending(entry) ? 'pending' : 'uncovered';
+      for (const field of _dicts(entry['fields'])) {
+        const fieldName = pyOr(field['name'], field['field']);
+        if (typeof fieldName !== 'string' || !fieldName) continue;
+        if (requirementBoundaryFields.has(fieldName)) continue;
+        const boundary = _data_field_boundary(field);
+        if (boundary === null) continue;
+        const target: Obj = {
+          type: 'data_entity',
+          id: entryName,
+          entity: entryName,
+          field: fieldName,
+        };
+        const requirementIds = _entry_requirement_ids(entry);
+        if (requirementIds.length > 0) target['requirement_ids'] = requirementIds;
+        const selected = itemsForTier(target).filter((item) => _BVA_ITEMS.includes(item['id']));
+        for (const item of selected) {
+          const itemId = item['id'];
+          let status = baseStatus;
+          let expected: Obj = { boundary_field: fieldName };
+          let question: string | null = null;
+          try {
+            const value = _boundary_value(
+              itemId,
+              boundary['min'],
+              boundary['max'],
+              boundary,
+              true,
+              true,
+            );
+            expected = { boundary_field: fieldName, boundary_value: value };
+          } catch (error) {
+            if (!(error instanceof ValueError || error instanceof TypeError || error instanceof KeyError)) {
+              throw error;
+            }
+            status = 'pending';
+            question = `字段 ${fieldName} 的值无法推导 ${itemId} 的期望值。`;
+          }
+          if (baseStatus === 'pending') question = _pending_question(entryName);
+          obligations.push(_make_raw({
+            family,
+            dimension,
+            coverageItem: itemId,
+            target,
+            sourceRefs: pyOr(entry['source_refs'], []),
+            status,
+            expectedValues: expected,
+            question: status === 'pending' ? question : null,
+          }));
+        }
+      }
+    }
+  }
+
   return obligations;
 }
 
@@ -639,6 +735,7 @@ export function _exception_instances(
     for (const exception of pyIter(pyOr(requirement['exceptions'], []))) {
       const text = _exception_text(exception);
       if (text === null) continue;
+      if (looks_like_ambiguity(text)) continue;
       const classification = _classify_exception(text);
       let status: string;
       let question: string | null;
@@ -691,6 +788,7 @@ export function _exception_instances(
     for (const exception of pyIter(pyOr(rule['exceptions'], []))) {
       const text = _exception_text(exception);
       if (text === null) continue;
+      if (looks_like_ambiguity(text)) continue;
       const classification = _classify_exception(text);
       let status: string;
       let question: string | null;
@@ -763,7 +861,10 @@ export function _names(values: any): string[] {
     if (typeof value === 'string' && value) {
       result.push(value);
     } else if (isDict(value)) {
-      const name = pyOr(value['id'], value['name']);
+      const name = pyOr(
+        pyOr(pyOr(value['id'], value['name']), value['type']),
+        value['action'],
+      );
       if (typeof name === 'string' && name) result.push(name);
     }
   }
@@ -1096,19 +1197,87 @@ export function _canonical_dict(value: Obj): string {
   return pyJsonDumps(value, { defaultStr: true });
 }
 
-export function _rule_covers(rule: Obj, vector: Obj): boolean {
+export function _rule_covers(
+  rule: Obj,
+  vector: Obj,
+  declaredNames?: Set<string>,
+): boolean {
   const when = rule['when'];
   if (!isDict(when) || Object.keys(when).length === 0) return false;
-  return Object.entries(when).every(
-    ([key, value]) => Object.prototype.hasOwnProperty.call(vector, key) && pyEqual(vector[key], value),
+  const entries = Object.entries(when).filter(
+    ([key]) => declaredNames === undefined || declaredNames.has(key),
+  );
+  // 只带 refinement/annotation 键（如 failure_after、extra）的规则不覆盖基础组合。
+  if (entries.length === 0) return false;
+  return entries.every(
+    ([key, value]) =>
+      Object.prototype.hasOwnProperty.call(vector, key) &&
+      (value === '*' || pyEqual(vector[key], value)),
+  );
+}
+
+export function _normalize_decision_rules(rules: Obj[], conditions: Obj[]): Obj[] {
+  // 决策表可能用条件 id（C1）做 when 的键，而组合向量用 name（account_exists）。
+  // 在生成/覆盖判断前统一成 name，避免所有组合都被误判为不可达。
+  const nameById = new Map<string, string>();
+  for (const condition of conditions) {
+    const id = condition['id'];
+    const name = condition['name'];
+    if (typeof id === 'string' && id && typeof name === 'string' && name && id !== name) {
+      nameById.set(id, name);
+    }
+  }
+  if (nameById.size === 0) return rules;
+  return rules.map((rule) => {
+    const when = rule['when'];
+    if (!isDict(when)) return rule;
+    const mapped: Obj = {};
+    let changed = false;
+    for (const [key, value] of Object.entries(when)) {
+      const name = nameById.get(key) ?? key;
+      if (name !== key) changed = true;
+      mapped[name] = value;
+    }
+    return changed ? { ...rule, when: mapped } : rule;
+  });
+}
+
+export function _decision_combination_excluded(model: Obj, vector: Obj): boolean {
+  for (const constraint of _dicts(model['constraints'])) {
+    const pattern = pyOr(
+      pyOr(constraint['when'], constraint['invalid']),
+      constraint['unreachable'],
+    );
+    if (!isDict(pattern) || Object.keys(pattern).length === 0) continue;
+    const matches = Object.entries(pattern).every(
+      ([key, value]) =>
+        Object.prototype.hasOwnProperty.call(vector, key) &&
+        (value === '*' || pyEqual(vector[key], value)),
+    );
+    if (matches) return true;
+  }
+  return false;
+}
+
+export const _NON_ACTION_NAMES = new Set([
+  'undefined', 'null', 'none', 'n/a', 'na', 'pending', '',
+]);
+
+export function _action_names(values: any): string[] {
+  return _names(values).filter(
+    (name) => !_NON_ACTION_NAMES.has(name.trim().toLowerCase()),
   );
 }
 
 export function _rule_actions(rule: Obj): string[] {
-  let actions = rule['actions'];
-  if (typeof actions === 'string') actions = [actions];
-  if (!Array.isArray(actions)) return [];
-  return actions.filter((action: any) => typeof action === 'string' && action);
+  const actions = rule['actions'];
+  if (typeof actions === 'string') {
+    return actions && !_NON_ACTION_NAMES.has(actions.trim().toLowerCase())
+      ? [actions]
+      : [];
+  }
+  // 决策模型的 actions 既可能是字符串，也可能是 {type, http_status, ...} 对象。
+  return _action_names(actions);
 }
 
 function product(lists: any[][]): any[][] {
@@ -1176,7 +1345,10 @@ export function _generate_decision(
     const pendingSource = _is_pending(model);
     const sourceRefs = pyOr(model['source_refs'], []);
     const conditions = _dicts(model['conditions']);
-    const rules = _eligible(_dicts(pyOr(model['rules'], model['decisions'])));
+    const rules = _normalize_decision_rules(
+      _eligible(_dicts(pyOr(model['rules'], model['decisions']))),
+      conditions,
+    );
     const baseStatus = pendingSource ? 'pending' : 'uncovered';
     const pendingQuestion = pendingSource ? _pending_question(modelId) : null;
 
@@ -1241,7 +1413,7 @@ export function _generate_decision(
     }
 
     if (dimensionId === 'ACTION') {
-      const actionSet = new Set(_names(model['actions']));
+      const actionSet = new Set(_action_names(model['actions']));
       for (const rule of rules) {
         for (const action of _rule_actions(rule)) actionSet.add(action);
       }
@@ -1282,7 +1454,8 @@ export function _generate_decision(
       let invalid = false;
       for (const condition of conditions) {
         const name = condition['name'];
-        const values = condition['values'];
+        // 规范形状用 values；测试建模器也可能用 domain 表示取值域。
+        const values = pyOr(condition['values'], condition['domain']);
         if (typeof name !== 'string' || !name || !Array.isArray(values) || values.length === 0) {
           invalid = true;
           break;
@@ -1307,12 +1480,14 @@ export function _generate_decision(
         });
         continue;
       }
+      const declaredNames = new Set(names);
       for (const combination of product(valueLists)) {
         const vector: Obj = {};
         names.forEach((name, index) => {
           vector[name] = combination[index];
         });
-        if (rules.some((rule) => _rule_covers(rule, vector))) continue;
+        if (_decision_combination_excluded(model, vector)) continue;
+        if (rules.some((rule) => _rule_covers(rule, vector, declaredNames))) continue;
         add(
           { ...baseTarget, combination: _canonical_dict(vector) },
           { condition_values: vector },
@@ -1700,6 +1875,15 @@ export function _constraint_type(constraint: any): string | null {
     raw = constraint;
   } else if (isDict(constraint)) {
     raw = pyOr(pyOr(constraint['type'], constraint['constraint']), constraint['kind']);
+    if (
+      (raw === null || raw === undefined || !String(raw).trim()) &&
+      (constraint['field'] !== null && constraint['field'] !== undefined ||
+        constraint['field_name'] !== null && constraint['field_name'] !== undefined)
+    ) {
+      const rule = pyOr(constraint['rule'], constraint['description']);
+      // 模型级字段约束常写成不变量文本（如“值域 0..5”）；按 consistency 处理。
+      if (typeof rule === 'string' && rule.trim()) raw = 'consistency';
+    }
   } else {
     return null;
   }
@@ -1778,6 +1962,28 @@ export function _data_source_entries(artifacts: Obj): Obj[] {
         pyOr(entity['operations'], model['operations']),
       );
     });
+    // 模型级 constraints 是 data_relation 的规范位置；按 entity 或 field 归到具体实体。
+    for (const constraint of _dicts(model['constraints'])) {
+      const explicitEntity = pyOr(
+        pyOr(constraint['entity'], constraint['entity_name']),
+        constraint['table'],
+      );
+      let target = typeof explicitEntity === 'string' && explicitEntity
+        ? byName.get(explicitEntity)
+        : undefined;
+      if (target === undefined) {
+        const field = pyOr(constraint['field'], constraint['field_name']);
+        if (typeof field === 'string' && field) {
+          target = entries.find((entry) =>
+            (Array.isArray(entry['fields']) ? entry['fields'] : []).some((item: any) => {
+              if (typeof item === 'string') return item === field;
+              return isDict(item) && (item['name'] === field || item['field'] === field);
+            }),
+          );
+        }
+      }
+      if (target !== undefined) target['constraints'].push(constraint);
+    }
   }
 
   for (const requirement of _eligible(_requirements(artifacts))) {
@@ -3444,6 +3650,24 @@ export function derive_obligations(
     }
   }
 
+  const exclusions = scope_exclusions(sourceArtifacts);
+  if (exclusions.length > 0) {
+    for (const obligation of obligations) {
+      if (!['uncovered', 'pending', 'point_covered', 'stale'].includes(pyStr(obligation['status']))) {
+        continue;
+      }
+      const exclusion = matching_scope_exclusion(
+        exclusions,
+        pyStr(obligation['family']),
+        pyStr(obligation['dimension_id']),
+      );
+      if (exclusion === null) continue;
+      obligation['status'] = 'not_applicable_proposed';
+      obligation['disposition'] = scope_exclusion_disposition(exclusion);
+      delete obligation['question'];
+    }
+  }
+
   obligations.sort((left, right) => compareTuple(
     left['family'],
     typed_target_key(left['target']),
@@ -3455,6 +3679,50 @@ export function derive_obligations(
     right['coverage_item'],
   ));
   return obligations;
+}
+
+/**
+ * 族级完整性诊断：某族的适用谓词为 true，却一条义务都没生成，通常意味着
+ * 来源 IR 形状没落成（而不是不适用）。这不是“静默 0 条”，必须显式报告。
+ */
+export function coverage_family_diagnostics(
+  artifacts: Obj,
+  catalog: Obj,
+  obligations: Obj[],
+): Obj[] {
+  const present = new Set(obligations.map((obligation) => pyStr(obligation['family'])));
+  const exclusions = scope_exclusions(artifacts);
+  const diagnostics: Obj[] = [];
+  for (const family of pyIter(pyOr(catalog['families'], []))) {
+    if (!isDict(family)) continue;
+    const familyId = family['id'];
+    if (typeof familyId !== 'string' || !familyId || present.has(familyId)) continue;
+    const applicable: string[] = [];
+    for (const dimension of _dicts(family['dimensions'])) {
+      const dimensionId = pyStr(pyOr(dimension['id'], ''));
+      if (matching_scope_exclusion(exclusions, familyId, dimensionId) !== null) continue;
+      const predicate = dimension['applies_when'];
+      let value = false;
+      try {
+        value = evaluate_predicate(pyStr(predicate), artifacts, {});
+      } catch {
+        value = false;
+      }
+      if (value) applicable.push(dimensionId);
+    }
+    if (applicable.length === 0) continue;
+    diagnostics.push({
+      severity: 'blocker',
+      code: 'FAMILY_ZERO_OBLIGATIONS',
+      family: familyId,
+      dimensions: applicable,
+      message:
+        `${familyId} 的适用谓词为 true（${applicable.join(', ')}），` +
+        '但生成 0 条义务；请检查来源 IR 结构化形状或生成器契约，' +
+        '不要把它当作 N/A。',
+    });
+  }
+  return diagnostics;
 }
 
 function compareTuple(...values: any[]): number {

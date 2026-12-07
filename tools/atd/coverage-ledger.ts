@@ -37,6 +37,8 @@ import {
   pyTruthy,
   sha256HexCompat,
   typed_target_key,
+  matching_scope_exclusion,
+  scope_exclusion_disposition,
 } from './coverage-core.js';
 import { derive_obligations } from './coverage-generators.js';
 
@@ -182,7 +184,8 @@ export function _sources_changed(ledgerHashes: any, sourceHashes: Obj | null | u
 
 export const _CONFIRMED_VALUES = new Set(['confirmed', 'approved', 'accepted', 'complete', 'done']);
 
-export function _disposition_confirmed(disposition: Obj): boolean {
+export function _disposition_confirmed(disposition: Obj | null | undefined): boolean {
+  if (!isDict(disposition)) return false;
   for (const key of ['reviewer_confirmed', 'confirmed', 'approved']) {
     if (disposition[key] === true) return true;
   }
@@ -458,6 +461,10 @@ export function reconcile(
         .map(([rowId]) => rowId),
     )].sort(compareStrings);
     const disposition = dispositionIndex.get(obligationId);
+    const priorDisposition = isDict(obligation['disposition'])
+      ? obligation['disposition']
+      : null;
+    const effectiveDisposition = isDict(disposition) ? disposition : priorDisposition;
     const waiver = waiverIndex.get(obligationId);
     const riskLevel = obligation['risk_level'];
 
@@ -477,14 +484,19 @@ export function reconcile(
       _waiver_has_prior_disposition(priorStatus, disposition)
     ) {
       status = 'waived';
-    } else if (isDict(disposition) && disposition['requested_disposition'] === 'not_applicable') {
-      if (['LOW', 'MEDIUM'].includes(riskLevel) && _disposition_confirmed(disposition)) {
+    } else if (
+      (isDict(effectiveDisposition) &&
+        (effectiveDisposition['requested_disposition'] === 'not_applicable' ||
+          effectiveDisposition['requested'] === 'not_applicable')) ||
+      priorStatus === 'not_applicable_proposed'
+    ) {
+      if (['LOW', 'MEDIUM'].includes(riskLevel) && _disposition_confirmed(effectiveDisposition)) {
         status = 'not_applicable';
       } else {
         status = 'not_applicable_proposed';
       }
     } else if (
-      (isDict(disposition) && disposition['requested_disposition'] === 'pending') ||
+      (isDict(effectiveDisposition) && effectiveDisposition['requested_disposition'] === 'pending') ||
       priorStatus === 'pending'
     ) {
       status = 'pending';
@@ -504,8 +516,8 @@ export function reconcile(
     obligation['covered_by'] = coveredBy;
 
     if (status === 'pending') {
-      const rationale = isDict(disposition) ? disposition['rationale'] : null;
-      const dispositionQuestion = isDict(disposition) ? disposition['question'] : null;
+      const rationale = isDict(effectiveDisposition) ? effectiveDisposition['rationale'] : null;
+      const dispositionQuestion = isDict(effectiveDisposition) ? effectiveDisposition['question'] : null;
       const question =
         pyOr(dispositionQuestion, null) ||
         pyOr(obligation['question'], null) ||
@@ -519,7 +531,9 @@ export function reconcile(
     } else if (status === 'not_applicable' || status === 'not_applicable_proposed') {
       obligation['disposition'] = {
         requested: 'not_applicable',
-        rationale: pyStr(pyOr(isDict(disposition) ? disposition['rationale'] : '', '')),
+        rationale: pyStr(
+          pyOr(isDict(effectiveDisposition) ? effectiveDisposition['rationale'] : '', ''),
+        ),
         confirmed: status === 'not_applicable',
       };
     } else if (status === 'waived') {
@@ -882,6 +896,8 @@ export interface MergeReviewerOptions {
   onResult?: (stats: ReviewMergeStats) => void;
   /** 实体别名（模型 id -> 人类可读 name），用于 data 族跨表示合并。 */
   entityAliases?: Record<string, string>;
+  /** strategy_ir.coverage_exclusions 的结构化排除项。 */
+  scopeExclusions?: Obj[];
 }
 
 /** 通用兜底键排除的字段：模型侧标识与分层信息不参与语义去重。 */
@@ -1267,6 +1283,51 @@ function _normalizedRiskTier(value: any): string {
   return tier in TIER_RANK ? tier : 'MEDIUM';
 }
 
+/** 非空 pending_info 才代表评审员标注的信息缺口。 */
+function _pendingInfoValue(value: any): any | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') return value.trim() ? value : null;
+  if (Array.isArray(value)) return value.length > 0 ? value : null;
+  if (isDict(value)) return Object.keys(value).length > 0 ? value : null;
+  return null;
+}
+
+function _pendingInfoQuestion(value: any): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    const parts = value
+      .map((item) => (typeof item === 'string' ? item : _pendingInfoQuestion(item)))
+      .filter((item) => item);
+    return parts.length > 0 ? parts.join('；') : '评审员标注信息缺口，请补充后再处置。';
+  }
+  if (isDict(value)) {
+    const missing = pyOr(value['missing_field'], value['missing']);
+    const owner = value['owner'];
+    const blocking = pyOr(value['blocking'], value['blocking_level']);
+    const parts: string[] = [];
+    if (pyTruthy(missing)) parts.push(`缺少 ${pyStr(missing)}`);
+    if (pyTruthy(owner)) parts.push(`责任人 ${pyStr(owner)}`);
+    if (pyTruthy(blocking)) parts.push(`阻塞等级 ${pyStr(blocking)}`);
+    if (parts.length > 0) return parts.join('，');
+  }
+  return '评审员标注信息缺口，请补充后再处置。';
+}
+
+function _mergePendingInfo(existing: any, incoming: any): any {
+  if (existing === null || existing === undefined) return incoming;
+  if (Array.isArray(existing) && Array.isArray(incoming)) {
+    const merged: any[] = [...existing];
+    for (const item of incoming) {
+      if (!merged.some((candidate) => canonicalJson(candidate) === canonicalJson(item))) {
+        merged.push(item);
+      }
+    }
+    return merged;
+  }
+  if (isDict(existing) && isDict(incoming)) return { ...existing, ...incoming };
+  return canonicalJson(existing) === canonicalJson(incoming) ? existing : [existing, incoming];
+}
+
 function _reviewObligationIdentity(row: Obj): {
   family: string;
   dimensionId: string;
@@ -1628,6 +1689,28 @@ export function merge_reviewer_obligations(
         const incomingRank = TIER_RANK[incomingTier] ?? -1;
         if (incomingRank > existingRank) existing['risk_level'] = incomingTier;
       }
+      const incomingPending = _pendingInfoValue(row['pending_info']);
+      if (incomingPending !== null) {
+        existing['pending_info'] = _mergePendingInfo(
+          existing['pending_info'],
+          incomingPending,
+        );
+        const currentTier = _normalizedRiskTier(existing['risk_level']);
+        const currentStatus = pyStr(existing['status']);
+        if (
+          ['CRITICAL', 'HIGH'].includes(currentTier) &&
+          ['covered', 'point_covered'].includes(currentStatus)
+        ) {
+          const question = _pendingInfoQuestion(incomingPending);
+          existing['status'] = 'pending';
+          existing['question'] = question;
+          existing['disposition'] = {
+            requested: 'pending',
+            rationale: '',
+            question,
+          };
+        }
+      }
       stats.merged += 1;
       const canonicalId = pyStr(existing['obligation_id']);
       stats.rows.push({
@@ -1651,9 +1734,33 @@ export function merge_reviewer_obligations(
     const obligation = _normalize_obligation(row);
     obligation['origin'] = 'reviewer';
     if (typeof row['family'] !== 'string' || !row['family']) obligation['family'] = 'reviewer';
-    obligation['status'] = 'uncovered';
     obligation['covered_by'] = { test_point_ids: [], test_case_ids: [] };
-    obligation['disposition'] = null;
+    const scopeExclusion = matching_scope_exclusion(
+      Array.isArray(options.scopeExclusions) ? options.scopeExclusions : [],
+      identity.family,
+      identity.dimensionId,
+    );
+    const pendingInfo = _pendingInfoValue(row['pending_info']);
+    if (scopeExclusion !== null) {
+      // strategy 明确 out_of_scope 的义务不进入 pending/uncovered，而是提议 N/A。
+      obligation['status'] = 'not_applicable_proposed';
+      obligation['disposition'] = scope_exclusion_disposition(scopeExclusion);
+      delete obligation['question'];
+    } else if (pendingInfo !== null) {
+      // 评审员标注的是信息缺口，不是“设计侧漏写测试”；必须保持 pending 语义。
+      const question = _pendingInfoQuestion(pendingInfo);
+      obligation['status'] = 'pending';
+      obligation['pending_info'] = pendingInfo;
+      obligation['question'] = question;
+      obligation['disposition'] = {
+        requested: 'pending',
+        rationale: '',
+        question,
+      };
+    } else {
+      obligation['status'] = 'uncovered';
+      obligation['disposition'] = null;
+    }
     let canonicalId = compute_obligation_id(
       identity.family,
       signature.core,

@@ -105,6 +105,16 @@ test('dispositions and metrics', () => {
   assert.equal(ledger['obligations'][0]['status'], 'waived');
 });
 
+test('obligation-level N/A proposal survives reconcile without disposition artifact', () => {
+  const row = obligation();
+  row['status'] = 'not_applicable_proposed';
+  row['disposition'] = { requested: 'not_applicable', rationale: 'scope exclusion' };
+  let ledger = build_ledger([row], {}, { catalog_version: '1.0.0' });
+  ledger = reconcile(ledger, [], [], [], []);
+  assert.equal(ledger['obligations'][0]['status'], 'not_applicable_proposed');
+  assert.equal(ledger['obligations'][0]['disposition']['rationale'], 'scope exclusion');
+});
+
 test('stale after source change', () => {
   const ledger = build_ledger([obligation('covered')], {}, { catalog_version: '1.0.0' });
   ledger['source_artifact_hashes'] = { requirement_ir: 'sha256:old' };

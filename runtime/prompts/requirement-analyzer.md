@@ -61,6 +61,16 @@
 
 - 你的结构化字段是覆盖义务台账的唯一来源：边界、角色/动作/资源、状态、数据约束、
   接口 operation、时间字段、事件契约等都要尽量落成结构化实例，不要只写在自由文本里。
+- 边界必须是生成器可推导的形状：
+  `{id, field, value_type, min?, max?, inclusive_min?, inclusive_max?,
+  min_length?, max_length?, precision?}`。不要用 `{kind, parameter, value}` 这种
+  自定义形状；阈值请写成 `field=consecutive_failures, value_type=integer, min=0, max=5`。
+- `exceptions` 只放具体异常/失败路径（字符串或 `{description,...}`）。像
+  “某行为未定义/未说明/未明确”这类歧义描述必须放进 `ambiguities`，不得塞进
+  `exceptions`（否则会生成 `coverage_item="null"` 的伪异常义务）。
+- 时间字段写成 `temporal_fields: [{field, format, timezone?}]`；安全/认证/授权要求
+  写成 `security` / `security_requirements`；接口写成 `interfaces`。没有 Interface IR
+  时不要编造 operation。
 - 不得自报覆盖率，也不得跳过任何适用维度。谓词明显适用但来源缺少形状时，留空或
   标记待确认，由工具生成 `pending_info` 义务；不要为了“看起来完整”而编造阈值、
   角色、状态或错误码。

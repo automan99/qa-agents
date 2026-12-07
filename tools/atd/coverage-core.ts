@@ -225,6 +225,19 @@ export function _predicate_has_ordered_boundary(artifacts: Obj, target: Obj): bo
       }
     }
   }
+  // 数据实体字段的数值 min/max 也是可推导的边界来源。
+  for (const model of _models(artifacts)) {
+    if (model['type'] !== 'data_relation') continue;
+    for (const entity of _dicts(model['entities'])) {
+      for (const field of _dicts(entity['fields'])) {
+        const min = field['min'];
+        const max = field['max'];
+        if (typeof min === 'number' && typeof max === 'number' && Number.isFinite(min) && Number.isFinite(max)) {
+          return true;
+        }
+      }
+    }
+  }
   return false;
 }
 
@@ -295,19 +308,79 @@ export function _predicate_has_interface_operation(artifacts: Obj, target: Obj):
   return _requirements(artifacts, target).some((requirement) => _has_any_key(requirement, ['interfaces']));
 }
 
-export function _predicate_has_exception_path(artifacts: Obj, target: Obj): boolean {
-  if (_requirements(artifacts, target).some((requirement) => _has_any_key(requirement, ['exceptions']))) {
-    return true;
+export const AMBIGUITY_MARKERS = [
+  '未定义', '未说明', '未明确', '未声明', '未明示',
+  '未覆盖', '未指定', '未提供', '待确认', '未在文档定义',
+];
+
+/**
+ * 需求/规则 IR 的 exceptions 可能被上游写入“某行为未定义”这类歧义描述。
+ * 歧义应留在 ambiguities，不能算作具体异常路径。
+ */
+export function looks_like_ambiguity(text: string): boolean {
+  return AMBIGUITY_MARKERS.some((marker) => text.includes(marker));
+}
+
+function _exception_is_not_ambiguity(value: any): boolean {
+  let text: string | null = null;
+  if (typeof value === 'string') {
+    text = value;
+  } else if (isDict(value)) {
+    for (const key of ['description', 'text', 'message']) {
+      if (typeof value[key] === 'string' && value[key]) {
+        text = value[key];
+        break;
+      }
+    }
   }
-  return _rules(artifacts).some((rule) => _has_any_key(rule, ['exceptions']));
+  // 空值/缺字段仍然需要生成 pending，不能被当成“不适用”。
+  if (text === null) return true;
+  return !looks_like_ambiguity(text);
+}
+
+export function _predicate_has_exception_path(artifacts: Obj, target: Obj): boolean {
+  for (const requirement of _requirements(artifacts, target)) {
+    for (const exception of pyIter(pyOr(requirement['exceptions'], []))) {
+      if (_exception_is_not_ambiguity(exception)) return true;
+    }
+  }
+  for (const rule of _rules(artifacts)) {
+    for (const exception of pyIter(pyOr(rule['exceptions'], []))) {
+      if (_exception_is_not_ambiguity(exception)) return true;
+    }
+  }
+  return false;
 }
 
 export function _predicate_has_temporal_field(artifacts: Obj, target: Obj): boolean {
-  return _requirements(artifacts, target).some((requirement) =>
-    _has_any_key(requirement, [
-      'temporal_fields', 'date_fields', 'datetime_fields', 'expiry_fields', 'schedule_fields',
-    ]),
-  );
+  if (
+    _requirements(artifacts, target).some((requirement) =>
+      _has_any_key(requirement, [
+        'temporal_fields', 'date_fields', 'datetime_fields', 'expiry_fields', 'schedule_fields',
+      ]),
+    )
+  ) {
+    return true;
+  }
+  for (const requirement of _requirements(artifacts, target)) {
+    for (const boundary of _dicts(requirement['boundaries'])) {
+      const kind = String(boundary['kind'] || '').toLowerCase();
+      if (['duration', 'elapsed_time', 'elapsed_time_observed', 'expiry', 'time'].includes(kind)) {
+        return true;
+      }
+    }
+  }
+  const temporalTypes = new Set(['timestamp', 'datetime', 'date', 'time']);
+  for (const model of _models(artifacts)) {
+    if (model['type'] !== 'data_relation') continue;
+    for (const entity of _dicts(model['entities'])) {
+      for (const field of _dicts(entity['fields'])) {
+        const type = String(field['type'] || '').toLowerCase();
+        if (temporalTypes.has(type)) return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function _predicate_has_locale_field(artifacts: Obj, target: Obj): boolean {
@@ -341,7 +414,16 @@ export function _predicate_has_security(artifacts: Obj, target: Obj): boolean {
   ) {
     return true;
   }
-  return _interfaces(artifacts).some((iface) => _has_any_key(iface, ['security']));
+  if (_interfaces(artifacts).some((iface) => _has_any_key(iface, ['security']))) {
+    return true;
+  }
+  // 角色/权限模型与需求角色声明本身就是认证/授权信号。
+  if (_models(artifacts).some((model) => model['type'] === 'role_permission')) {
+    return true;
+  }
+  return _requirements(artifacts, target).some((requirement) =>
+    _has_any_key(requirement, ['roles']),
+  );
 }
 
 export function _predicate_has_history(artifacts: Obj, _target: Obj): boolean {
@@ -352,6 +434,48 @@ export function _predicate_has_history(artifacts: Obj, _target: Obj): boolean {
     }
   }
   return false;
+}
+
+/** strategy_ir.coverage_exclusions 的结构化 scope 排除项。 */
+export function scope_exclusions(artifacts: Obj): Obj[] {
+  const strategy = artifacts['strategy_ir'];
+  if (!isDict(strategy)) return [];
+  const raw = strategy['coverage_exclusions'];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (entry): entry is Obj =>
+      isDict(entry) &&
+      typeof entry['family'] === 'string' &&
+      entry['family'].length > 0,
+  );
+}
+
+export function matching_scope_exclusion(
+  exclusions: Obj[],
+  family: string,
+  dimensionId: string,
+): Obj | null {
+  for (const entry of exclusions) {
+    if (entry['family'] !== family) continue;
+    const dimension = entry['dimension_id'];
+    if (
+      dimension === undefined ||
+      dimension === null ||
+      dimension === '' ||
+      pyStr(dimension) === dimensionId
+    ) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+export function scope_exclusion_disposition(entry: Obj): Obj {
+  return {
+    requested: 'not_applicable',
+    rationale: pyStr(pyOr(entry['reason'], 'strategy out_of_scope')),
+    source_refs: pyIter(pyOr(entry['source_refs'], [])),
+  };
 }
 
 export type Predicate = (artifacts: Obj, target: Obj) => boolean;

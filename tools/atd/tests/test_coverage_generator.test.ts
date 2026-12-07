@@ -5,6 +5,7 @@ import {
   build_ledger,
   collect_exclusions,
   covered_tuples,
+  coverage_family_diagnostics,
   derive_obligations,
   extract_parameters,
   generate_tuples,
@@ -372,6 +373,24 @@ test('unclassifiable exception is null pending', () => {
   assert.equal(Boolean(nullItems[0]['question']), true);
 });
 
+test('ambiguity statements in exceptions do not become null exception obligations', () => {
+  const obligations = derive_obligations(
+    exception_artifacts([
+      '第 5 次错误的当次响应形态未定义',
+      '第 5 次密码错误的当次响应是否已经携带 ACCOUNT_LOCKED 未在文档定义',
+      'duplicate request retry',
+    ]),
+    CATALOG,
+  );
+  const nullItems = obligations.filter((o) => o['family'] === 'exception' && o['dimension_id'] === 'NULL');
+  assert.equal(nullItems.length, 0);
+  const concurrency = obligations.filter((o) => o['family'] === 'exception' && o['dimension_id'] === 'CONCURRENCY');
+  assert.equal(concurrency.length, 0);
+  const retry = obligations.filter((o) => o['family'] === 'exception' && o['dimension_id'] === 'RETRY');
+  assert.equal(retry.length, 1);
+  assert.equal(retry[0]['status'], 'pending');
+});
+
 test('classifiable non threshold exception is uncovered', () => {
   const obligations = derive_obligations(exception_artifacts(['malformed payload']), CATALOG);
   const formatObligations = obligations.filter((o) => o['family'] === 'exception' && o['dimension_id'] === 'FORMAT');
@@ -580,6 +599,125 @@ test('decision impossible and conflict are derived', () => {
   assert.deepEqual(conflicts[0]['expected_values']['condition_values'], { vip: true });
 });
 
+test('decision table accepts object actions and domain conditions', () => {
+  const artifacts = {
+    test_model_ir: { models: [{
+      id: 'TM-DEC-OBJ', type: 'decision_table',
+      description: 'login',
+      conditions: [{ id: 'C1', name: 'locked', domain: ['true', 'false'] }],
+      decisions: [
+        {
+          id: 'R-1', when: { locked: 'true' },
+          actions: [{ type: 'reject', http_status: 429 }, { type: 'no_session' }],
+        },
+        { id: 'R-2', when: { locked: 'false' }, actions: [{ type: 'auth_success' }] },
+      ],
+    }] },
+  };
+  const obligations = derive_obligations(artifacts, CATALOG);
+  const rules = obligations.filter((o) => o['family'] === 'decision' && o['coverage_item'] === 'rule');
+  assert.equal(rules.length, 2);
+  assert.equal(rules.every((o) => o['status'] !== 'pending'), true);
+  assert.deepEqual(
+    new Set(rules.map((o) => o['expected_values']['expected_action']).flat()),
+    new Set(['reject', 'no_session', 'auth_success']),
+  );
+  const actions = obligations.filter((o) => o['family'] === 'decision' && o['coverage_item'] === 'action');
+  assert.deepEqual(
+    new Set(actions.map((o) => o['expected_values']['action'])),
+    new Set(['reject', 'no_session', 'auth_success']),
+  );
+  const impossible = obligations.filter((o) => o['family'] === 'decision' && o['coverage_item'] === 'impossible');
+  assert.equal(impossible.some((o) => o['status'] === 'pending'), false);
+});
+
+test('decision rules with refinement keys cover their base combinations', () => {
+  const artifacts = {
+    test_model_ir: { models: [{
+      id: 'TM-DEC-REFINE', type: 'decision_table',
+      description: 'refined rules',
+      conditions: [
+        { name: 'a', values: [true, false] },
+        { name: 'b', values: [true, false] },
+      ],
+      decisions: [
+        { id: 'R-1', when: { a: true, b: true, failure_after: '<5' }, actions: ['x'] },
+        { id: 'R-2', when: { a: true, b: false, failure_after: '<5' }, actions: ['y'] },
+        { id: 'R-3', when: { a: false, b: '*' }, actions: ['z'] },
+      ],
+    }] },
+  };
+  const obligations = derive_obligations(artifacts, CATALOG);
+  const impossible = obligations.filter((o) => o['family'] === 'decision' && o['coverage_item'] === 'impossible');
+  assert.equal(impossible.length, 0);
+});
+
+test('placeholder undefined actions are not coverage actions', () => {
+  const artifacts = {
+    test_model_ir: { models: [{
+      id: 'TM-DEC-UNDEF', type: 'decision_table',
+      description: 'placeholder action',
+      conditions: [{ name: 'a', values: [true, false] }],
+      decisions: [
+        { id: 'R-1', when: { a: true }, actions: [{ type: 'reject' }] },
+        { id: 'R-2', when: { a: false }, actions: [{ type: 'undefined' }] },
+      ],
+    }] },
+  };
+  const obligations = derive_obligations(artifacts, CATALOG);
+  const actions = obligations.filter((o) => o['family'] === 'decision' && o['coverage_item'] === 'action');
+  assert.deepEqual(new Set(actions.map((o) => o['expected_values']['action'])), new Set(['reject']));
+  const rules = obligations.filter((o) => o['family'] === 'decision' && o['coverage_item'] === 'rule');
+  const r2 = rules.find((o) => o['target']['rule'] === 'R-2');
+  assert.equal(r2?.['expected_values']?.['expected_action'], undefined);
+});
+
+test('decision wildcard rules cover combinations', () => {
+  const artifacts = {
+    test_model_ir: { models: [{
+      id: 'TM-DEC-WILD', type: 'decision_table',
+      description: 'wildcards',
+      conditions: [
+        { id: 'C1', name: 'a', domain: [true, false] },
+        { id: 'C2', name: 'b', domain: [true, false] },
+      ],
+      decisions: [
+        { id: 'R-1', when: { C1: '*', C2: true }, actions: ['x'] },
+        { id: 'R-2', when: { C1: '*', C2: false }, actions: ['y'] },
+      ],
+    }] },
+  };
+  const obligations = derive_obligations(artifacts, CATALOG);
+  const impossible = obligations.filter((o) => o['family'] === 'decision' && o['coverage_item'] === 'impossible');
+  assert.equal(impossible.length, 0);
+});
+
+test('decision model constraints exclude unreachable combinations', () => {
+  const artifacts = {
+    test_model_ir: { models: [{
+      id: 'TM-DEC-CONSTRAINT', type: 'decision_table',
+      description: 'time only matters when locked',
+      conditions: [
+        { id: 'C1', name: 'lock_state', values: ['active', 'locked'] },
+        { id: 'C2', name: 'time_vs_expiry', values: ['before', 'after', 'not_applicable'] },
+      ],
+      constraints: [
+        { when: { lock_state: 'active', time_vs_expiry: 'before' } },
+        { when: { lock_state: 'active', time_vs_expiry: 'after' } },
+      ],
+      decisions: [
+        { id: 'R-1', when: { lock_state: 'active', time_vs_expiry: 'not_applicable' }, actions: ['x'] },
+        { id: 'R-2', when: { lock_state: 'locked', time_vs_expiry: 'before' }, actions: ['y'] },
+        { id: 'R-3', when: { lock_state: 'locked', time_vs_expiry: 'after' }, actions: ['z'] },
+        { id: 'R-4', when: { lock_state: 'locked', time_vs_expiry: 'not_applicable' }, actions: ['w'] },
+      ],
+    }] },
+  };
+  const obligations = derive_obligations(artifacts, CATALOG);
+  const impossible = obligations.filter((o) => o['family'] === 'decision' && o['coverage_item'] === 'impossible');
+  assert.equal(impossible.length, 0);
+});
+
 function interface_artifacts(): any {
   return {
     interface_ir: {
@@ -625,6 +763,72 @@ test('interface operation and status codes', () => {
   for (const item of ['operation', 'parameter_required', 'status_2xx', 'status_4xx', 'status_5xx']) {
     assert.equal(items.has(item), true);
   }
+});
+
+test('family diagnostic fires when a security signal has zero obligations', () => {
+  const artifacts = {
+    test_model_ir: { models: [{
+      id: 'TM-ROLE-SEC', type: 'role_permission',
+      description: 'roles',
+      roles: ['user', 'admin'],
+      permissions: [
+        { role: 'user', action: 'login', resource: 'login', decision: 'allow' },
+        { role: 'admin', action: 'unlock', resource: 'account', decision: 'allow' },
+      ],
+    }] },
+  };
+  const obligations = derive_obligations(artifacts, CATALOG);
+  const diagnostics = coverage_family_diagnostics(artifacts, CATALOG, obligations);
+  assert.equal(diagnostics.some((d) => d['family'] === 'security'), true);
+});
+
+test('scope exclusions suppress family zero diagnostics', () => {
+  const artifacts: any = {
+    test_model_ir: { models: [{
+      id: 'TM-ROLE-SEC', type: 'role_permission',
+      description: 'roles',
+      roles: ['user', 'admin'],
+      permissions: [],
+    }] },
+    strategy_ir: {
+      coverage_exclusions: [{ family: 'security', reason: 'out of scope' }],
+    },
+  };
+  const obligations = derive_obligations(artifacts, CATALOG);
+  const diagnostics = coverage_family_diagnostics(artifacts, CATALOG, obligations);
+  assert.equal(diagnostics.some((d) => d['family'] === 'security'), false);
+});
+
+test('family diagnostic fires when a data timestamp field has zero time obligations', () => {
+  const artifacts = {
+    test_model_ir: { models: [{
+      id: 'TM-TIME-DATA', type: 'data_relation',
+      description: 'lock state',
+      entities: [{
+        name: 'lock_state',
+        fields: [{ name: 'lock_expires_at', type: 'timestamp' }],
+      }],
+    }] },
+  };
+  const obligations = derive_obligations(artifacts, CATALOG);
+  const diagnostics = coverage_family_diagnostics(artifacts, CATALOG, obligations);
+  assert.equal(diagnostics.some((d) => d['family'] === 'time'), true);
+});
+
+test('strategy coverage_exclusions turn obligations into N/A proposals', () => {
+  const artifacts = interface_artifacts();
+  artifacts['strategy_ir'] = {
+    coverage_exclusions: [{ family: 'interface', reason: 'no Interface IR contract' }],
+  };
+  const obligations = derive_obligations(artifacts, CATALOG);
+  const iface = obligations.filter((o) => o['family'] === 'interface');
+  assert.ok(iface.length > 0);
+  assert.equal(iface.every((o) => o['status'] === 'not_applicable_proposed'), true);
+  assert.equal(iface[0]['disposition']['requested'], 'not_applicable');
+  assert.equal(
+    String(iface[0]['disposition']['rationale']).includes('no Interface IR contract'),
+    true,
+  );
 });
 
 test('interface missing response produces pending', () => {
@@ -693,6 +897,89 @@ test('collection boundary is not empty for data entity', () => {
   assert.deepEqual(new Set(Object.keys(collection)), new Set(['empty', 'single', 'max', 'max_plus_one']));
   assert.equal(collection['max']['expected_values']['boundary_value'], 5);
   assert.equal(collection['max_plus_one']['expected_values']['boundary_value'], 6);
+});
+
+test('legacy kind/parameter boundaries do not create field-less pending noise', () => {
+  const artifacts = requirement_with_boundaries([
+    {
+      id: 'BND-1', kind: 'threshold',
+      parameter: 'consecutive_failures', value: 5, unit: '次',
+      relation: '达到阈值即触发锁定',
+    },
+  ]);
+  artifacts['test_model_ir'] = {
+    models: [{
+      id: 'TM-DATA-LEGACY', type: 'data_relation',
+      description: 'lock state',
+      entities: [{
+        name: 'lock_state',
+        fields: [{ name: 'consecutive_failures', type: 'integer', min: 0, max: 5 }],
+      }],
+    }],
+  };
+  const obligations = derive_obligations(artifacts, CATALOG, { tier_override: 'CRITICAL' });
+  const fieldlessPending = obligations.filter(
+    (o) => o['family'] === 'boundary' &&
+      o['status'] === 'pending' &&
+      /缺少 field/.test(String(o['question'] ?? '')),
+  );
+  assert.equal(fieldlessPending.length, 0);
+  const dataBva = obligations.filter(
+    (o) => o['family'] === 'boundary' &&
+      o['dimension_id'] === 'BVA' &&
+      o['target']['type'] === 'data_entity',
+  );
+  assert.equal(new Set(dataBva.map((o) => o['coverage_item'])).size, 6);
+});
+
+test('data entity field min/max generates boundary values', () => {
+  const artifacts = {
+    test_model_ir: { models: [{
+      id: 'TM-DATA-BVA', type: 'data_relation',
+      description: 'lock state',
+      entities: [{
+        name: 'lock_state',
+        fields: [{ name: 'consecutive_failures', type: 'integer', min: 0, max: 5 }],
+      }],
+    }] },
+  };
+  const obligations = derive_obligations(artifacts, CATALOG, { tier_override: 'CRITICAL' });
+  const bva: Record<string, any> = {};
+  for (const o of obligations) {
+    if (o['family'] === 'boundary' && o['dimension_id'] === 'BVA') bva[o['coverage_item']] = o;
+  }
+  assert.deepEqual(
+    new Set(Object.keys(bva)),
+    new Set(['min', 'min_inside', 'min_outside', 'max', 'max_inside', 'max_outside']),
+  );
+  assert.equal(bva['min']['expected_values']['boundary_value'], 0);
+  assert.equal(bva['min_inside']['expected_values']['boundary_value'], 1);
+  assert.equal(bva['max']['expected_values']['boundary_value'], 5);
+  assert.equal(bva['max_inside']['expected_values']['boundary_value'], 4);
+  assert.equal(bva['max_outside']['expected_values']['boundary_value'], 6);
+});
+
+test('model-level data constraints are attached and typed invariants are derived', () => {
+  const artifacts = {
+    test_model_ir: { models: [{
+      id: 'TM-DATA-MODEL-CONSTRAINT', type: 'data_relation',
+      description: 'lock state',
+      entities: [{
+        name: 'lock_state',
+        fields: [{ name: 'consecutive_failures', type: 'integer', min: 0, max: 5 }],
+      }],
+      constraints: [
+        { id: 'DC-1', field: 'consecutive_failures', rule: '值域 0..5' },
+      ],
+    }] },
+  };
+  const obligations = derive_obligations(artifacts, CATALOG);
+  const data = obligations.filter((o) => o['family'] === 'data');
+  assert.equal(
+    data.some((o) => o['status'] === 'pending' && String(o['question'] ?? '').includes('缺少字段约束声明')),
+    false,
+  );
+  assert.equal(data.some((o) => o['coverage_item'] === 'consistency'), true);
 });
 
 test('performance without threshold is pending', () => {
