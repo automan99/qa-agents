@@ -4,6 +4,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ConsoleConfig } from './config.js';
 import { authHook } from './auth.js';
+import { authRoutes } from './routes/auth.js';
+import { createOAuthClient, type OAuthClient } from './oauth.js';
 import { healthRoutes } from './routes/health.js';
 import { runRoutes } from './routes/runs.js';
 import { decisionRoutes } from './routes/decisions.js';
@@ -27,6 +29,7 @@ export interface BuildServerOptions {
   workspaceStorePath?: string | null;
   rulesOverlayOverride?: string | null;
   sessions?: SessionStore;
+  oauthClient?: OAuthClient | null;
 }
 
 export function buildServer(
@@ -40,6 +43,15 @@ export function buildServer(
   const sessions = options.sessions ?? new SessionStore();
   const app = Fastify({ logger: false, trustProxy: config.trustProxy });
   app.addHook('preHandler', authHook(config, sessions));
+  app.register(async (instance) => {
+    await authRoutes(
+      instance,
+      config,
+      sessions,
+      options.oauthClient ??
+        (config.oauth ? createOAuthClient(config.oauth) : null),
+    );
+  });
   app.register(healthRoutes);
   app.register(async (instance) => {
     await runRoutes(instance, config);
