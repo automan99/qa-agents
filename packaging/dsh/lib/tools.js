@@ -257,13 +257,17 @@ export const TOOL_SPECS = [
   {
     name: 'atd_check_coverage',
     description:
-      '按测试点/用例证据与已验证豁免重新调和覆盖义务台账并计算 L2/L4 指标。',
+      '按测试点/用例证据与已验证豁免重新调和覆盖义务台账并计算 L2/L4 指标；' +
+      '默认把结果持久化为 <run_dir>/artifacts/coverage-metrics.json（artifact_type ' +
+      'coverage_metrics），并返回 JSON 摘要。',
     parameters: {
       run_dir: { type: 'string', required: true },
+      out: { type: 'string', description: '可选覆盖率产物输出路径（默认 artifacts/coverage-metrics.json）' },
       json: { type: 'boolean', description: '输出 JSON 摘要' },
     },
     buildArgs(args) {
       const argv = ['check-coverage', '--run-dir', args.run_dir]
+      pushOptional(argv, '--out', args.out)
       if (args.json === true) argv.push('--json')
       return argv
     },

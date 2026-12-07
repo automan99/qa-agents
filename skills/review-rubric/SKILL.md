@@ -18,7 +18,9 @@ G4 评审分两遍，顺序不可交换：
    - 独立产出 `review-obligations.json`；评审员义务必须全部进入台账并获得处置，
      未处置 → blocker。
 2. **第二遍：证据与九项质量评审**
-   - 读取台账、测试点、用例与证据；
+   - 第一遍义务并入台账后、第二遍开始前，必须重跑 `check-coverage` 刷新
+     `<run_dir>/artifacts/coverage-metrics.json`，使其包含第一遍合并的义务；
+   - 读取台账、测试点、用例、证据与刷新后的覆盖率产物；
    - 按 `coverage-analysis` 核对 L1–L4 与缺口；
    - 按 `test-case-quality-review` 给出九项标准结论；
    - 产出 `review-report.json`。
@@ -78,15 +80,24 @@ G4 评审分两遍，顺序不可交换：
 
 ## 覆盖评审段
 
-报告必须包含 `coverage_review`：
+报告必须包含 `coverage_review`，并以 `<run_dir>/artifacts/coverage-metrics.json` 为唯一
+覆盖率数字来源：
 
-- L1–L4 数值与分子/分母，三个 L2 指标；
+- `levels`：必须包含 L1–L4。L1/L2 必须是数值；L3/L4 是数值，或 `not_computed` 并附原因；
+- `l2_metrics`：必须同时给出 `obligation_disposition_completeness`、
+  `point_obligation_coverage`、`obligation_evidence_coverage` 三个值；
+- 所有覆盖数字必须与 `artifacts/coverage-metrics.json` 的 `metrics` 一致；不一致即 blocker；
+- L3 产品风险覆盖标注为依据 `risk-ir.json` 推导；
 - 分 family、分 risk tier 的处置表；
 - `uncovered`、`stale`、`pending`、`pending_info` 缺口；
 - 遗漏狩猎发现（`review-obligations.json` 摘要与处置状态）；
 - 豁免清单（数量、等级、剩余天数、补偿性验证）；
 - 九项质量结论；
-- 数据来源（工具输出、产物哈希）。
+- `data_sources`：必须引用 `artifacts/coverage-metrics.json`（路径与
+  `ledger_content_hash`），不得引用根目录 `check-coverage.json`。
+
+第一遍遗漏狩猎只能读 `review-input/`，不读取该覆盖率产物；第二遍才按上述要求读取
+`artifacts/coverage-metrics.json` 并核对数字。
 
 ## 发现格式
 

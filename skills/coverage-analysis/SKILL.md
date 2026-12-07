@@ -8,10 +8,15 @@ version: 2.0.0
 
 ## 输入
 
+- `<run_dir>/artifacts/coverage-metrics.json`（`check-coverage` 持久化的规范覆盖率产物，
+  含信封、`generated_at`、`ledger_artifact_id`、`ledger_content_hash`、`summary`、`gaps`
+  与 `metrics`）。**这是所有覆盖率数字的唯一来源，不再解析 stdout。**
 - `coverage-obligation-ir.json`（台账：义务、处置、summary、gaps）；
 - `test-point-ir.json`、`test-case-ir.json`（仅用于工具核对链接，不反推台账）；
-- `strategy-ir.json`、`risk-ir.json`、`coverage-waiver.json`；
-- 工具输出（`check-coverage` / `metrics`）。**以工具输出为准，不造数字。**
+- `strategy-ir.json`、`risk-ir.json`、`coverage-waiver.json`。
+
+**以 `coverage-metrics.json` 的 `metrics` 为准，不造数字。** 根目录的
+`check-coverage.json` 是历史手工 shell 重定向，不是工具输出，已废弃，不得引用。
 
 ## L1–L4 定义与公式
 
@@ -21,6 +26,18 @@ version: 2.0.0
 | L2 | 覆盖项覆盖 | 目录生成的义务是否有证据 | `covered_obligations / applicable_obligations` |
 | L3 | 风险覆盖 | 每条产品风险是否有测试证据或批准豁免 | `covered_risks / total_risks`（按等级加权） |
 | L4 | 数据/组合覆盖 | 选定强度的参数元组是否被覆盖 | `covered_tuples / selected_tuples` |
+
+### 指标来源
+
+| 指标 | 来源 |
+|---|---|
+| L1 `requirement_coverage` | `artifacts/coverage-metrics.json` 的 `metrics.requirement_coverage`，分子/分母为 `metrics.covered_requirements` / `metrics.total_requirements` |
+| 三个 L2 指标 | 同一文件：`metrics.obligation_disposition_completeness`、`metrics.point_obligation_coverage`、`metrics.obligation_evidence_coverage` |
+| L4 `tuple_coverage` | 同一文件：`metrics.tuple_coverage` |
+| L3 产品风险覆盖 | 依据 `risk-ir.json` 按等级加权推导（对应 `metrics.risk_coverage_weighted`）；报告中必须标注“L3 依据 `risk-ir.json`” |
+
+L1、三个 L2 指标与 L4 不得从台账文字、用例数量或 stdout 反推；口径冲突时以
+`coverage-metrics.json` 为准，并报告 `ledger_content_hash` 以便核对。
 
 L3 风险加权：
 
@@ -95,19 +112,24 @@ obligation_evidence_coverage =
 
 ## 规则
 
-- 覆盖率由产物 ID 和工具输出计算，不依赖文字相似度。
+- 覆盖率由产物 ID 和 `artifacts/coverage-metrics.json` 计算，不依赖文字相似度或 stdout。
 - 覆盖率为零的 P0 需求是阻塞项。
 - 孤儿项、`pending_info`、失效豁免要报告，不能隐藏。
-- 不要臆造覆盖率数字；没有工具输出时明确写“未计算”。
+- 不要臆造覆盖率数字；产物缺失或指标确实无法计算时，写 `not_computed` 并说明原因。
 - 100% 覆盖只证明测试依据被走过，不等于正确性证明或零缺陷。
 
 ## 输出
 
 面向评审员与文档装配器的 `coverage_review` 内容：
 
-- L1–L4 数值与分子/分母；
-- 三个 L2 指标；
+- `levels`：必须包含 L1–L4，每层给出数值与分子/分母；L1/L2 必须是数值，L3/L4 默认
+  数值，确实无法计算时才允许 `not_computed` 并附原因；
+- `l2_metrics`：必须同时给出 `obligation_disposition_completeness`、
+  `point_obligation_coverage`、`obligation_evidence_coverage` 三个值；
+- 明确标注 L3 产品风险覆盖依据 `risk-ir.json` 推导；
 - 分族、分 tier 处置表；
 - 缺口清单与阻塞项；
 - 豁免与残余风险摘要；
-- 明确的数据来源（工具命令/产物哈希）。
+- `data_sources`：必须引用 `artifacts/coverage-metrics.json`（路径与
+  `ledger_artifact_id` / `ledger_content_hash`）；仅当引用台账 summary 时再补
+  `coverage-obligation-ir.json`。

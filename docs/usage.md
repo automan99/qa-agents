@@ -142,7 +142,15 @@ node --import tsx tools/atd/cli.ts migrate-run --run-dir <run> [--apply]
   义务 ID 稳定（`COB-<FAMILY>-<hash12>`），同一输入的义务与顺序可复现；谓词适用但来源
   缺形状时生成 `pending_info`，不静默跳过。
 - 测试点与用例必须引用 `coverage_obligation_ids` 并附 `coverage_evidence`。
-  `check-coverage` 是覆盖率、处置计数和 stale 状态的唯一来源。
+  `check-coverage` 是覆盖率、处置计数和 stale 状态的唯一来源；它默认把结果持久化为
+  `<run_dir>/artifacts/coverage-metrics.json`（`artifact_type: coverage_metrics`，带信封、
+  `summary`、`gaps` 与 `metrics`）。
+- **`artifacts/coverage-metrics.json` 是 `coverage_review` 与文档装配的唯一覆盖率来源**：
+  L1 `requirement_coverage`、三个 L2 指标、L4 `tuple_coverage` 都取自该文件的 `metrics`；
+  L3 产品风险覆盖从 `risk-ir.json` 推导。评审员第二遍读取该产物，不解析 stdout。
+- 根目录的 `check-coverage.json` 是历史手工 shell 重定向（`check-coverage > check-coverage.json`），
+  不是工具输出，**已废弃**；不要写入、引用或在文档中要求它。传 `--out <path>` 可显式指定
+  覆盖率产物路径。
 - 处置只有 `covered`、`point_covered`、`not_applicable`、`pending`、`waived`；
   未解释的 `uncovered`、HIGH/CRITICAL 的 pending 或缺少证据都会阻塞 G3/G4。
 
@@ -326,8 +334,8 @@ TP 回调地址：`${ATD_CONSOLE_PUBLIC_URL}/api/auth/callback`。`ATD_LEDGER_KE
 
 1. 控制台「运行详情 → 豁免」生成一次性链接；CRITICAL 生成两条，发给两位负责人。
 2. 负责人打开 `/waiver/<token>`，扫码登录 TP 后确认；控制台记录身份并签名。
-3. 控制台自动执行 `check-coverage` 和 `check-gate --gate G4`；A8 评审刷新后
-   watcher 会自动重跑这两步。
+3. 控制台自动执行 `check-coverage` 和 `check-gate --gate G4`；`check-coverage` 刷新
+   `artifacts/coverage-metrics.json`，A8 评审刷新后 watcher 会自动重跑这两步。
 4. Agent 本机用后台任务等待事件：
 
 ```bash

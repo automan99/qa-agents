@@ -31,6 +31,7 @@ agent:
       - coverage_obligation_ir
       - coverage_disposition_ir
       - coverage_waiver
+      - coverage_metrics
     exclude:
       - full_conversation
       - designer_rationale

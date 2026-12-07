@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "coverage-metrics.schema.json",
+  "allOf": [
+    { "$ref": "artifact-envelope.schema.json" },
+    {
+      "type": "object",
+      "required": [
+        "generated_at",
+        "ledger_artifact_id",
+        "ledger_content_hash",
+        "summary",
+        "metrics",
+        "gaps"
+      ],
+      "properties": {
+        "artifact_type": { "const": "coverage_metrics" },
+        "generated_at": { "type": "string", "minLength": 1 },
+        "ledger_artifact_id": { "type": "string", "minLength": 1 },
+        "ledger_content_hash": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "summary": { "type": "object" },
+        "metrics": { "$ref": "#/$defs/metrics" },
+        "gaps": {
+          "type": "array",
+          "items": { "type": "object" }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "ratio": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "metrics": {
+      "type": "object",
+      "required": [
+        "obligation_total",
+        "obligation_disposition_completeness",
+        "point_obligation_coverage",
+        "obligation_evidence_coverage",
+        "tuple_coverage",
+        "risk_coverage_weighted",
+        "requirement_coverage",
+        "covered_requirements",
+        "total_requirements",
+        "acceptance_criteria_coverage",
+        "by_family",
+        "by_risk_tier",
+        "stale"
+      ],
+      "properties": {
+        "obligation_total": { "$ref": "#/$defs/count" },
+        "obligation_disposition_completeness": { "$ref": "#/$defs/ratio" },
+        "point_obligation_coverage": { "$ref": "#/$defs/ratio" },
+        "obligation_evidence_coverage": { "$ref": "#/$defs/ratio" },
+        "tuple_coverage": { "$ref": "#/$defs/ratio" },
+        "risk_coverage_weighted": { "$ref": "#/$defs/ratio" },
+        "requirement_coverage": { "$ref": "#/$defs/ratio" },
+        "covered_requirements": { "$ref": "#/$defs/count" },
+        "total_requirements": { "$ref": "#/$defs/count" },
+        "acceptance_criteria_coverage": { "$ref": "#/$defs/ratio" },
+        "by_family": { "type": "object" },
+        "by_risk_tier": { "type": "object" },
+        "stale": { "$ref": "#/$defs/count" }
+      },
+      "additionalProperties": true
+    }
+  }
+}

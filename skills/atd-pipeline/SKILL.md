@@ -36,7 +36,12 @@ version: 1.0.0
   `coverage-obligation-ir.json`；代理只读，不得编辑或反推台账。
 - 每条义务只能有 `covered`、`point_covered`、`not_applicable`、`pending`、`waived`
   之一；沉默、跳过或未解释的 `uncovered` 都会阻塞 G3/G4。
-- `atd_check_coverage` 是覆盖率与处置计数的唯一来源；代理不得自报数字。
+- `atd_check_coverage` 是覆盖率与处置计数的唯一来源；它把结果持久化为
+  `<run_dir>/artifacts/coverage-metrics.json`（`artifact_type: coverage_metrics`，含信封、
+  `summary`、`gaps` 与 `metrics`）。代理不得自报数字，也不得引用根目录手工重定向的
+  `check-coverage.json`。
+- 独立评审第二遍读取 `artifacts/coverage-metrics.json` 核对 L1–L4 与三个 L2 指标；
+  第一遍遗漏狩猎只能读 `review-input/`，不得读取该覆盖率产物。
 - N/A/pending 提议写入 `coverage-disposition-ir.json`；HIGH/CRITICAL 的 N/A 必须
   走人工豁免。
 - 豁免只能通过独立授权进程中的 `node --import tsx tools/atd/cli.ts approve-waiver` 批准；
@@ -130,7 +135,9 @@ version: 1.0.0
      `review-input/` 推导 `review-obligations.json`，与剩余 A6 分块并行；全部分块完成后才
      串行执行 `atd_review_obligations` 并入台账、合并风险、`atd_merge_cases`、
      `atd_validate` 和 `atd_build_traceability`，不得边产出边写台账。
-   - 独立评审第二遍：评审员按九项标准与证据输出 `review-report.json` → G4。
+   - 独立评审第二遍：第一遍义务并入台账后先重跑 `atd_check_coverage` 刷新
+     `artifacts/coverage-metrics.json`，再让评审员按九项标准与证据输出
+     `review-report.json` → G4。不刷新就会读到未包含第一遍义务的旧产物。
      G4 失败最多修复两轮；HIGH/CRITICAL 的 N/A 只能转人工豁免。
    - 文档装配器 → `atd_render_doc` → G5。
 5. 若仍有需要人工豁免的 HIGH/CRITICAL N/A，在独立的人类/授权进程中使用
@@ -165,7 +172,8 @@ version: 1.0.0
 
 - 每条需求和规则都需要来源引用。
 - 绝不臆造阈值、角色、数据或预期结果。
-- 覆盖率与义务处置只由 `atd_check_coverage` / 台账产生；代理不得自报覆盖率。
+- 覆盖率与义务处置只由 `atd_check_coverage`（产物 `<run_dir>/artifacts/coverage-metrics.json`）
+  与台账产生；代理不得自报覆盖率。
 - 每条义务都必须有合法处置；不得跳过、静默 N/A 或删除来源对象来降低分母。
 - 独立评审员第一遍只能读净化后的 `review-input/`；不得读取测试点、用例、台账、
   处置提议或草稿评审报告。发现泄漏立即停止并报告 `independence_violation`。

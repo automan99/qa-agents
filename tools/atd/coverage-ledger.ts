@@ -676,6 +676,7 @@ export const REVIEW_INPUT_EXCLUDED_TYPES = [
   'coverage_obligation_ir',
   'coverage_disposition_ir',
   'coverage_waiver',
+  'coverage_metrics',
   'review_report',
   'review_obligations',
 ];

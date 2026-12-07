@@ -41,7 +41,7 @@ test('agent tool allowlists', async (t) => {
   const out = await build('claude-code', t);
   const root = join(out, 'claude-code', 'agents');
   const reviewer = readFileSync(join(root, 'independent-reviewer.md'), 'utf8');
-  assert.ok(reviewer.includes('tools: Read, Write\n'));
+  assert.ok(reviewer.includes('tools: Read, Write, Glob\n'));
   const retriever = readFileSync(join(root, 'experience-retriever.md'), 'utf8');
   assert.ok(retriever.includes('Grep'));
   assert.ok(retriever.includes('Glob'));

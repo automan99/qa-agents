@@ -14,7 +14,7 @@
   "created_by": "reference-v2",
   "created_at": "2026-12-05T00:00:00Z",
   "version": 1,
-  "content_hash": "sha256:62f79e4410cfddad6efbfe9e960d186d4d468c00e1948a84e781554a8e0d5d55",
+  "content_hash": "sha256:6572611cca5ee953af70df77ebf12b19ddbacfd67e0bf36b2b14118bc8b26235",
   "status": "draft",
   "quality_status": "passed",
   "lineage": [],
@@ -47,6 +47,58 @@
     "stale": 0,
     "notes": [
       "全部 12 条覆盖义务均有匹配 expected_values 的用例证据。"
+    ],
+    "levels": {
+      "L1": {
+        "value": 1,
+        "numerator": 1,
+        "denominator": 1,
+        "source": "artifacts/coverage-metrics.json#metrics.requirement_coverage"
+      },
+      "L2": {
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12,
+        "source": "artifacts/coverage-metrics.json#metrics.obligation_evidence_coverage"
+      },
+      "L3": {
+        "value": null,
+        "status": "not_computed",
+        "reason": "golden reference has no risk-ir.json; product-risk coverage not computed"
+      },
+      "L4": {
+        "value": 1,
+        "numerator": 1,
+        "denominator": 1,
+        "source": "artifacts/coverage-metrics.json#metrics.tuple_coverage"
+      }
+    },
+    "l2_metrics": {
+      "obligation_disposition_completeness": {
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12
+      },
+      "point_obligation_coverage": {
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12
+      },
+      "obligation_evidence_coverage": {
+        "value": 1,
+        "numerator": 12,
+        "denominator": 12
+      }
+    },
+    "data_sources": [
+      {
+        "artifact": "coverage-metrics.json",
+        "content_hash": "sha256:9d234da23ba35f96e9e9133cca42342ebffbc8288c631eea6274f2ecc2900100"
+      },
+      {
+        "artifact": "coverage-obligation-ir.json",
+        "content_hash": "sha256:0a6a6550b387afc8e39f8499cee4345847591dc1e2527cefd292e8b7789de515"
+      }
     ]
   }
 }

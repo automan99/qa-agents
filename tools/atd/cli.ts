@@ -144,6 +144,7 @@ import {
 } from './lifecycle.js';
 import { mapLegacyCases } from './legacy_map.js';
 import { LockTimeout, runLock } from './locking.js';
+import { compute_design_metrics } from './metrics.js';
 import { merge_case_irs, merge_test_point_irs } from './merge.js';
 import {
   buildMethodSelection,
@@ -383,6 +384,7 @@ function _cmd_revalidate_coverage(args: Args): number {
     json: pyOr(args.json, false),
     catalog: null,
     allow_uncovered: pyOr(args.allow_uncovered, false),
+    out: args.out,
   });
 }
 
@@ -490,19 +492,79 @@ function _cmd_check_coverage(args: Args): number {
     verified_waivers: verifiedWaivers,
     source_hashes: sourceHashes,
   });
+  const run = _load_run_json(runDir);
+  const generatedAt = _run_created_at(runDir);
   const artifact = _build_coverage_artifact(
-    _load_run_json(runDir),
+    run,
     context['ledger'] as Obj,
     existing,
-    _run_created_at(runDir),
+    generatedAt,
   );
   writeJsonAtomic(
     join(runDir, 'artifacts', 'coverage-obligation-ir.json'),
     artifact,
   );
 
+  // 持久化覆盖指标产物：独立评审子代理只有 Read/Write，无法运行 CLI
+  // 读取 stdout，因此把 metrics 落盘为可引用的真实产物。
+  const traceability = build_traceability(artifacts);
+  const designMetrics = compute_design_metrics(artifacts, traceability);
+  const traceRequirementCoverage = (traceability['coverage'] as Obj)[
+    'requirements'
+  ] as Obj;
+  const runId = pyStr(pyOr(run['run_id'], 'RUN'));
+  const ledgerArtifactId = artifact['artifact_id'];
+  const ledgerContentHash = artifact['content_hash'];
+  // 经过 JSON 往返去掉 Python float 标记：写盘后重新读回时标记不存在，
+  // 若保留标记会导致 content_hash 无法在 round-trip 后复验。
+  const plainSummary = JSON.parse(
+    JSON.stringify(artifact['summary'] ?? {}),
+  ) as Obj;
+  const plainMetrics = JSON.parse(
+    JSON.stringify(context['metrics'] ?? {}),
+  ) as Obj;
+  const metricsArtifact: Obj = {
+    artifact_id: `COV-METRICS-${runId}`,
+    artifact_type: 'coverage_metrics',
+    schema_version: '1.0',
+    project_id: pyStr(pyOr(run['project_id'], 'UNKNOWN')),
+    task_id: pyStr(pyOr(run['task_id'], runId)),
+    source_refs: [
+      {
+        artifact: 'coverage-obligation-ir.json',
+        artifact_id: ledgerArtifactId,
+        content_hash: ledgerContentHash,
+      },
+    ],
+    created_by: 'atd-tool-plane',
+    created_at: generatedAt,
+    version: 1,
+    status: 'draft',
+    quality_status: 'pending',
+    lineage: [],
+    supersedes: null,
+    generated_at: generatedAt,
+    ledger_artifact_id: ledgerArtifactId,
+    ledger_content_hash: ledgerContentHash,
+    summary: plainSummary,
+    metrics: {
+      ...plainMetrics,
+      requirement_coverage: designMetrics['requirement_coverage'],
+      covered_requirements: traceRequirementCoverage['covered'],
+      total_requirements: traceRequirementCoverage['total'],
+      acceptance_criteria_coverage:
+        designMetrics['acceptance_criteria_coverage'],
+    },
+    gaps: context['gaps'],
+  };
+  sealArtifact(metricsArtifact);
+  const metricsOutput = args.out
+    ? String(args.out)
+    : join(runDir, 'artifacts', 'coverage-metrics.json');
+  writeJsonAtomic(metricsOutput, metricsArtifact);
+
   const summary = artifact['summary'] as Obj;
-  const metrics = context['metrics'] as Obj;
+  const metrics = metricsArtifact['metrics'] as Obj;
   if (args.json) {
     console.log(
       pyJsonDumps(
@@ -4538,6 +4600,7 @@ const COMMANDS: CliCommand[] = [
     options: [
       opt('run-dir', { required: true }),
       opt('json', { kind: 'flag' }),
+      opt('out'),
       opt('allow-uncovered', {
         kind: 'flag',
         aliases: ['pre-design'],
@@ -4553,6 +4616,7 @@ const COMMANDS: CliCommand[] = [
       opt('run-dir', { required: true }),
       opt('baseline-dir'),
       opt('json', { kind: 'flag' }),
+      opt('out'),
       opt('allow-uncovered', {
         kind: 'flag',
         aliases: ['pre-design'],
