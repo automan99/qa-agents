@@ -1151,6 +1151,14 @@ function _review_merge_signature(
       const parts = [`exception:${operation}`];
       const failureMode = _targetValue(value, ['failure_mode']).value;
       if (failureMode !== null) parts.push(`failure_mode=${failureMode}`);
+      // 目录的 exception 义务以同一 rule/requirement 上的多条自由文本 exception
+      // 区分；若不把文本纳入判别串，同一主对象下的不同 exception 会得到相同
+      // merge key，导致去重候选混淆。义务 ID 已由 typed_target_key 纳入文本，
+      // 这里让 merge key 与 ID 的口径保持一致。
+      const exceptionText = _optionalValue(value, 'exception');
+      if (exceptionText !== null) {
+        parts.push(`exception_text=${_normalizedMergeText(exceptionText)}`);
+      }
       core = parts.join('|');
       mergeable = true;
     }
