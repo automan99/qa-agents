@@ -116,6 +116,7 @@ test('registry declares decision tools', () => {
     'atd_answer_decision',
     'atd_get_decision',
     'atd_list_decisions',
+    'atd_wait_for_decisions',
     'atd_consume_decision',
     'atd_cancel_decision',
   ]) {

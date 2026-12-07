@@ -87,7 +87,18 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" ask-decision \
   --dedupe-key "C2:change-ir:CHG-001" --json
 ```
 
-在对话里用文本列出问题与选项，等待用户回答。回答后记录：
+在对话里用文本列出问题与选项，然后用宿主后台任务等待这些决策并结束本轮。
+多个决策时先用 `list-decisions --status open --json` 收集本轮创建的全部 ID：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" wait-for-decisions \
+  --run-dir "<run_dir>" --ids "<decision_id_1>,<decision_id_2>" \
+  --timeout 3600 --json
+```
+
+命令在指定决策全部回答/取消/过期后退出，宿主会重新调用你；不要轮询。
+用户也可能直接在会话回答，此时用 `answer-decision --via cli` 记录，后台等待同样会退出。
+宿主不支持后台任务时，让用户回答后回会话说“继续”。用户在会话回答后记录：
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" answer-decision \

@@ -108,7 +108,7 @@ import type {
 import { EVENT_KINDS, emitEvent } from './events.js';
 import { analyzeExecutionFlakes } from './flake.js';
 import { checkGate } from './gate.js';
-import { waitForEvent, waitForGate } from './wait.js';
+import { waitForDecisions, waitForEvent, waitForGate } from './wait.js';
 import {
   ReviewError,
   cancelReview,
@@ -4294,6 +4294,52 @@ async function _cmd_wait_for_event(args: Args): Promise<number> {
   return result.status === 'matched' ? 0 : 2;
 }
 
+async function _cmd_wait_for_decisions(args: Args): Promise<number> {
+  const runDir = String(args.run_dir);
+  const ids = String(args.ids ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  if (ids.length === 0) {
+    console.error('wait-for-decisions：--ids 至少需要一个决策 ID');
+    return 2;
+  }
+  const timeoutSeconds = Number(args.timeout ?? 3600);
+  const pollMs = Number(args.poll_ms ?? 1000);
+  if (
+    !Number.isFinite(timeoutSeconds) ||
+    timeoutSeconds <= 0 ||
+    !Number.isFinite(pollMs) ||
+    pollMs <= 0
+  ) {
+    console.error('wait-for-decisions：--timeout 和 --poll-ms 必须是正数');
+    return 2;
+  }
+  try {
+    const result = await waitForDecisions({
+      runDir,
+      ids,
+      timeoutMs: timeoutSeconds * 1000,
+      pollMs,
+    });
+    if (args.json) {
+      console.log(pyJsonDumps(result, { indent: 2 }));
+    } else if (result.status === 'resolved') {
+      console.log(
+        `resolved: ${result.decisions
+          .map((item) => `${item.decision_id}=${item.status}`)
+          .join(' ')}`,
+      );
+    } else {
+      console.log('timeout');
+    }
+    return result.status === 'resolved' ? 0 : 2;
+  } catch (error) {
+    console.error(`wait-for-decisions：${errText(error)}`);
+    return 1;
+  }
+}
+
 async function _cmd_wait_for_gate(args: Args): Promise<number> {
   const runDir = String(args.run_dir);
   const timeoutSeconds = Number(args.timeout ?? 3600);
@@ -4522,6 +4568,18 @@ const COMMANDS: CliCommand[] = [
       opt('run-dir', { required: true }),
       opt('event', { required: true }),
       opt('waiver-id'),
+      opt('timeout', { kind: 'int', default: 3600 }),
+      opt('poll-ms', { kind: 'int', default: 1000 }),
+      opt('json', { kind: 'flag' }),
+    ],
+  },
+  {
+    name: 'wait-for-decisions',
+    help: '等待指定的决策全部回答/取消/过期（只读）',
+    run: _cmd_wait_for_decisions,
+    options: [
+      opt('run-dir', { required: true }),
+      opt('ids', { required: true }),
       opt('timeout', { kind: 'int', default: 3600 }),
       opt('poll-ms', { kind: 'int', default: 1000 }),
       opt('json', { kind: 'flag' }),

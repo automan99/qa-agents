@@ -7,7 +7,8 @@ import {
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { waitForEvent, waitForGate } from '../wait.js';
+import { answerDecision, askDecision } from '../decisions.js';
+import { waitForDecisions, waitForEvent, waitForGate } from '../wait.js';
 import { runCli, tempDir } from './helpers.js';
 
 async function fixture(t: {
@@ -16,7 +17,36 @@ async function fixture(t: {
   const temp = await tempDir(t);
   mkdirSync(join(temp.path, 'logs'), { recursive: true });
   mkdirSync(join(temp.path, 'gates'), { recursive: true });
+  writeFileSync(
+    join(temp.path, 'run.json'),
+    JSON.stringify({ run_id: 'RUN-1', project_id: 'p' }),
+  );
   return temp.path;
+}
+
+function ask(
+  runDir: string,
+  id: string,
+): ReturnType<typeof askDecision> {
+  return askDecision(runDir, {
+    id,
+    phase: 'A1',
+    kind: 'confirm',
+    question: '继续吗？',
+    options: [{ id: 'yes', label: '是' }],
+  });
+}
+
+function answer(runDir: string, id: string): void {
+  const result = answerDecision(runDir, id, {
+    optionId: 'yes',
+    via: 'cli',
+  });
+  assert.equal(result.ok, true);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 test('wait-for-event returns immediately when the event already exists', async (t) => {
@@ -129,4 +159,103 @@ test('wait-for-event CLI exits 2 on timeout and 0 on match', async (t) => {
   ]);
   assert.equal(matched.status, 0, matched.stderr);
   assert.equal(JSON.parse(matched.stdout).status, 'matched');
+});
+
+test('wait-for-decisions returns immediately when every decision is answered', async (t) => {
+  const runDir = await fixture(t);
+  ask(runDir, 'DEC-A');
+  ask(runDir, 'DEC-B');
+  answer(runDir, 'DEC-A');
+  answer(runDir, 'DEC-B');
+  const result = await waitForDecisions({
+    runDir,
+    ids: ['DEC-A', 'DEC-B'],
+    timeoutMs: 500,
+  });
+  assert.equal(result.status, 'resolved');
+  assert.deepEqual(
+    result.status === 'resolved'
+      ? result.decisions.map((item) => item.status)
+      : [],
+    ['answered', 'answered'],
+  );
+});
+
+test('wait-for-decisions wakes only after all decisions are answered', async (t) => {
+  const runDir = await fixture(t);
+  ask(runDir, 'DEC-A');
+  ask(runDir, 'DEC-B');
+  const pending = waitForDecisions({
+    runDir,
+    ids: ['DEC-A', 'DEC-B'],
+    timeoutMs: 2000,
+    pollMs: 10,
+  });
+  setTimeout(() => answer(runDir, 'DEC-A'), 20);
+  const first = await Promise.race([
+    pending.then(() => 'resolved'),
+    delay(200).then(() => 'still-waiting'),
+  ]);
+  assert.equal(first, 'still-waiting');
+  answer(runDir, 'DEC-B');
+  assert.equal((await pending).status, 'resolved');
+});
+
+test('wait-for-decisions times out while a decision stays open', async (t) => {
+  const runDir = await fixture(t);
+  ask(runDir, 'DEC-A');
+  const result = await waitForDecisions({
+    runDir,
+    ids: ['DEC-A'],
+    timeoutMs: 50,
+    pollMs: 10,
+  });
+  assert.equal(result.status, 'timeout');
+});
+
+test('wait-for-decisions rejects unknown decision ids', async (t) => {
+  const runDir = await fixture(t);
+  ask(runDir, 'DEC-A');
+  await assert.rejects(
+    waitForDecisions({
+      runDir,
+      ids: ['DEC-A', 'DEC-MISSING'],
+      timeoutMs: 500,
+      pollMs: 10,
+    }),
+    /未知决策/,
+  );
+});
+
+test('wait-for-decisions CLI exits 2 on timeout and 0 when resolved', async (t) => {
+  const runDir = await fixture(t);
+  ask(runDir, 'DEC-A');
+  const timedOut = await runCli([
+    'wait-for-decisions',
+    '--run-dir',
+    runDir,
+    '--ids',
+    'DEC-A',
+    '--timeout',
+    '1',
+    '--poll-ms',
+    '20',
+    '--json',
+  ]);
+  assert.equal(timedOut.status, 2, timedOut.stderr);
+  assert.equal(JSON.parse(timedOut.stdout).status, 'timeout');
+
+  answer(runDir, 'DEC-A');
+  const resolved = await runCli([
+    'wait-for-decisions',
+    '--run-dir',
+    runDir,
+    '--ids',
+    'DEC-A',
+    '--timeout',
+    '5',
+    '--json',
+  ]);
+  assert.equal(resolved.status, 0, resolved.stderr);
+  assert.equal(JSON.parse(resolved.stdout).status, 'resolved');
 });

@@ -193,11 +193,17 @@ node --import tsx tools/atd/cli.ts run-status --run-dir <run> --json
 ```bash
 node --import tsx tools/atd/cli.ts ask-decision --run-dir <run> --phase A1 --kind choose \
   --question "退款时限？" --option "7d=7 天" --option "15d=15 天" --json
+node --import tsx tools/atd/cli.ts wait-for-decisions --run-dir <run> \
+  --ids <decision_id_1>,<decision_id_2> --timeout 3600 --json
 node --import tsx tools/atd/cli.ts list-decisions --run-dir <run> --status open --json
 node --import tsx tools/atd/cli.ts answer-decision --run-dir <run> --id <decision_id> \
   --option-id 7d --via cli --json
 ```
 
+- 代理创建阻塞决策后，用后台任务运行 `wait-for-decisions` 并结束本轮；指定决策全部
+  回答/取消/过期时命令退出 0，宿主会重新调用代理。超时退出 2，未知 ID 退出 1。
+- 控制台回答依赖控制台进程与会话的连通性，跨会话或宿主不支持后台任务时可能无法唤醒；
+  以 `wait-for-decisions` 的落盘结果为准，用户也可以在回答后回会话说“继续”。
 - `answer-decision` 只接受 `--via cli` 或 `--via console`；代理不得自答。
 - 决策记录写入 `<run>/decisions/<id>.json`；创建和回答都追加审计事件。
 - 回答不改变门禁结论；门禁仍由 `check-gate` 计算，waiver 仍由独立进程批准。

@@ -81,7 +81,7 @@ Claude Code / DSH / 本地 Web 控制台
 | DeepSeek Harness (DSH) | Cordis 插件包 | `atd_*` 工具与分段工作流 |
 | 本地浏览器 | Web 控制台 | `/atd-test-design:console` 或 `atd_console` |
 
-DSH 插件当前注册 86 个工具、8 个工作流工具、71 个技能和 2 个 pre-tool-use hook。
+DSH 插件当前注册 87 个工具、8 个工作流工具、71 个技能和 2 个 pre-tool-use hook。
 
 ## 快速开始
 
@@ -207,7 +207,8 @@ full/incremental 范围，`set-assurance-scope` 设置 `assurance_scope`（assur
 通过后进入 `awaiting_review`，由人在控制台批注或确认后继续；代理只返工被标记的条目。
 
 需要澄清或选择时，编排层用 `ask-decision` 创建决策；答案通过 `answer-decision` 记录
-（只接受 `--via cli` 或 `--via console`，两边先答先赢，代理不得自答）。
+（只接受 `--via cli` 或 `--via console`，两边先答先赢，代理不得自答）。创建阻塞决策后，
+代理用 `wait-for-decisions` 后台等待落盘结果，而不是依赖控制台唤醒当前会话。
 
 详细配置、阶段表与命令见 [`docs/usage.md#进度决策与人工评审`](docs/usage.md#进度决策与人工评审)。
 
