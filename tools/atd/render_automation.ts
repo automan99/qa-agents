@@ -94,7 +94,10 @@ function _publishRecord(artifacts: Obj): Obj | null {
 }
 
 function _published(record: Obj): boolean {
-  return record['status'] === 'published' && record['dry_run'] === false;
+  if (record['status'] !== 'published') return false;
+  // 新 publish_record 带布尔 dry_run；旧 publish_record_ir 只有 applied。
+  if (typeof record['dry_run'] === 'boolean') return record['dry_run'] === false;
+  return record['applied'] === true;
 }
 
 function _readBaseline(baselineDir: string | null | undefined): {

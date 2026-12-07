@@ -166,11 +166,12 @@ test('baseline manifest read failure does not throw', () => {
   }
 });
 
-test('falls back to legacy publish_record_ir and keeps published status explicit', () => {
+test('legacy publish_record_ir uses applied to derive published status', () => {
   const artifacts = makeArtifacts();
   delete artifacts.publish_record;
   artifacts.publish_record_ir = {
     status: 'published',
+    applied: true,
     target_root: 'target',
     files: [],
     baseline_id: 'BASE-OLD',
@@ -180,7 +181,22 @@ test('falls back to legacy publish_record_ir and keeps published status explicit
 
   assert.ok(document.includes('BASE-OLD'));
   assert.ok(document.includes('published'));
-  // 旧记录没有 dry_run=false，不能推导“已发布”。
+  assert.ok(document.includes('已发布：是'));
+});
+
+test('legacy publish_record_ir with applied=false is not published', () => {
+  const artifacts = makeArtifacts();
+  delete artifacts.publish_record;
+  artifacts.publish_record_ir = {
+    status: 'published',
+    applied: false,
+    target_root: 'target',
+    files: [],
+    baseline_id: 'BASE-OLD',
+  };
+
+  const document = render_automation_document(artifacts);
+
   assert.ok(document.includes('已发布：否'));
 });
 
