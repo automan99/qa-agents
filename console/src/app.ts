@@ -25,6 +25,7 @@ import { WorkspaceManager } from './workspaces.js';
 import { HttpError } from './errors.js';
 import { SessionStore } from './sessions.js';
 import { KeyedLock } from './keyedLock.js';
+import { GateWatcher } from './gateWatcher.js';
 import { WaiverApprovalStore } from './waiverApprovals.js';
 import { WaiverLinkStore } from './waiverLinks.js';
 import { WaiverService } from './waiverService.js';
@@ -40,6 +41,7 @@ export interface BuildServerOptions {
   sessions?: SessionStore;
   oauthClient?: OAuthClient | null;
   waiverInvoke?: WaiverToolInvoker;
+  gateWatcher?: GateWatcher;
 }
 
 export function buildServer(
@@ -55,15 +57,23 @@ export function buildServer(
   const approvals = new WaiverApprovalStore(config.stateDir);
   const waiverInvoke =
     options.waiverInvoke ?? createWaiverToolInvoker(config);
+  const gateWatcher =
+    options.gateWatcher ??
+    new GateWatcher({ config, invoke: waiverInvoke });
   const waiverService = new WaiverService({
     config,
     links,
     approvals,
     lock: new KeyedLock(),
     invoke: waiverInvoke,
+    onSigned: (runDir) => gateWatcher.register(runDir),
   });
   const app = Fastify({ logger: false, trustProxy: config.trustProxy });
   app.addHook('preHandler', authHook(config, sessions));
+  gateWatcher.start();
+  app.addHook('onClose', async () => {
+    gateWatcher.stopAll();
+  });
   app.register(async (instance) => {
     await authRoutes(
       instance,
