@@ -379,9 +379,16 @@ test('review obligations cli merges and audits', async (t) => {
     join(run, 'artifacts', 'coverage-obligation-ir.json'),
   )) as Record<string, any>;
   const row = merged['obligations'][0] as Record<string, any>;
-  assert.equal(row['obligation_id'], 'COB-REV-1');
+  assert.match(row['obligation_id'], /^COB-BOUNDARY-[0-9a-f]{12}$/);
+  assert.equal(row['reviewer_obligation_id'], 'COB-REV-1');
   assert.equal(row['origin'], 'reviewer');
   assert.equal(row['status'], 'uncovered');
+  const reviewArtifact = (await readJson(
+    join(run, 'artifacts', 'review-obligations.json'),
+  )) as Record<string, any>;
+  assert.equal(reviewArtifact['obligations'][0]['obligation_id'], row['obligation_id']);
+  assert.equal(reviewArtifact['obligations'][0]['reviewer_obligation_id'], 'COB-REV-1');
+  assert.equal(reviewArtifact['merge_stats']['added'], 1);
   const audit = readFileSync(join(run, 'logs', 'audit.jsonl'), 'utf8');
   assert.ok(audit.includes('review_obligations_merged'));
 });

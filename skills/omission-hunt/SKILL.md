@@ -42,7 +42,8 @@ version: 2.0.0
 
 ## 流程
 
-1. **确认输入清单**：记录实际读取的文件与 SHA-256；所有输入必须位于
+1. **确认输入清单**：从 `review-input/manifest.json` 记录实际读取的文件与来源
+   SHA-256（评审员不自行计算哈希）；所有输入必须位于
    `review-input/`，确认不含禁止文件，也不直接读取仓库其他路径。
 2. **枚举来源对象**：需求、验收标准、业务规则、接口 operation、状态模型、
    角色/权限、数据实体、事件契约、时间字段、文件字段、非功能声明、风险。
@@ -65,15 +66,39 @@ version: 2.0.0
    （`*_MISSING`），不要猜测具体阈值、状态或错误码。
 7. **输出审查清单**：列出读过的文件、遗漏风险、无法判断项与建议的处置方式。
 
-`obligation_id` 由评审员按与工具相同的稳定公式从 `target | dimension_id |
-coverage_item` 计算：
+### `obligation_id` 与 `canonical_key`
 
-```text
-COB-<FAMILY>-<sha256(typed_target_key | dimension_id | coverage_item)[:12]>
-```
+评审员**不计算 SHA-256**，也不负责生成最终的 `obligation_id`。规范义务 ID、排序与去重
+由工具平面独占。评审员只需：
 
-评审员**不得**从设计侧台账复制 ID，也不得读取台账来“对齐”；工具合并时按
-`obligation_id` 与 `target` 去重，发现冲突即报告。
+- 写一个可读的占位 `obligation_id`（例如 `COB-PERM-placeholder-01`），便于本遍引用与
+  人工阅读；它**不需要**是 12 位十六进制摘要。
+- **必须**让 `target` 使用下方的规范形状，并携带能区分实例的判别字段。
+- 尽量写 `canonical_key`（可选提示），格式为
+  `typed_target_key|dimension_id|coverage_item` 形式的字符串。它只是给工具的对照提示，
+  不要求与最终 ID 的计算结果逐字一致。
+
+工具合并时会重新计算规范 `obligation_id`
+（`COB-<FAMILY>-<sha256(typed_target_key | dimension_id | coverage_item)[:12]>`），
+并按 canonical key 去重、检测冲突。评审员**不得**从设计侧台账复制 ID，也不得读取
+台账来“对齐” ID；同一 canonical key 对应不同来源对象时，应如实输出，让工具报告冲突。
+
+规范 `target` 形状：
+
+| family | 规范形状 |
+|---|---|
+| requirement | `{"type":"requirement","id":"REQ-..."}`，可选 `field` |
+| acceptance_criterion | `{"type":"acceptance_criterion","id":"REQ-...","index":0}`，可选 `acceptance_criterion` 文本 |
+| business_rule | `{"type":"business_rule","id":"BR-..."}` |
+| decision | `{"type":"decision","id":"TM-...","rule":"R-DT-..."}` |
+| permission | `{"type":"permission","id":"TM-...","role":"...","action":"...","owner":"..."}` |
+| state | `{"type":"state","id":"TM-...","from":"...","to":"...","event":"..."}` |
+| data | `{"type":"data","id":"ENTITY-..."}`，可选 `field`、`constraint` |
+| interface | `{"type":"interface","id":"..."}` |
+
+每个 family 原有的判别字段（决策条件向量、接口响应状态码、边界条件等）继续保留在
+`target` 内，不要压进 `coverage_item`。工具为兼容历史产物也接受 `requirement_id`、
+`rule_id` 等别名，但新输出应使用上表的 `type`/`id` 规范形状，并尽量附上 `canonical_key`。
 
 ## 输出 `review-obligations.json`
 
@@ -83,12 +108,14 @@ COB-<FAMILY>-<sha256(typed_target_key | dimension_id | coverage_item)[:12]>
   "schema_version": "1.0",
   "source_refs": [{"path": "review-input/requirement-ir.json", "sha256": "..."}],
   "obligations": [{
-    "obligation_id": "COB-PERM-7a1b2c3d4e5f",
+    "obligation_id": "COB-PERM-placeholder-01",
     "family": "permission",
     "dimension_id": "OWNERSHIP",
     "coverage_item": "other_user_resource",
     "technique": "permission-matrix",
-    "target": {"role": "ROLE-CLERK", "action": "cancelOrder", "owner": "other"},
+    "target": {"type": "permission", "id": "TM-ORDER",
+               "role": "ROLE-CLERK", "action": "cancelOrder", "owner": "other"},
+    "canonical_key": "permission:TM-ORDER|action=cancelOrder|owner=other|role=ROLE-CLERK|OWNERSHIP|other_user_resource",
     "risk_level": "HIGH",
     "required_evidence": [{"field": "role"}, {"field": "action"},
                           {"field": "owner"}, {"field": "expected_result"}],
@@ -106,14 +133,14 @@ COB-<FAMILY>-<sha256(typed_target_key | dimension_id | coverage_item)[:12]>
 
 ## 自检清单
 
-- [ ] 我只看过允许清单内的输入，并记录了 SHA-256。
+- [ ] 我只看过允许清单内的输入，并从 manifest 记录了来源 SHA-256。
 - [ ] 我没有读取台账、测试点、用例、处置提议或豁免。
 - [ ] 我为每个来源对象检查了适用谓词，而不是只挑显眼功能。
-- [ ] 每条义务都有可用于复算 ID 的 `target` 与来源引用。
+- [ ] 每条义务都有规范形状的 `target`、`canonical_key` 提示与来源引用。
 - [ ] 我检查了非法迁移、拒绝路径、错误体、边界外侧和时间/时区。
 - [ ] 缺信息时我写 `pending_info`，没有猜阈值或行为。
 - [ ] 我已自去重，没有把同一实例拆成多条近似义务。
-- [ ] 我的 `obligation_id` 由稳定公式计算，没有从设计侧台账复制或手工编造。
+- [ ] 我只写占位 `obligation_id`；最终 ID 由工具按 canonical key 重算，我没有从设计侧台账复制或“对齐” ID。
 
 ## 反例
 
@@ -121,5 +148,5 @@ COB-<FAMILY>-<sha256(typed_target_key | dimension_id | coverage_item)[:12]>
 - 只复述设计侧已有的测试点，没有新增任何独立义务 → 遗漏狩猎没有发生。
 - 看到状态模型就写“验证状态流转”，没有逐条 `from × event` → 无法核对。
 - 发现来源缺时区，直接把时区猜成 UTC → 应产出 `pending_info`。
-- 评审员手工构造 `obligation_id` 或从台账复制 ID，导致合并冲突被掩盖。
+- 评审员为了让 ID 与设计侧台账“对齐”而复制或改写 `obligation_id`，从而掩盖 canonical key 冲突；占位 ID 本身是允许的。
 - 结论只写“覆盖良好”，没有可进入台账的义务与来源证据。

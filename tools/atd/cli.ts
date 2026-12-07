@@ -770,13 +770,39 @@ function _cmd_review_obligations(args: Args): number {
       before.add(pyStr(row['obligation_id']));
     }
   }
-  const merged = mergeReviewerObligations(ledger, reviewObligations);
+  // 从模型产物收集实体别名（ENTITY-* -> 人类可读名称），供 data 族合并。
+  const entityAliases: Record<string, string> = {};
+  const collectEntityAliases = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) collectEntityAliases(item);
+      return;
+    }
+    if (!isDict(value)) return;
+    const id = value['id'];
+    const name = value['name'];
+    if (typeof id === 'string' && id && typeof name === 'string' && name) {
+      entityAliases[id] = name;
+    }
+    for (const item of Object.values(value)) collectEntityAliases(item);
+  };
+  collectEntityAliases(artifacts['test_model_ir']);
+  collectEntityAliases(artifacts['requirement_ir']);
+  let mergeStats: any = null;
+  const merged = mergeReviewerObligations(ledger, reviewObligations, {
+    entityAliases,
+    onResult: (stats: any) => {
+      mergeStats = stats;
+    },
+  });
   const after = new Set<string>();
   for (const row of (merged['obligations'] as unknown[]) ?? []) {
     if (isDict(row) && pyTruthy(row['obligation_id'])) {
       after.add(pyStr(row['obligation_id']));
     }
   }
+  const added = mergeStats ? Number(mergeStats.added) : after.size - before.size;
+  const mergedCount = mergeStats ? Number(mergeStats.merged) : 0;
+  const conflictCount = mergeStats ? Number(mergeStats.conflicts) : 0;
   sealArtifact(merged);
   writeJsonAtomic(
     join(runDir, 'artifacts', 'coverage-obligation-ir.json'),
@@ -824,6 +850,56 @@ function _cmd_review_obligations(args: Args): number {
   reviewArtifact['merged_at'] = mergedAt;
   reviewArtifact['merge_audit'] = 'review_obligations_merged';
   reviewArtifact['merged_obligation_count'] = after.size;
+  const mergeRows: any[] =
+    mergeStats && Array.isArray(mergeStats.rows) ? mergeStats.rows : [];
+  const rowInfoByIndex = new Map<number, any>();
+  for (const info of mergeRows) {
+    if (info && typeof info.index === 'number') rowInfoByIndex.set(info.index, info);
+  }
+  // gate.ts 按 review-obligations.json 中的 obligation_id 查找台账行，
+  // 因此合并后必须把评审员占位 ID 改写为工具平面规范 ID。
+  reviewArtifact['obligations'] = (
+    reviewObligations['obligations'] as unknown[]
+  ).map((row, index) => {
+    if (!isDict(row)) return row;
+    const info = rowInfoByIndex.get(index);
+    if (!info || !pyTruthy(info.obligation_id)) return row;
+    const rewritten: Obj = { ...row };
+    // 合并结果可能被重复消费：优先保留输入中已有的原始 slug，
+    // 避免第二次运行把 canonical ID 回写成 reviewer_obligation_id。
+    const preservedReviewerId =
+      typeof row['reviewer_obligation_id'] === 'string' && row['reviewer_obligation_id']
+        ? row['reviewer_obligation_id']
+        : null;
+    const inputId =
+      typeof row['obligation_id'] === 'string' && row['obligation_id']
+        ? row['obligation_id']
+        : null;
+    if (preservedReviewerId !== null) {
+      rewritten['reviewer_obligation_id'] = preservedReviewerId;
+    } else if (inputId !== null && inputId !== info.obligation_id) {
+      rewritten['reviewer_obligation_id'] = inputId;
+    } else {
+      // ID 已经是规范 ID 时不再写入冗余的 reviewer_obligation_id。
+      delete rewritten['reviewer_obligation_id'];
+    }
+    rewritten['obligation_id'] = info.obligation_id;
+    rewritten['merge_status'] = info.action;
+    return rewritten;
+  });
+  reviewArtifact['merge_stats'] = {
+    added,
+    merged: mergedCount,
+    conflicts: conflictCount,
+    skipped: mergeStats ? Number(mergeStats.skipped) : 0,
+    potential_duplicates: mergeStats
+      ? Number(mergeStats.potential_duplicates)
+      : 0,
+    id_map:
+      mergeStats && isDict(mergeStats.id_map) ? mergeStats.id_map : {},
+  };
+  reviewArtifact['merge_warnings'] =
+    mergeStats && Array.isArray(mergeStats.warnings) ? mergeStats.warnings : [];
   sealArtifact(reviewArtifact);
   writeJsonAtomic(
     join(runDir, 'artifacts', 'review-obligations.json'),
@@ -833,12 +909,22 @@ function _cmd_review_obligations(args: Args): number {
     event: 'review_obligations_merged',
     phase: 'A5.5',
     reviewer_obligations: (reviewObligations['obligations'] as unknown[]).length,
-    added: after.size - before.size,
+    added,
+    merged: mergedCount,
+    conflicts: conflictCount,
+    potential_duplicates: mergeStats
+      ? Number(mergeStats.potential_duplicates)
+      : 0,
     total: after.size,
   });
   console.log(
     pyJsonDumps({
-      added: after.size - before.size,
+      added,
+      merged: mergedCount,
+      conflicts: conflictCount,
+      potential_duplicates: mergeStats
+        ? Number(mergeStats.potential_duplicates)
+        : 0,
       total: after.size,
       event: appendedEvent['event'],
     }),

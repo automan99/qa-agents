@@ -27,3 +27,15 @@ test('deep agents use 600s and fast agents use 300s', () => {
     assert.equal(data.agent.limits.timeout_seconds, 300, `${name} timeout_seconds`);
   }
 });
+
+test('independent reviewer explicitly declares tools and tool-owned ids', () => {
+  const data = parseYaml(
+    readFileSync(repoPath('runtime', 'profiles', 'independent-reviewer.agent.yaml'), 'utf8'),
+  ) as any;
+  const agent = data.agent;
+  assert.ok(Array.isArray(agent.tools), 'reviewer profile must declare tools');
+  assert.deepEqual(agent.tools.slice(0, 2), ['Read', 'Write']);
+  const notes = String(agent.context.notes ?? '');
+  assert.ok(notes.includes('不计算 SHA-256'), notes);
+  assert.ok(notes.includes('工具平面'), notes);
+});

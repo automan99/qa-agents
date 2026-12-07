@@ -26,6 +26,7 @@ import {
   ValueError,
   _dicts,
   _json_copy,
+  compute_obligation_id,
   isDict,
   pyEqual,
   pyIter,
@@ -843,39 +844,834 @@ export function _merge_source_refs(existing: any, incoming: any): any[] {
   return result;
 }
 
-export function merge_reviewer_obligations(ledger: Obj, reviewObligations: Obj): Obj {
-  const result: Obj = isDict(ledger) ? _json_copy(ledger) : {};
-  const obligations = _dicts(result['obligations']).map((obligation) => _normalize_obligation(obligation));
-  const index = new Map<string, Obj>();
-  for (const obligation of obligations) {
-    if (pyTruthy(obligation['obligation_id'])) {
-      index.set(pyStr(obligation['obligation_id']), obligation);
+/**
+ * 评审员义务规范化后的合并签名。
+ *
+ * `core` 是该族义务的必需判别串，`optional` 保存只在双方都携带时才参与比较的
+ * 判别字段（例如 requirement 的 `field`、state 的 `transition`）。工具平面独占
+ * 义务的 ID、排序与去重，因此评审员给出的 `obligation_id` 和 `canonical_key`
+ * 都不能直接作为去重依据。
+ */
+interface ReviewMergeSignature {
+  core: string;
+  optional: Obj;
+  mergeable: boolean;
+}
+
+export interface ReviewMergeRowInfo {
+  index: number;
+  reviewer_obligation_id: string | null;
+  obligation_id: string | null;
+  action: 'added' | 'merged' | 'skipped';
+  conflict: boolean;
+  reason?: string;
+}
+
+export interface ReviewMergeStats {
+  added: number;
+  merged: number;
+  conflicts: number;
+  skipped: number;
+  potential_duplicates: number;
+  rows: ReviewMergeRowInfo[];
+  id_map: Record<string, string>;
+  warnings: Obj[];
+}
+
+export interface MergeReviewerOptions {
+  onResult?: (stats: ReviewMergeStats) => void;
+  /** 实体别名（模型 id -> 人类可读 name），用于 data 族跨表示合并。 */
+  entityAliases?: Record<string, string>;
+}
+
+/** 通用兜底键排除的字段：模型侧标识与分层信息不参与语义去重。 */
+const _REVIEW_MERGE_IGNORED = new Set([
+  'type',
+  'id',
+  'priority',
+  'interface_criticality',
+]);
+
+function _mergeScalar(value: any): string | null {
+  if (typeof value === 'string') {
+    const text = value.trim();
+    return text ? text : null;
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') return pyStr(value);
+  return null;
+}
+
+function _targetValue(
+  target: Obj,
+  keys: string[],
+): { present: boolean; value: string | null } {
+  for (const key of keys) {
+    if (!(key in target)) continue;
+    const value = target[key];
+    if (value === null || value === undefined) return { present: true, value: 'null' };
+    const text = _mergeScalar(value);
+    if (text !== null) return { present: true, value: text };
+  }
+  return { present: false, value: null };
+}
+
+function _optionalValue(target: Obj, key: string): string | null {
+  if (!(key in target)) return null;
+  const value = target[key];
+  if (value === null || value === undefined) return 'null';
+  return _mergeScalar(value);
+}
+
+function _normalizedMergeText(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/** 解析 data 族目标中的单一实体，并按别名表规范化。 */
+function _canonicalDataEntity(
+  target: Obj,
+  aliases: Record<string, string>,
+): { entity: string | null; ambiguous: boolean } {
+  let entity = _targetValue(target, ['id', 'entity', 'data_id']).value;
+  if (entity === null) {
+    const entities = target['entities'];
+    if (Array.isArray(entities)) {
+      if (entities.length === 1) entity = _mergeScalar(entities[0]);
+      else if (entities.length > 1) return { entity: null, ambiguous: true };
     }
   }
+  if (entity === null) return { entity: null, ambiguous: false };
+  const alias = aliases[entity];
+  return { entity: typeof alias === 'string' && alias ? alias : entity, ambiguous: false };
+}
+
+function _stateTransitionCore(target: Obj): string | null {
+  const from = _targetValue(target, ['from', 'from_state']).value;
+  const to = _targetValue(target, ['to', 'to_state']).value;
+  const event = _targetValue(target, ['event']).value;
+  if (from === null || to === null || event === null) return null;
+  return `${from}|${event}|${to}`;
+}
+
+/** owner 的容忍取值：缺失、any 与 owner 在评审员/目录间可互换。 */
+const _PERMISSION_OWNER_TOLERANT = new Set(['', 'any', 'owner']);
+
+function _permissionRoleAction(target: Obj): {
+  role: string | null;
+  action: string | null;
+} {
+  return {
+    role: _targetValue(target, ['role']).value,
+    action: _targetValue(target, ['action']).value,
+  };
+}
+
+function _normalizedOwner(value: string | null): string {
+  if (value === null) return '';
+  return value === 'self' ? 'owner' : value;
+}
+
+function _permissionOwnerCompatible(left: Obj, right: Obj): boolean {
+  const a = _normalizedOwner(_optionalValue(left, 'owner'));
+  const b = _normalizedOwner(_optionalValue(right, 'owner'));
+  if (a === b) return true;
+  return _PERMISSION_OWNER_TOLERANT.has(a) && _PERMISSION_OWNER_TOLERANT.has(b);
+}
+
+function _permissionTargetStateCompatible(left: Obj, right: Obj): boolean {
+  const a = _optionalValue(left, 'target_state');
+  const b = _optionalValue(right, 'target_state');
+  if (a !== null && b !== null) return a === b;
+  return true;
+}
+
+function _permissionDenyCompatible(reviewerTarget: Obj, catalogTarget: Obj): boolean {
+  const reviewer = _permissionRoleAction(reviewerTarget);
+  const catalog = _permissionRoleAction(catalogTarget);
+  if (!reviewer.role || !reviewer.action) return false;
+  if (reviewer.role !== catalog.role || reviewer.action !== catalog.action) return false;
+  return (
+    _permissionOwnerCompatible(reviewerTarget, catalogTarget) &&
+    _permissionTargetStateCompatible(reviewerTarget, catalogTarget)
+  );
+}
+
+/** 从 target 与 source_refs 中提取可解析的主对象（规则/需求）ID。 */
+function _primaryObjectIds(target: Obj, sourceRefs: any): string[] {
+  const ids = new Set<string>();
+  for (const key of ['id', 'rule_id', 'requirement_id', 'rule']) {
+    const value = _targetValue(target, [key]).value;
+    if (value !== null && value !== 'null') ids.add(value);
+  }
+  for (const ref of Array.isArray(sourceRefs) ? sourceRefs : []) {
+    if (!isDict(ref)) continue;
+    for (const key of ['object_id', 'id', 'rule_id', 'requirement_id']) {
+      const value = ref[key];
+      if (typeof value === 'string' && value) ids.add(value);
+    }
+  }
+  return [...ids].sort();
+}
+
+function _obligationIds(rows: Obj[]): string[] {
+  return rows
+    .map((row) => (typeof row['obligation_id'] === 'string' ? row['obligation_id'] : ''))
+    .filter((id) => id !== '')
+    .sort();
+}
+
+function _genericMergeCore(target: Obj): string {
+  const parts: string[] = [];
+  for (const key of Object.keys(target).sort()) {
+    if (_REVIEW_MERGE_IGNORED.has(key)) continue;
+    const value = target[key];
+    if (value === null || value === undefined) {
+      parts.push(`${key}=null`);
+      continue;
+    }
+    if (typeof value === 'object') {
+      parts.push(`${key}=${pyJsonDumps(value)}`);
+      continue;
+    }
+    parts.push(`${key}=${pyStr(value)}`);
+  }
+  return parts.join('|');
+}
+
+function _review_merge_signature(
+  family: string,
+  target: any,
+  coverageItem: string,
+  canonicalKey: string | null,
+  entityAliases: Record<string, string> = {},
+): ReviewMergeSignature {
+  const value = isDict(target) ? target : {};
+  const optional: Obj = {};
+  let core: string | null = null;
+  let mergeable = false;
+
+  const isAcceptanceCriterion =
+    family === 'acceptance_criterion' || coverageItem === 'acceptance_criterion';
+
+  if (family === 'requirement' || family === 'acceptance_criterion') {
+    const id = _targetValue(value, ['id', 'requirement_id']).value;
+    if (id && isAcceptanceCriterion) {
+      core = `acceptance_criterion:${id}`;
+      mergeable = true;
+      const index = _optionalValue(value, 'index');
+      if (index !== null) optional['index'] = index;
+      const text =
+        _optionalValue(value, 'acceptance_criterion') ??
+        _optionalValue(value, 'text') ??
+        _optionalValue(value, 'statement');
+      if (text !== null) optional['text'] = _normalizedMergeText(text);
+    } else if (id) {
+      core = `requirement:${id}`;
+      mergeable = true;
+      const field = _optionalValue(value, 'field');
+      if (field !== null) optional['field'] = field;
+    }
+  } else if (family === 'business_rule' || family === 'functional') {
+    const rule = _targetValue(value, ['rule_id', 'rule', 'id']).value;
+    const isRule =
+      family === 'business_rule' ||
+      coverageItem === 'business_rule' ||
+      coverageItem === 'rule' ||
+      value['type'] === 'business_rule';
+    if (rule && isRule) {
+      core = `rule:${rule}`;
+      mergeable = true;
+    } else {
+      const generic = _genericMergeCore(value);
+      if (generic) {
+        core = `generic:${generic}`;
+        mergeable = true;
+      }
+    }
+  } else if (family === 'decision') {
+    const rule = _targetValue(value, ['rule', 'rule_id']).value;
+    if (rule) {
+      core = `decision:${rule}`;
+      mergeable = true;
+    }
+  } else if (family === 'permission') {
+    const role = _targetValue(value, ['role']).value;
+    const action = _targetValue(value, ['action']).value;
+    if (role && action) {
+      let owner = _optionalValue(value, 'owner') ?? '';
+      // 评审员常用 self 表示主体自身，目录使用 owner。
+      if (owner === 'self') owner = 'owner';
+      core = `permission:${role}|${action}|owner=${owner}`;
+      mergeable = true;
+      const targetState = _optionalValue(value, 'target_state');
+      if (targetState !== null) optional['target_state'] = targetState;
+    }
+  } else if (family === 'state') {
+    if (coverageItem === 'state') {
+      const state = _targetValue(value, ['state']).value;
+      if (state !== null) {
+        core = `state_node:${state}`;
+        mergeable = true;
+      }
+    } else if (coverageItem === 'round_trip') {
+      const from = _targetValue(value, ['from', 'from_state']).value;
+      const to = _targetValue(value, ['to', 'to_state']).value;
+      if (from !== null && to !== null) {
+        // 评审员 path 是描述性文本，不参与语义合并键。
+        core = `round_trip:${from}|${to}`;
+        mergeable = true;
+      }
+    } else {
+      const transitionCore = _stateTransitionCore(value);
+      if (transitionCore !== null) {
+        core = `state:${transitionCore}`;
+        mergeable = true;
+        const transition = _optionalValue(value, 'transition');
+        if (transition !== null) optional['transition'] = transition;
+      }
+    }
+  } else if (family === 'data') {
+    const canonical = _canonicalDataEntity(value, entityAliases);
+    const entity = canonical.entity;
+    if (entity) {
+      const parts = [`data:${entity}`];
+      const field = _targetValue(value, ['field']).value;
+      if (field !== null) parts.push(`field=${field}`);
+      const constraint = _targetValue(value, ['constraint']).value;
+      if (constraint !== null) parts.push(`constraint=${constraint}`);
+      core = parts.join('|');
+      mergeable = true;
+    } else if (canonicalKey) {
+      // 目标缺少实体时，评审员 canonical_key 仅可作为次级线索。
+      core = `data:canonical:${canonicalKey}`;
+      mergeable = true;
+    }
+  } else if (family === 'exception') {
+    const operation = _targetValue(value, ['id', 'operation', 'input']).value;
+    if (operation) {
+      const parts = [`exception:${operation}`];
+      const failureMode = _targetValue(value, ['failure_mode']).value;
+      if (failureMode !== null) parts.push(`failure_mode=${failureMode}`);
+      core = parts.join('|');
+      mergeable = true;
+    }
+  } else if (family === 'boundary') {
+    const entity = _targetValue(value, ['id', 'field']).value;
+    if (entity) {
+      const parts = [`boundary:${entity}`];
+      const field = _targetValue(value, ['field']).value;
+      if (field !== null) parts.push(`field=${field}`);
+      const constraint = _targetValue(value, ['constraint']).value;
+      if (constraint !== null) parts.push(`constraint=${constraint}`);
+      const boundary = _targetValue(value, ['boundary']).value;
+      if (boundary !== null) parts.push(`boundary=${boundary}`);
+      const amount = _targetValue(value, ['value']).value;
+      if (amount !== null) parts.push(`value=${amount}`);
+      core = parts.join('|');
+      mergeable = true;
+    }
+  } else {
+    const generic = _genericMergeCore(value);
+    if (generic) {
+      core = `generic:${generic}`;
+      mergeable = true;
+    }
+  }
+
+  if (core === null) {
+    // 必需判别字段缺失：保留确定性键用于计算 ID，但不允许据此合并。
+    const generic = _genericMergeCore(value);
+    core = generic ? `unmergeable:${generic}` : 'unmergeable:empty';
+  }
+  return { core, optional, mergeable };
+}
+
+function _reviewGroupKey(
+  family: string,
+  dimensionId: string,
+  coverageItem: string,
+  core: string,
+): string {
+  return `${family}\u0000${dimensionId}\u0000${coverageItem}\u0000${core}`;
+}
+
+/**
+ * 计算评审员目标的稳定合并键。必需判别字段缺失时返回 null。
+ * 键包含 family、dimension_id 与 coverage_item，三者任一不同都不会合并。
+ */
+export function review_obligation_merge_key(
+  family: string,
+  target: any,
+  dimensionId = '',
+  coverageItem = '',
+  canonicalKey: string | null = null,
+  entityAliases: Record<string, string> = {},
+): string | null {
+  const signature = _review_merge_signature(
+    family,
+    target,
+    coverageItem,
+    canonicalKey,
+    entityAliases,
+  );
+  if (!signature.mergeable) return null;
+  return `${family}|${dimensionId}|${coverageItem}|${signature.core}`;
+}
+
+function _mergeOptionalCompatible(
+  family: string,
+  coverageItem: string,
+  leftTarget: Obj,
+  rightTarget: Obj,
+  allowOneSidedAcceptanceCriterion = false,
+): boolean {
+  const left = _review_merge_signature(family, leftTarget, coverageItem, null).optional;
+  const right = _review_merge_signature(family, rightTarget, coverageItem, null).optional;
+  const isAcceptanceCriterion =
+    family === 'acceptance_criterion' || coverageItem === 'acceptance_criterion';
+  if (isAcceptanceCriterion) {
+    const leftIndex = left['index'];
+    const rightIndex = right['index'];
+    if (leftIndex !== undefined && rightIndex !== undefined) return leftIndex === rightIndex;
+    const leftText = left['text'];
+    const rightText = right['text'];
+    if (leftText !== undefined && rightText !== undefined) return leftText === rightText;
+    // 双方都没有判别信息时可直接合并；一侧 index、另一侧文本时，
+    // 只有在同槽位仅有一个目录候选（allowOneSided...）时才可判定等价。
+    if (
+      leftIndex === undefined &&
+      rightIndex === undefined &&
+      leftText === undefined &&
+      rightText === undefined
+    ) {
+      return true;
+    }
+    return allowOneSidedAcceptanceCriterion;
+  }
+  for (const key of Object.keys(left)) {
+    if (!(key in right)) continue;
+    if (left[key] !== right[key]) return false;
+  }
+  return true;
+}
+
+function _normalizedRiskTier(value: any): string {
+  const tier = pyStr(value).toUpperCase();
+  return tier in TIER_RANK ? tier : 'MEDIUM';
+}
+
+function _reviewObligationIdentity(row: Obj): {
+  family: string;
+  dimensionId: string;
+  coverageItem: string;
+} {
+  const family =
+    typeof row['family'] === 'string' && row['family'] ? row['family'] : 'reviewer';
+  return {
+    family,
+    dimensionId: typeof row['dimension_id'] === 'string' ? row['dimension_id'] : '',
+    coverageItem:
+      typeof row['coverage_item'] === 'string' && row['coverage_item']
+        ? row['coverage_item']
+        : 'unknown',
+  };
+}
+
+export function merge_reviewer_obligations(
+  ledger: Obj,
+  reviewObligations: Obj,
+  options: MergeReviewerOptions = {},
+): Obj {
+  const result: Obj = isDict(ledger) ? _json_copy(ledger) : {};
+  const obligations = _dicts(result['obligations']).map((obligation) => _normalize_obligation(obligation));
+  const entityAliases = isDict(options.entityAliases) ? options.entityAliases : {};
+  const catalogObligations: Obj[] = [];
+  const byId = new Map<string, Obj>();
+  const byMergeKey = new Map<string, Obj[]>();
+  const byReviewerSlug = new Map<string, Obj>();
+  const bySlot = new Map<string, Obj[]>();
+
+  const slotKey = (family: string, dimensionId: string, coverageItem: string): string =>
+    `${family}\u0000${dimensionId}\u0000${coverageItem}`;
+
+  const indexObligation = (obligation: Obj): void => {
+    if (pyTruthy(obligation['obligation_id'])) {
+      byId.set(pyStr(obligation['obligation_id']), obligation);
+    }
+    // 已追加的评审员义务保留原占位 ID，重复运行同一评审产物时可据此幂等合并。
+    if (typeof obligation['reviewer_obligation_id'] === 'string' && obligation['reviewer_obligation_id']) {
+      byReviewerSlug.set(obligation['reviewer_obligation_id'], obligation);
+    }
+    const identity = _reviewObligationIdentity(obligation);
+    // 同槽位候选只取目录侧义务，避免已追加的评审员行抬高歧义计数。
+    if (obligation['origin'] !== 'reviewer') {
+      catalogObligations.push(obligation);
+      const key = slotKey(identity.family, identity.dimensionId, identity.coverageItem);
+      const bucket = bySlot.get(key);
+      if (bucket) bucket.push(obligation);
+      else bySlot.set(key, [obligation]);
+    }
+    const canonicalKey =
+      typeof obligation['canonical_key'] === 'string' ? obligation['canonical_key'] : null;
+    const signature = _review_merge_signature(
+      identity.family,
+      obligation['target'],
+      identity.coverageItem,
+      canonicalKey,
+      entityAliases,
+    );
+    if (!signature.mergeable) return;
+    const key = _reviewGroupKey(
+      identity.family,
+      identity.dimensionId,
+      identity.coverageItem,
+      signature.core,
+    );
+    const bucket = byMergeKey.get(key);
+    if (bucket) bucket.push(obligation);
+    else byMergeKey.set(key, [obligation]);
+  };
+  for (const obligation of obligations) indexObligation(obligation);
+
+  const stats: ReviewMergeStats = {
+    added: 0,
+    merged: 0,
+    conflicts: 0,
+    skipped: 0,
+    potential_duplicates: 0,
+    rows: [],
+    id_map: {},
+    warnings: [],
+  };
+
   const rows = isDict(reviewObligations) ? reviewObligations['obligations'] : null;
-  for (const row of _dicts(rows)) {
-    const obligationId = row['obligation_id'];
-    if (typeof obligationId !== 'string' || !obligationId) continue;
+  const inputRows = Array.isArray(rows) ? rows : [];
+
+  inputRows.forEach((row: any, index: number) => {
+    if (!isDict(row)) {
+      stats.skipped += 1;
+      stats.rows.push({
+        index,
+        reviewer_obligation_id: null,
+        obligation_id: null,
+        action: 'skipped',
+        conflict: false,
+        reason: 'not_an_object',
+      });
+      return;
+    }
+    const originalId =
+      typeof row['obligation_id'] === 'string' && row['obligation_id']
+        ? row['obligation_id']
+        : null;
     // target 是 schema 必填且必须非空；空目标会产生非法台账，直接跳过。
     const target = row['target'];
-    if (!isDict(target) || Object.keys(target).length === 0) continue;
-    const existing = index.get(obligationId);
+    if (!isDict(target) || Object.keys(target).length === 0) {
+      stats.skipped += 1;
+      stats.rows.push({
+        index,
+        reviewer_obligation_id: originalId,
+        obligation_id: null,
+        action: 'skipped',
+        conflict: false,
+        reason: 'empty_target',
+      });
+      return;
+    }
+
+    const identity = _reviewObligationIdentity(row);
+    const canonicalKey =
+      typeof row['canonical_key'] === 'string' ? row['canonical_key'] : null;
+    const signature = _review_merge_signature(
+      identity.family,
+      target,
+      identity.coverageItem,
+      canonicalKey,
+      entityAliases,
+    );
+    const slot =
+      bySlot.get(slotKey(identity.family, identity.dimensionId, identity.coverageItem)) ?? [];
+
+    const makeWarning = (type: string, reason: string, candidates: Obj[]): Obj => ({
+      type,
+      reviewer_obligation_id: originalId,
+      family: identity.family,
+      dimension_id: identity.dimensionId,
+      coverage_item: identity.coverageItem,
+      reason,
+      candidate_obligation_ids: _obligationIds(candidates),
+    });
+
+    let existing = originalId !== null ? byId.get(originalId) : undefined;
+    if (existing === undefined && originalId !== null) {
+      existing = byReviewerSlug.get(originalId);
+    }
+    let exactCandidates: Obj[] = [];
+    let exactBucket: Obj[] = [];
+    if (existing === undefined && signature.mergeable) {
+      const key = _reviewGroupKey(
+        identity.family,
+        identity.dimensionId,
+        identity.coverageItem,
+        signature.core,
+      );
+      const bucket = byMergeKey.get(key) ?? [];
+      exactBucket = bucket;
+      const isAcceptanceCriterion =
+        identity.family === 'acceptance_criterion' ||
+        identity.coverageItem === 'acceptance_criterion';
+      exactCandidates = bucket.filter((candidate) =>
+        _mergeOptionalCompatible(
+          identity.family,
+          identity.coverageItem,
+          target,
+          isDict(candidate['target']) ? candidate['target'] : {},
+          // 同槽位只有一个 AC 目录行时，index 与文本表示可判定为同一义务。
+          isAcceptanceCriterion && bucket.length === 1,
+        ),
+      );
+      if (exactCandidates.length === 1) existing = exactCandidates[0];
+    }
+
+    let warning: Obj | null = null;
+    if (existing === undefined) {
+      if (identity.family === 'permission') {
+        const roleAction = _permissionRoleAction(target);
+        if (roleAction.role && roleAction.action) {
+          const isDeny =
+            identity.dimensionId === 'DENY' || identity.coverageItem === 'deny';
+          if (isDeny) {
+            const denyCandidates = slot.filter((candidate) =>
+              _permissionDenyCompatible(
+                target,
+                isDict(candidate['target']) ? candidate['target'] : {},
+              ),
+            );
+            if (denyCandidates.length === 1) existing = denyCandidates[0];
+            else if (denyCandidates.length > 1) {
+              warning = makeWarning('potential_duplicate', 'ambiguous_candidates', denyCandidates);
+            }
+          }
+          if (existing === undefined && warning === null && slot.length === 1) {
+            const catalogTarget = isDict(slot[0]['target']) ? slot[0]['target'] : {};
+            const catalogRoleAction = _permissionRoleAction(catalogTarget);
+            // 目录泛化行（无 role/action）在同槽位唯一时按槽位合并。
+            if (!catalogRoleAction.role && !catalogRoleAction.action) {
+              existing = slot[0];
+            }
+          }
+          if (existing === undefined && warning === null && slot.length === 0) {
+            // 评审员 ALLOW 与目录 DENY 意图相反，绝不自动合并，只记录意图冲突。
+            const denyCandidates = catalogObligations.filter((candidate) => {
+              const candidateIdentity = _reviewObligationIdentity(candidate);
+              if (candidateIdentity.family !== 'permission') return false;
+              if (
+                !(
+                  candidateIdentity.dimensionId === 'DENY' ||
+                  candidateIdentity.coverageItem === 'deny'
+                )
+              ) {
+                return false;
+              }
+              const catalogTarget = isDict(candidate['target']) ? candidate['target'] : {};
+              const catalogRoleAction = _permissionRoleAction(catalogTarget);
+              return (
+                catalogRoleAction.role === roleAction.role &&
+                catalogRoleAction.action === roleAction.action
+              );
+            });
+            if (denyCandidates.length > 0) {
+              warning = makeWarning('intent_conflict', 'intent_conflict', denyCandidates);
+            }
+          }
+        }
+      } else if (identity.family === 'decision') {
+        const rule = _targetValue(target, ['rule', 'rule_id']).value;
+        if (rule === null) {
+          if (slot.length === 1) existing = slot[0];
+          else if (slot.length === 0) {
+            warning = makeWarning('no_catalog_slot', 'no_catalog_slot', []);
+          } else {
+            warning = makeWarning('potential_duplicate', 'ambiguous_candidates', slot);
+          }
+        }
+      } else if (identity.family === 'data') {
+        const canonical = _canonicalDataEntity(target, entityAliases);
+        if (canonical.entity !== null) {
+          const entityCandidates = slot.filter((candidate) => {
+            const catalogTarget = isDict(candidate['target']) ? candidate['target'] : {};
+            return (
+              _canonicalDataEntity(catalogTarget, entityAliases).entity ===
+              canonical.entity
+            );
+          });
+          if (entityCandidates.length === 1) {
+            existing = entityCandidates[0];
+          } else if (entityCandidates.length > 1) {
+            warning = makeWarning('ambiguous_entity', 'ambiguous_entity', entityCandidates);
+          } else {
+            const mismatched = catalogObligations.filter((candidate) => {
+              const candidateIdentity = _reviewObligationIdentity(candidate);
+              if (candidateIdentity.family !== 'data') return false;
+              if (candidateIdentity.dimensionId !== identity.dimensionId) return false;
+              if (candidateIdentity.coverageItem === identity.coverageItem) return false;
+              const catalogTarget = isDict(candidate['target']) ? candidate['target'] : {};
+              return (
+                _canonicalDataEntity(catalogTarget, entityAliases).entity ===
+                canonical.entity
+              );
+            });
+            if (mismatched.length > 0) {
+              warning = makeWarning(
+                'coverage_item_mismatch',
+                'coverage_item_mismatch',
+                mismatched,
+              );
+            }
+          }
+        } else if (canonical.ambiguous || slot.length > 0) {
+          // 多实体目标即使没有同槽位候选也必须显式标记歧义。
+          warning = makeWarning('ambiguous_entity', 'ambiguous_entity', slot);
+        }
+      } else if (
+        identity.family === 'state' &&
+        identity.coverageItem === 'transition_invalid'
+      ) {
+        // 评审员标记为 invalid 的迁移在目录中记为 valid+guard，维度语义冲突，
+        // 不自动合并；记录 guard 候选供人工复核。
+        const transitionCore = _stateTransitionCore(target);
+        if (transitionCore !== null) {
+          const guards = catalogObligations.filter((candidate) => {
+            const candidateIdentity = _reviewObligationIdentity(candidate);
+            if (candidateIdentity.family !== 'state') return false;
+            if (
+              !(
+                candidateIdentity.coverageItem === 'guard' ||
+                candidateIdentity.dimensionId === 'GUARD'
+              )
+            ) {
+              return false;
+            }
+            const catalogTarget = isDict(candidate['target']) ? candidate['target'] : {};
+            return _stateTransitionCore(catalogTarget) === transitionCore;
+          });
+          if (guards.length > 0) {
+            warning = makeWarning('dimension_conflict', 'dimension_conflict', guards);
+          }
+        }
+      } else if (identity.family === 'exception') {
+        // 只在主对象（规则/需求）可无歧义解析时合并；否则只记录同槽位候选。
+        const primaryIds = _primaryObjectIds(target, row['source_refs']);
+        if (primaryIds.length > 0) {
+          const matches = slot.filter((candidate) => {
+            const catalogTarget = isDict(candidate['target']) ? candidate['target'] : {};
+            const unit = _targetValue(
+              catalogTarget,
+              ['id', 'rule', 'rule_id', 'requirement_id'],
+            ).value;
+            return unit !== null && primaryIds.includes(unit);
+          });
+          if (matches.length === 1) existing = matches[0];
+          else if (matches.length > 1) {
+            warning = makeWarning('potential_duplicate', 'ambiguous_candidates', matches);
+          }
+        }
+        if (existing === undefined && warning === null && slot.length > 0) {
+          warning = makeWarning('potential_duplicate', 'ambiguous_candidates', slot);
+        }
+      }
+
+      if (existing === undefined && warning === null) {
+        if (exactCandidates.length > 1) {
+          warning = makeWarning(
+            'potential_duplicate',
+            'ambiguous_candidates',
+            exactCandidates,
+          );
+        } else if (exactBucket.length > 0) {
+          // 同核心键候选更精确，优先于整个槽位的候选。
+          warning = makeWarning(
+            'potential_duplicate',
+            'ambiguous_candidates',
+            exactBucket,
+          );
+        } else if (slot.length > 0) {
+          warning = makeWarning(
+            'potential_duplicate',
+            signature.mergeable
+              ? 'ambiguous_candidates'
+              : 'missing_required_discriminators',
+            slot,
+          );
+        }
+      }
+    }
+
     if (existing !== undefined) {
       existing['source_refs'] = _merge_source_refs(
         existing['source_refs'],
         row['source_refs'],
       );
-      continue;
+      const existingTier = _normalizedRiskTier(existing['risk_level']);
+      const incomingTier = _normalizedRiskTier(row['risk_level']);
+      const conflict = existingTier !== incomingTier;
+      if (conflict) {
+        stats.conflicts += 1;
+        const existingRank = TIER_RANK[existingTier] ?? -1;
+        const incomingRank = TIER_RANK[incomingTier] ?? -1;
+        if (incomingRank > existingRank) existing['risk_level'] = incomingTier;
+      }
+      stats.merged += 1;
+      const canonicalId = pyStr(existing['obligation_id']);
+      stats.rows.push({
+        index,
+        reviewer_obligation_id: originalId,
+        obligation_id: canonicalId,
+        action: 'merged',
+        conflict,
+      });
+      if (originalId !== null) stats.id_map[originalId] = canonicalId;
+      return;
     }
+
+    if (warning !== null) {
+      stats.warnings.push(warning);
+      if (warning['type'] === 'potential_duplicate') {
+        stats.potential_duplicates += 1;
+      }
+    }
+
     const obligation = _normalize_obligation(row);
     obligation['origin'] = 'reviewer';
     if (typeof row['family'] !== 'string' || !row['family']) obligation['family'] = 'reviewer';
     obligation['status'] = 'uncovered';
     obligation['covered_by'] = { test_point_ids: [], test_case_ids: [] };
     obligation['disposition'] = null;
+    let canonicalId = compute_obligation_id(
+      identity.family,
+      signature.core,
+      identity.dimensionId,
+      identity.coverageItem,
+    );
+    // 哈希碰撞时保持 ID 唯一且确定性。
+    if (byId.has(canonicalId)) {
+      let suffix = 2;
+      while (byId.has(`${canonicalId}-${suffix}`)) suffix += 1;
+      canonicalId = `${canonicalId}-${suffix}`;
+    }
+    obligation['obligation_id'] = canonicalId;
+    if (originalId !== null) obligation['reviewer_obligation_id'] = originalId;
     obligations.push(obligation);
-    index.set(obligationId, obligation);
-  }
+    indexObligation(obligation);
+    stats.added += 1;
+    stats.rows.push({
+      index,
+      reviewer_obligation_id: originalId,
+      obligation_id: canonicalId,
+      action: 'added',
+      conflict: false,
+    });
+    if (originalId !== null) stats.id_map[originalId] = canonicalId;
+  });
 
   obligations.sort((left, right) => compareTuple(
     pyOr(left['family'], ''),
@@ -890,6 +1686,7 @@ export function merge_reviewer_obligations(ledger: Obj, reviewObligations: Obj):
   result['obligations'] = obligations;
   result['summary'] = _ledger_summary(obligations);
   result['gaps'] = _ledger_gaps(obligations);
+  options.onResult?.(stats);
   return result;
 }
 

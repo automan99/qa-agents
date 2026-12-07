@@ -67,9 +67,24 @@
 
 - 从来源独立枚举对象并按 `test-design-checklist` 逐族推导，输出 `obligations` 数组。
 - 每条义务包含 `obligation_id`、`family`、`dimension_id`、`coverage_item`、
-  `technique`、`target`、`risk_level`、`required_evidence`、`source_refs`、
-  `rationale` 和 `confidence`。
-- `obligation_id` 按稳定公式自行计算，不得从设计侧台账复制或“对齐”。
+  `technique`、`target`、`canonical_key`（可选提示）、`risk_level`、
+  `required_evidence`、`source_refs`、`rationale` 和 `confidence`。
+- 你**不计算 SHA-256**，也不负责最终 `obligation_id`：写可读占位符
+  （例如 `COB-PERM-placeholder-01`）即可。工具平面独占义务 ID、排序与去重；
+  合并时会重新计算规范 `obligation_id`，并按 canonical key 去重、报告冲突。
+- `target` **必须**使用规范形状，并保留每个 family 的判别字段：
+  - requirement：`{"type":"requirement","id":"REQ-..."}`（可选 `field`）
+  - acceptance_criterion：`{"type":"acceptance_criterion","id":"REQ-...","index":0}`
+    （可选 `acceptance_criterion` 文本）
+  - business_rule：`{"type":"business_rule","id":"BR-..."}`
+  - decision：`{"type":"decision","id":"TM-...","rule":"R-DT-..."}`
+  - permission：`{"type":"permission","id":"TM-...","role":"...","action":"...","owner":"..."}`
+  - state：`{"type":"state","id":"TM-...","from":"...","to":"...","event":"..."}`
+  - data：`{"type":"data","id":"ENTITY-..."}`（可选 `field`、`constraint`）
+  - interface：`{"type":"interface","id":"..."}`
+  工具也接受 `requirement_id`、`rule_id` 等历史别名，但新输出应使用上述形状，
+  并附 `canonical_key`（`typed_target_key|dimension_id|coverage_item` 形式的提示）。
+- 不得从设计侧台账复制 ID，也不得读取台账来“对齐” ID。
 - 谓词适用但来源缺形状时，生成 `*_MISSING` 候选，不要猜测阈值、状态或错误码。
 - 工具会把你的义务并入台账并计算处置（`atd_review_obligations` /
   `review-obligations`）。你必须处置自己提出的每条义务：未被设计侧覆盖或豁免的，
