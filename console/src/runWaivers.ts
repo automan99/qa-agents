@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import type { ConsoleConfig } from './config.js';
 import { cliDisplayCommand } from './toolPlane.js';
+import { WaiverApprovalStore } from './waiverApprovals.js';
+import { WaiverLinkStore } from './waiverLinks.js';
 
 export interface WaiverCompensatingVerification {
   type: string;
@@ -81,6 +83,14 @@ export interface WaiverCommandView {
   instructionsPath: string | null;
 }
 
+export interface WaiverApprovalView {
+  status: 'none' | 'partial' | 'signed' | 'error';
+  approvals: Array<{ id: string; name: string; at: string }>;
+  requiredApprovers: number;
+  activeLinkCount: number;
+  lastError: string | null;
+}
+
 export interface WaiverView {
   exists: boolean;
   requests: WaiverRequestView[];
@@ -90,6 +100,8 @@ export interface WaiverView {
   checks: WaiverCheck[];
   signed: WaiverSignedSummary;
   command: WaiverCommandView;
+  linkEnabled: boolean;
+  approval: Record<string, WaiverApprovalView>;
   warnings: string[];
 }
 
@@ -542,6 +554,36 @@ export async function waiverView(
       .filter((id) => id !== ''),
   );
 
+  const linkStore = new WaiverLinkStore(config.stateDir);
+  const approvalStore = new WaiverApprovalStore(config.stateDir);
+  const approval: Record<string, WaiverApprovalView> = {};
+  for (const request of requests) {
+    const waiverId = request.waiver_id || request.obligation_id;
+    if (!waiverId) {
+      continue;
+    }
+    const requiredApprovers =
+      request.risk_level === 'CRITICAL' ? 2 : 1;
+    const record = await approvalStore.get(
+      runDir,
+      waiverId,
+      requiredApprovers,
+    );
+    const links = await linkStore.listForWaiver(runDir, waiverId);
+    approval[waiverId] = {
+      status: record.status,
+      approvals: record.approvals.map((item) => ({
+        id: item.tp_user_id,
+        name: item.tp_user_name,
+        at: item.at,
+      })),
+      requiredApprovers,
+      activeLinkCount: links.filter((link) => link.status === 'active')
+        .length,
+      lastError: record.last_error,
+    };
+  }
+
   return {
     exists: requestsFile.exists || signedFile.exists,
     requests,
@@ -553,6 +595,8 @@ export async function waiverView(
     checks: preflightChecks(requests, ledgerData),
     signed,
     command: commandView(config, runDir),
+    linkEnabled: config.authMode === 'oauth',
+    approval,
     warnings,
   };
 }
