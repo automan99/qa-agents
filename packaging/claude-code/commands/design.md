@@ -49,8 +49,10 @@ G4 → `cases`（A8）。G5 不做人工评审。
 
 1. 用 `open-review` 打开评审，然后在对话里告诉用户评审已打开、控制台评审页地址
    （`run-card` 的 `console_url`，或提示运行 `/atd-test-design:console`），并说明
-   “请在控制台『评审』页标记问题后提交；提交后我会继续”。然后结束本轮，不要轮询；
-   会话可以空闲或关闭，评审记录已落盘。
+   “请在控制台『评审』页标记问题后提交；提交后我会继续”。然后用宿主后台任务启动
+   `node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" wait-for-event --run-dir "<run_dir>" --event review_submitted --timeout 3600 --json`
+   并结束本轮；事件到达时宿主会重新调用你。若宿主不支持后台任务，再让用户回会话说
+   “继续”；会话可以空闲或关闭，评审记录已落盘。
    如果返回 `reopen_required`，说明产物在上一轮之后发生了变化：变化是本次阶段或返工
    预期内的，就调用 `reopen-review`；否则先调查产物为什么被改动，不要直接放行。
 2. 用户说“继续”或被唤醒后，用 `get-review --stage <stage> --json` 读取结果：
@@ -533,9 +535,20 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" export-cases \
 
 导出符合 cospowers 机检口径：`case_type` 只能是五个中文枚举，`priority` 只能是 `BVT / Level1 / Level2 / Level3`，顶层不写 `test_type`，ATD 专有字段放入 `extension_fields`。导出是只读视图，不要用导出结果反向覆盖运行内 IR。
 
-## 豁免审批隔离
+## 豁免审批与等待
 
-人工豁免审批（`approve-waiver`）必须在独立操作员进程中运行，并由该进程环境提供 `ATD_LEDGER_KEY`。代理运行环境不得注入该密钥；代理只能发起审批请求，不能自行生成或签署 waiver。
+- 代理只能发起豁免请求，不能自行生成或签署 waiver。
+- 控制台 OAuth 模式下，由用户在「运行详情 → 豁免」生成一次性 TP 审批链接并发给负责人；
+  代理用后台任务等待：
+  ```bash
+  node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" wait-for-event --run-dir "<run_dir>" \
+    --event waiver_approved --waiver-id "<waiver_id>" --timeout 3600 --json
+  ```
+  事件到达后读取 `artifacts/coverage-waiver.json` 和 `gates/G4.json`；A8 刷新后控制台
+  watcher 会自动重跑 `check-coverage` + G4。
+- 控制台不可用或 token 模式下，人工豁免仍必须在独立操作员进程中运行 `approve-waiver`，
+  并由该进程环境提供 `ATD_LEDGER_KEY`；代理运行环境不得注入该密钥。
+- 会话关闭或宿主不支持后台任务时，用户回会话说“继续”。
 
 ## 最终报告
 

@@ -88,6 +88,16 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" ask-decision \
 `intent` 为 `noop` 时只报告原因并停止。`intent` 为 `resume` 时展示计划后从
 `current_step` 继续，不新建运行。
 
+## 豁免审批与等待
+
+- 出现豁免时，代理只创建或整理 `waiver-requests.json`，请用户在控制台生成一次性 TP
+  审批链接；不得自行签署。
+- 用户去审批后，用后台任务启动
+  `wait-for-event --run-dir "<run_dir>" --event waiver_approved --waiver-id "<id>" --timeout 3600 --json`，
+  事件到达后读取 `artifacts/coverage-waiver.json` 与 `gates/G4.json`。
+- A8 刷新后控制台 watcher 会自动重跑 `check-coverage` + G4；宿主不支持后台任务时由用户
+  回会话说“继续”。
+
 ## 3. 应用计划
 
 确认后按计划中的 step 执行：

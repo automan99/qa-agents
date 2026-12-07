@@ -295,3 +295,44 @@ node --import tsx evaluation/run_model_contract.ts
   日期格式和公式索引（仅缓存值）。
 - 旧式 `.xls` 由内置 SheetJS 解析；`.doc` 需要可选的 `antiword`，缺少时提示转换为 `.docx`。
 - 二进制文档同样支持 `doc-diff`。外部可选命令为 `pdftotext` 与 `antiword`。
+
+## 控制台 TP 登录与豁免审批链接
+
+控制台默认使用本机共享 token。团队内网部署时，配置 TP OAuth 后所有 `/api/*`
+（除 `/api/health` 和 `/api/auth/*`）改用登录会话：
+
+```bash
+export ATD_CONSOLE_PUBLIC_URL="https://atd.example.com"
+export ATD_TP_OAUTH_AUTHORIZE_URL="https://tp.example.com/oauth/authorize"
+export ATD_TP_OAUTH_TOKEN_URL="https://tp.example.com/oauth/token"
+export ATD_TP_OAUTH_USERINFO_URL="https://tp.example.com/oauth/userinfo"
+export ATD_TP_OAUTH_CLIENT_ID="atd-console"
+export ATD_TP_OAUTH_CLIENT_SECRET="<secret>"
+export ATD_CONSOLE_TRUST_PROXY=1
+export ATD_LEDGER_KEY="<ledger key>"
+node console/dist/main.js --root /srv/product/.atd --host 0.0.0.0 --port 5174
+```
+
+TP 回调地址：`${ATD_CONSOLE_PUBLIC_URL}/api/auth/callback`。`ATD_LEDGER_KEY` 只在
+控制台服务进程，签名由控制台在 TP 身份审批后执行；代理环境仍不得注入该密钥。
+
+豁免审批流程：
+
+1. 控制台「运行详情 → 豁免」生成一次性链接；CRITICAL 生成两条，发给两位负责人。
+2. 负责人打开 `/waiver/<token>`，扫码登录 TP 后确认；控制台记录身份并签名。
+3. 控制台自动执行 `check-coverage` 和 `check-gate --gate G4`；A8 评审刷新后
+   watcher 会自动重跑这两步。
+4. Agent 本机用后台任务等待事件：
+
+```bash
+node tools/atd/cli.js wait-for-event --run-dir <run> --event waiver_approved \
+  --waiver-id <id> --timeout 3600 --json
+node tools/atd/cli.js wait-for-gate --run-dir <run> --gate G4 --expect pass \
+  --timeout 3600 --json
+```
+
+`wait-for-event` 匹配已有或新追加的审计事件，命中退出 0，超时退出 2；它只读，
+不加运行锁。会话关闭或宿主不支持后台任务时，回会话说“继续”即可。
+
+链接默认 48 小时、单次使用；重新生成会撤销未使用的旧链接。token 模式下链接端点
+返回 `409 link_requires_oauth`。
