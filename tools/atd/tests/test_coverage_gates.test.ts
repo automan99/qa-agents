@@ -54,6 +54,62 @@ function reviewManifest(overrides: Obj = {}): Obj {
   return data;
 }
 
+function coverageMetricsArtifact(ledgerContentHash: string): Obj {
+  const data: Obj = {
+    artifact_id: 'CM-1',
+    artifact_type: 'coverage_metrics',
+    schema_version: '1.0',
+    project_id: 'P-1',
+    task_id: 'T-1',
+    source_refs: [{ artifact: 'coverage-obligation-ir.json' }],
+    created_by: 'check-coverage',
+    created_at: '2026-12-05T00:00:00Z',
+    version: 1,
+    status: 'draft',
+    quality_status: 'pass',
+    lineage: [],
+    supersedes: null,
+    generated_at: '2026-12-05T00:00:00Z',
+    ledger_artifact_id: 'COV-1',
+    ledger_content_hash: ledgerContentHash,
+    summary: {},
+    gaps: [],
+    metrics: {
+      obligation_total: 1,
+      obligation_disposition_completeness: 0.5,
+      point_obligation_coverage: 0.5,
+      obligation_evidence_coverage: 0.5,
+      tuple_coverage: 0.0,
+      risk_coverage_weighted: 0.5,
+      requirement_coverage: 0.5,
+      covered_requirements: 1,
+      total_requirements: 1,
+      acceptance_criteria_coverage: 1.0,
+      by_family: {},
+      by_risk_tier: {},
+      stale: 0,
+    },
+  };
+  sealArtifact(data);
+  return data;
+}
+
+function coverageReview(): Obj {
+  return {
+    levels: {
+      L1: { value: 0.5 },
+      L2: { value: 0.5 },
+      L3: { value: 0.5 },
+      L4: { value: 0.0 },
+    },
+    l2_metrics: {
+      obligation_disposition_completeness: { value: 0.5 },
+      point_obligation_coverage: { value: 0.5 },
+      obligation_evidence_coverage: { value: 0.5 },
+    },
+  };
+}
+
 function artifacts(
   obligationStatus = 'uncovered',
   caseEvidence = true,
@@ -100,6 +156,7 @@ function artifacts(
     test_type: 'boundary',
     design_method: 'boundary-value',
   };
+  sealArtifact(ledger);
   const data: Obj = {
     coverage_obligation_ir: ledger,
     requirement_ir: { requirements: [{ id: 'REQ-1', priority: 'P0' }] },
@@ -119,8 +176,9 @@ function artifacts(
       review_status: 'complete',
       blockers: [],
       score: 95,
-      coverage_review: {},
+      coverage_review: coverageReview(),
     },
+    coverage_metrics: coverageMetricsArtifact(ledger['content_hash'] as string),
     review_input_manifest: reviewManifest(),
     review_obligations: {
       artifact_type: 'review_obligations',
@@ -129,12 +187,19 @@ function artifacts(
       merge_audit: 'review_obligations_merged',
     },
   };
-  sealArtifact(ledger);
   return data;
 }
 
 function reseal(data: Obj): Obj {
-  sealArtifact(data['coverage_obligation_ir'] as Obj);
+  const ledger = data['coverage_obligation_ir'] as Obj;
+  sealArtifact(ledger);
+  // 台账重封存后同步重算指标产物，保持测试夹具自洽；专门验证“指标过期”的
+  // 用例需要绕过此 helper 直接封印台账。
+  const metricsArtifact = data['coverage_metrics'];
+  if (metricsArtifact && typeof metricsArtifact === 'object') {
+    metricsArtifact['ledger_content_hash'] = ledger['content_hash'];
+    sealArtifact(metricsArtifact as Obj);
+  }
   return data;
 }
 
@@ -409,6 +474,121 @@ test('g4 requires coverage review section', () => {
     (result['blockers'] as string[]).some((blocker) =>
       blocker.includes('coverage_review'),
     ),
+  );
+});
+
+test('g4 blocks coverage review missing levels.L2', () => {
+  const data = artifacts('covered');
+  delete data['review_report']['coverage_review']['levels']['L2'];
+  const result = check_gate('G4', data);
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['blockers'] as string[]).some(
+      (blocker) =>
+        blocker.includes('coverage_review') && blocker.includes('L2'),
+    ),
+    result['blockers'],
+  );
+});
+
+test('g4 blocks coverage review missing l2 metric', () => {
+  const data = artifacts('covered');
+  delete data['review_report']['coverage_review']['l2_metrics'][
+    'point_obligation_coverage'
+  ];
+  const result = check_gate('G4', data);
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['blockers'] as string[]).some((blocker) =>
+      blocker.includes('point_obligation_coverage'),
+    ),
+    result['blockers'],
+  );
+});
+
+test('g4 blocks fabricated l2 evidence coverage', () => {
+  const data = artifacts('covered');
+  data['review_report']['coverage_review']['l2_metrics'][
+    'obligation_evidence_coverage'
+  ]['value'] = 0.99;
+  const result = check_gate('G4', data);
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['blockers'] as string[]).some(
+      (blocker) =>
+        blocker.includes('obligation_evidence_coverage') &&
+        blocker.includes('不一致'),
+    ),
+    result['blockers'],
+  );
+});
+
+test('g4 accepts not_computed L4 with reason', () => {
+  const data = artifacts('covered');
+  data['review_report']['coverage_review']['levels']['L4'] = {
+    value: null,
+    status: 'not_computed',
+    reason: 'tuple family not present',
+  };
+  const result = check_gate('G4', data);
+  assert.equal(result['status'], 'pass', result['blockers']);
+});
+
+test('g4 blocks not_computed without reason', () => {
+  const data = artifacts('covered');
+  data['review_report']['coverage_review']['levels']['L4'] = {
+    value: null,
+    status: 'not_computed',
+  };
+  const result = check_gate('G4', data);
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['blockers'] as string[]).some(
+      (blocker) => blocker.includes('not_computed') && blocker.includes('reason'),
+    ),
+    result['blockers'],
+  );
+});
+
+test('g4 blocks missing coverage metrics artifact', () => {
+  const data = artifacts('covered');
+  delete data['coverage_metrics'];
+  const result = check_gate('G4', data);
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['blockers'] as string[]).some((blocker) =>
+      blocker.includes('coverage-metrics.json'),
+    ),
+    result['blockers'],
+  );
+});
+
+test('g4 blocks tampered coverage metrics artifact', () => {
+  const data = artifacts('covered');
+  data['coverage_metrics']['metrics']['requirement_coverage'] = 0.9;
+  const result = check_gate('G4', data);
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['blockers'] as string[]).some((blocker) =>
+      blocker.includes('封存校验失败'),
+    ),
+    result['blockers'],
+  );
+});
+
+test('g4 blocks stale coverage metrics for current ledger', () => {
+  const data = artifacts('covered');
+  // 模拟台账被重新封存（例如合并第一遍评审员义务）但未重跑 check-coverage：
+  // 直接改用例夹具的台账哈希，不动 coverage_metrics。
+  data['coverage_obligation_ir']['summary'] = { merged_reviewer: 1 };
+  sealArtifact(data['coverage_obligation_ir']);
+  const result = check_gate('G4', data);
+  assert.equal(result['status'], 'fail');
+  assert.ok(
+    (result['blockers'] as string[]).some((blocker) =>
+      blocker.includes('ledger_content_hash'),
+    ),
+    result['blockers'],
   );
 });
 

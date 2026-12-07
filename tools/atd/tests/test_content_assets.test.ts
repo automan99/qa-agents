@@ -106,6 +106,16 @@ test('reviewer profile uses sanitized review input', () => {
     false,
     JSON.stringify(include),
   );
+  assert.ok(
+    (agent['context']['pass_2_include'] as unknown[]).includes(
+      'coverage_metrics',
+    ),
+  );
+  assert.ok(
+    (agent['context']['pass_1_exclude'] as unknown[]).includes(
+      'coverage_metrics',
+    ),
+  );
 });
 
 test('risk explorer profile includes coverage ledger', () => {
@@ -122,6 +132,7 @@ test('document assembler uses real coverage keys', () => {
     'coverage_obligation_ir',
     'coverage_disposition_ir',
     'coverage_waiver',
+    'coverage_metrics',
     'review_obligations',
   ]) {
     assert.ok(include.has(key), key);

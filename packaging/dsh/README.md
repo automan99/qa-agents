@@ -139,7 +139,9 @@ token 的本地 URL；`stop` 发送 SIGTERM 并清理实例文件；`status` 只
 - A3 策略与 A4 建模合并为一次代理往返；A4.5 义务派生与 A6 规划（`group-modules`）折叠进 A5，
   不再有独立规划代理。
 - A5 调用 `partition-obligations` 按覆盖义务分片，分片设计器并行产出测试点，`merge-test-points`
-  合并后统一跑 `check-coverage` / G3。
+  合并后统一跑 `check-coverage` / G3。`check-coverage` 会把结果持久化为
+  `<run_dir>/artifacts/coverage-metrics.json`；评审第二遍与文档装配读取该产物，而不是
+  stdout 或根目录 `check-coverage.json`。
 - A6 调用 `partition-test-points --chunk-size 12` 按模块和测试点切块，每块带唯一
   `case_id_prefix` 并行写 `artifacts/cases/<shard_id>.json`，最后由 `merge-cases` 合并。
 - 评审第一遍与剩余 A6 分块并行：A7 后先 `sanitize-review-input`，评审员只读 `review-input/`

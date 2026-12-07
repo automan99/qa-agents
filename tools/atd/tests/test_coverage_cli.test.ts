@@ -13,7 +13,7 @@ import { parse as parseYaml } from 'yaml';
 
 import { _artifacts_with_run_metadata } from '../cli.js';
 import { compute_obligation_id, typed_target_key } from '../coverage.js';
-import { sealArtifact } from '../lifecycle.js';
+import { sealArtifact, verifyContentHash } from '../lifecycle.js';
 import { render_document } from '../render.js';
 import { create_waiver } from '../waiver.js';
 import { readJson, repoPath, runCli, tempDir } from './helpers.js';
@@ -201,6 +201,130 @@ test('check coverage flags stale after source change', async (t) => {
     ledger['source_artifact_hashes']['requirement_ir'],
     requirement['content_hash'],
   );
+});
+
+/** 写入一份 requirement + test point 来源，使 L1 需求覆盖为 1/1。 */
+function writeMetricsSources(run: string): void {
+  const obligationId = compute_obligation_id(
+    'requirement',
+    typed_target_key({ type: 'requirement', id: 'REQ-1' }),
+    'REQ',
+    'requirement',
+  );
+  const requirement = envelope(
+    'REQ-IR-1',
+    'requirement_ir',
+    'sha256:' + '1'.repeat(64),
+  );
+  requirement['requirements'] = [
+    {
+      id: 'REQ-1',
+      title: 'amount',
+      description: 'd',
+      type: 'functional',
+      priority: 'P2',
+      acceptance_criteria: ['ok'],
+      source_refs: [{ document: 'PRD-1' }],
+      trust_level: 'explicit_requirement',
+      confidence: 1.0,
+      status: 'active',
+    },
+  ];
+  const point = envelope('TP-IR-1', 'test_point_ir', 'sha256:' + '2'.repeat(64));
+  point['test_points'] = [
+    {
+      id: 'TP-1',
+      requirement_ids: ['REQ-1'],
+      coverage_obligation_ids: [obligationId],
+      coverage_evidence: [
+        {
+          obligation_id: obligationId,
+          requirement_id: 'REQ-1',
+          test_point_id: 'TP-1',
+        },
+      ],
+    },
+  ];
+  writeFileSync(
+    join(run, 'artifacts', 'requirement-ir.json'),
+    JSON.stringify(requirement),
+    'utf8',
+  );
+  writeFileSync(
+    join(run, 'artifacts', 'test-point-ir.json'),
+    JSON.stringify(point),
+    'utf8',
+  );
+}
+
+async function metricsRun(t: {
+  after: (fn: () => void | Promise<void>) => void;
+}): Promise<{ dir: Awaited<ReturnType<typeof tempDir>>; run: string }> {
+  const dir = await tempDir(t);
+  const run = makeRunDir(dir.path, {
+    run_id: 'R-MET',
+    project_id: 'P1',
+    created_at: '2026-12-04T10:00:00Z',
+    phases: {},
+    artifacts: [],
+    gates: {},
+  });
+  writeMetricsSources(run);
+  const derived = await runCli(['derive-obligations', '--run-dir', run]);
+  assert.equal(derived.status, 0, derived.stderr);
+  return { dir, run };
+}
+
+test('check coverage writes metrics artifact by default', async (t) => {
+  const { run } = await metricsRun(t);
+  const result = await runCli(['check-coverage', '--run-dir', run, '--json']);
+  const stdout = JSON.parse(result.stdout);
+  const metricsPath = join(run, 'artifacts', 'coverage-metrics.json');
+  assert.ok(existsSync(metricsPath));
+
+  const artifact = (await readJson(metricsPath)) as Record<string, any>;
+  assert.equal(artifact['artifact_type'], 'coverage_metrics');
+  assert.match(artifact['content_hash'], /^sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(verifyContentHash(artifact), []);
+  assert.equal(artifact['summary']['total'], stdout['summary']['total']);
+  assert.equal(artifact['metrics']['requirement_coverage'], 1);
+  assert.equal(artifact['metrics']['covered_requirements'], 1);
+  assert.equal(artifact['metrics']['total_requirements'], 1);
+  assert.equal(artifact['metrics']['acceptance_criteria_coverage'], 1);
+  assert.ok(Array.isArray(artifact['gaps']));
+
+  const ledger = (await readJson(
+    join(run, 'artifacts', 'coverage-obligation-ir.json'),
+  )) as Record<string, any>;
+  assert.equal(artifact['ledger_artifact_id'], ledger['artifact_id']);
+  assert.equal(artifact['ledger_content_hash'], ledger['content_hash']);
+});
+
+test('check coverage --out writes metrics to the given path', async (t) => {
+  const { dir, run } = await metricsRun(t);
+  const out = join(dir.path, 'custom-coverage-metrics.json');
+  const result = await runCli([
+    'check-coverage',
+    '--run-dir',
+    run,
+    '--json',
+    '--out',
+    out,
+  ]);
+  assert.ok(existsSync(out), result.stderr);
+  assert.ok(!existsSync(join(run, 'artifacts', 'coverage-metrics.json')));
+  const artifact = (await readJson(out)) as Record<string, any>;
+  assert.equal(artifact['artifact_type'], 'coverage_metrics');
+  assert.deepEqual(verifyContentHash(artifact), []);
+});
+
+test('validate accepts coverage metrics artifact', async (t) => {
+  const { run } = await metricsRun(t);
+  const check = await runCli(['check-coverage', '--run-dir', run, '--json']);
+  assert.ok(check.status === 0 || check.status === 1);
+  const metricsPath = join(run, 'artifacts', 'coverage-metrics.json');
+  const result = await runCli(['validate', '--artifact', metricsPath]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
 test('review obligations cli merges and audits', async (t) => {

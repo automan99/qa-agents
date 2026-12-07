@@ -2,6 +2,10 @@ agent:
   id: independent-reviewer
   name: 独立评审员（Independent Reviewer）
   role: reviewer
+  tools:
+    - Read
+    - Write
+    - Glob
   runtime:
     provider: any
     execution_mode: spawn
@@ -31,12 +35,14 @@ agent:
       - test_point_ir
       - test_case_ir
       - coverage_waiver
+      - coverage_metrics
     pass_2_include:
       - test_point_ir
       - test_case_ir
       - coverage_obligation_ir
       - coverage_disposition_ir
       - coverage_waiver
+      - coverage_metrics
     exclude:
       - designer_rationale
       - full_conversation
@@ -44,6 +50,7 @@ agent:
     notes: >-
       pass_1_exclude 仅约束遗漏狩猎第一遍；证据与九项质量评审第二遍可读取
       pass_2_include 中的证据产物，但设计者推理、对话历史和其他评审员意见始终排除。
+      coverage_metrics（coverage-metrics.json）只能在第二遍读取，第一遍永远禁止读取。
   output:
     schema: review-report.schema.json
     format: json

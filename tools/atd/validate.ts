@@ -37,6 +37,7 @@ export const ARTIFACT_SCHEMAS: Record<string, string> = {
   coverage_obligation_ir: 'coverage-obligation-ir.schema.json',
   coverage_disposition_ir: 'coverage-disposition-ir.schema.json',
   coverage_waiver: 'coverage-waiver.schema.json',
+  coverage_metrics: 'coverage-metrics.schema.json',
   review_obligations: 'review-obligations.schema.json',
   review_input_manifest: 'review-input-manifest.schema.json',
   automation_design_ir: 'automation-design-ir.schema.json',

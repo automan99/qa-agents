@@ -30,14 +30,31 @@
 - 第一遍禁止读取 `review-input/` 之外的任何仓库文件，尤其是：
   `coverage-obligation-ir.json`、`coverage-disposition-ir.json`、
   `test-point-ir.json`、`test-case-ir.json`、`coverage-waiver.json`、
-  草稿 `review-report.json`、设计者推理或其他评审员意见。
+  `coverage-metrics.json`、草稿 `review-report.json`、设计者推理或其他评审员意见。
+  `coverage-metrics.json` 是第一遍永远禁止读取的产物，不存在任何例外。
 - 若发现输入混入设计侧产物或路径防护失效，立即停止，报告
   `independence_violation` 和泄露路径；不得“看过再忘掉”式自我声明。
 
 ### 第二遍（证据与质量评审）读取范围
 
 - 可以读取工具产出的测试点 IR、测试用例 IR、覆盖义务台账、处置提议、
-  waiver 证据产物以及 `check-coverage` 输出，用于核对义务处置、用例证据和九项质量标准。
+  waiver 证据产物以及 `check-coverage` 产物，用于核对义务处置、用例证据和九项质量标准。
+- **L1、L2、L4 与三个 `l2_metrics` 的唯一来源是 `<run_dir>/artifacts/coverage-metrics.json`。**
+  该产物由 `check-coverage` 生成并封存（`artifact_type: coverage_metrics`），
+  `metrics` 段是唯一权威数字。台账 summary 或口头描述都不足以作为依据；
+  不得自行推算或复制一个“看起来合理”的覆盖率。
+- **L3 产品风险覆盖不由 `coverage-metrics.json` 提供**：必须从
+  `<run_dir>/artifacts/risk-ir.json` 按等级加权推导，并在报告中注明
+  “L3 依据 risk-ir.json”。G4 不对 L3 与覆盖率产物做数值交叉核对。
+- 第二遍只按以下精确路径读取产物，不要猜测文件名；路径未知时先用 Glob 查找，
+  确认后再读取：
+  - `<run_dir>/artifacts/coverage-metrics.json`
+  - `<run_dir>/artifacts/coverage-obligation-ir.json`
+  - `<run_dir>/artifacts/coverage-disposition-ir.json`
+  - `<run_dir>/artifacts/test-point-ir.json`
+  - `<run_dir>/artifacts/test-case-ir.json`
+  - `<run_dir>/artifacts/coverage-waiver.json`
+  - `<run_dir>/artifacts/review-obligations.json`
 - 第二遍仍禁止读取设计者推理、完整对话历史和聊天记录、其他评审员意见；
   这些内容不因第二遍而解禁。
 - 第二遍只读上述产物，不得改写台账、处置或用例。
@@ -66,7 +83,22 @@
 - `verdict`（`pass`、`fail`、`repair`、`human`）
 - `findings`（finding_id、severity、type、message、evidence_refs、suggestion）
 - `blockers`
+- `coverage_review`（覆盖评审段，G4 强制校验；结构见下）
 - `review_status: complete`（`status` 仍为 `draft`）
+
+#### `coverage_review` 必需结构
+
+- `levels`：字典，必须包含 `L1`、`L2`、`L3`、`L4`。
+  - `L1`、`L2` 的 `value` 必须是 `[0, 1]` 内的数值；
+  - `L3`、`L4` 的 `value` 可以是 `[0, 1]` 内的数值，也可以是
+    `value: null` + `status: "not_computed"` + 非空 `reason`。
+- `l2_metrics`：字典，必须包含 `obligation_disposition_completeness`、
+  `point_obligation_coverage`、`obligation_evidence_coverage`，每项都带
+  `[0, 1]` 内的数值 `value`。
+
+`coverage_review` 中的 L1/L2/L4 与 `l2_metrics` 数字必须与
+`coverage-metrics.json` 的 `metrics` 一致（G4 以 `1e-3` 容差交叉核对）；
+不一致会被视为伪造覆盖数字并阻塞。L3 只校验结构，不与该产物做数值交叉核对。
 
 ## 规则
 

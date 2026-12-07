@@ -304,6 +304,10 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate G3 --run-dir "<r
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" run-card --run-dir "<run_dir>"
 ```
 
+`check-coverage` 会把结果持久化为 `<run_dir>/artifacts/coverage-metrics.json`
+（`check-coverage` 的 stdout 仅供人看，不是评审输入）。后续阶段与评审员必须以该产物为
+覆盖率来源；不要依赖 stdout，也不要引用根目录手工重定向的 `check-coverage.json`。
+
 如果 G3 失败，用精确阻塞项重新运行受影响分片一次。如果仍然失败，停止并报告。
 
 ### A5 之后：测试点评审（HITL stage `test_points`）
@@ -410,6 +414,9 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-coverage --run-dir "<run_dir
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" build-traceability --run-dir "<run_dir>"
 ```
 
+这一步的 `check-coverage` 同样会刷新 `<run_dir>/artifacts/coverage-metrics.json`；
+A8 评审与后续文档装配读取的覆盖率就是该文件。
+
 `merge-risk-obligations` 会把 Risk IR 抬升的风险层合并回台账，并补充新的高风险义务；
 如产生新义务，回到 A5.5 调和点/用例（最多一轮重生成）。
 
@@ -431,8 +438,19 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" review-obligations \
   --run-dir "<run_dir>" --input "<run_dir>/artifacts/review-obligations.json"
 ```
 
-第一遍义务并入台账后，再按需求 IR、业务规则 IR、策略 IR、测试模型 IR、风险 IR、规则、修复后的测试点/用例以及
-`skills/review-rubric/SKILL.md` 启动 `independent-reviewer` 第二遍。它写出 `<run_dir>/artifacts/review-report.json`。
+第一遍义务并入台账后，**必须先重跑 `check-coverage` 刷新覆盖率产物，再启动第二遍**；
+否则第二遍会读到未包含第一遍合并义务的旧 `coverage-metrics.json`：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-coverage --run-dir "<run_dir>"
+```
+
+该命令会刷新 `<run_dir>/artifacts/coverage-metrics.json`。然后按需求 IR、业务规则 IR、
+策略 IR、测试模型 IR、风险 IR、规则、修复后的测试点/用例以及
+`skills/review-rubric/SKILL.md` 启动 `independent-reviewer` 第二遍。第二遍**必须读取
+刷新后的 `<run_dir>/artifacts/coverage-metrics.json`** 核对 L1–L4 与三个 L2 指标；
+不得依赖 `check-coverage` 的 stdout 或根目录 `check-coverage.json`。它写出
+`<run_dir>/artifacts/review-report.json`。
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" validate --run-dir "<run_dir>"
@@ -556,7 +574,8 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" export-cases \
   node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" wait-for-event --run-dir "<run_dir>" \
     --event waiver_approved --waiver-id "<waiver_id>" --timeout 3600 --json
   ```
-  事件到达后读取 `artifacts/coverage-waiver.json` 和 `gates/G4.json`；A8 刷新后控制台
+  事件到达后读取 `artifacts/coverage-waiver.json`、`artifacts/coverage-metrics.json` 和
+  `gates/G4.json`；A8 刷新后控制台
   watcher 会自动重跑 `check-coverage` + G4。
 - 控制台不可用或 token 模式下，人工豁免仍必须在独立操作员进程中运行 `approve-waiver`，
   并由该进程环境提供 `ATD_LEDGER_KEY`；代理运行环境不得注入该密钥。

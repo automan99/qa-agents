@@ -103,8 +103,10 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" wait-for-decisions \
   审批链接；不得自行签署。
 - 用户去审批后，用后台任务启动
   `wait-for-event --run-dir "<run_dir>" --event waiver_approved --waiver-id "<id>" --timeout 3600 --json`，
-  事件到达后读取 `artifacts/coverage-waiver.json` 与 `gates/G4.json`。
-- A8 刷新后控制台 watcher 会自动重跑 `check-coverage` + G4；宿主不支持后台任务时由用户
+  事件到达后读取 `artifacts/coverage-waiver.json`、`artifacts/coverage-metrics.json` 与
+  `gates/G4.json`。
+- A8 刷新后控制台 watcher 会自动重跑 `check-coverage` + G4；重跑会把覆盖率结果写回
+  `<run_dir>/artifacts/coverage-metrics.json`，G4 读取该产物。宿主不支持后台任务时由用户
   回会话说“继续”。
 
 ## 3. 应用计划

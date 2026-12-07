@@ -613,6 +613,182 @@ function _checkG1(artifacts: Obj): [string[], string[]] {
   return [blockers, warnings];
 }
 
+const _COVERAGE_REVIEW_TOLERANCE = 1e-3;
+const _L2_METRIC_KEYS = [
+  'obligation_disposition_completeness',
+  'point_obligation_coverage',
+  'obligation_evidence_coverage',
+];
+
+/** 返回 [0, 1] 内的有限数值，否则 null。 */
+function _ratioInRange(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  if (value < 0 || value > 1) return null;
+  return value;
+}
+
+function _ratioFieldBlockers(
+  label: string,
+  entry: unknown,
+  allowNotComputed: boolean,
+): string[] {
+  if (!isDict(entry)) {
+    return [`${label} 必须是对象`];
+  }
+  if (_ratioInRange(entry['value']) !== null) return [];
+  if (
+    allowNotComputed &&
+    entry['value'] === null &&
+    entry['status'] === 'not_computed'
+  ) {
+    const reason = entry['reason'];
+    if (typeof reason === 'string' && reason.trim().length > 0) return [];
+    return [`${label} 标记 not_computed 时缺少 reason`];
+  }
+  return [`${label} 的 value 必须是 [0, 1] 内的数值`];
+}
+
+function _metricValue(entry: unknown): unknown {
+  return isDict(entry) ? entry['value'] : undefined;
+}
+
+/**
+ * G4：校验评审报告 coverage_review 结构，并与工具产物
+ * coverage-metrics.json 的 metrics 交叉核对，防止评审员自报覆盖数字。
+ * 仅在覆盖检查激活时调用。
+ */
+function _coverageReviewBlockers(artifacts: Obj): string[] {
+  const blockers: string[] = [];
+  const review = artifacts['review_report'];
+  const coverageReview = isDict(review)
+    ? review['coverage_review']
+    : undefined;
+  if (!isDict(coverageReview)) {
+    return ['G4 评审报告缺少 coverage_review 段'];
+  }
+
+  const levels = coverageReview['levels'];
+  if (!isDict(levels)) {
+    blockers.push('coverage_review.levels 缺失或不是对象');
+  } else {
+    for (const level of ['L1', 'L2', 'L3', 'L4']) {
+      if (!(level in levels)) {
+        blockers.push(`coverage_review.levels 缺少 ${level}`);
+        continue;
+      }
+      blockers.push(
+        ..._ratioFieldBlockers(
+          `coverage_review.levels.${level}`,
+          levels[level],
+          level === 'L3' || level === 'L4',
+        ),
+      );
+    }
+  }
+
+  const l2Metrics = coverageReview['l2_metrics'];
+  if (!isDict(l2Metrics)) {
+    blockers.push('coverage_review.l2_metrics 缺失或不是对象');
+  } else {
+    for (const key of _L2_METRIC_KEYS) {
+      if (!(key in l2Metrics)) {
+        blockers.push(`coverage_review.l2_metrics 缺少 ${key}`);
+        continue;
+      }
+      blockers.push(
+        ..._ratioFieldBlockers(
+          `coverage_review.l2_metrics.${key}`,
+          l2Metrics[key],
+          false,
+        ),
+      );
+    }
+  }
+
+  const artifact = artifacts['coverage_metrics'];
+  if (!isDict(artifact)) {
+    blockers.push(
+      '缺少覆盖指标产物 coverage-metrics.json（coverage_metrics）',
+    );
+    return blockers;
+  }
+  for (const error of verifyContentHash(artifact)) {
+    blockers.push(`覆盖指标产物封存校验失败：${error}`);
+  }
+  // 若台账已被重新封存（例如合并了第一遍评审员义务）而指标产物未重跑，
+  // ledger_content_hash 会对不上，此时评审报告的覆盖数字已过时。
+  const currentLedger = artifacts['coverage_obligation_ir'];
+  if (isDict(currentLedger)) {
+    if (artifact['ledger_content_hash'] !== currentLedger['content_hash']) {
+      blockers.push(
+        'coverage-metrics.json 与当前台账不一致' +
+          '（ledger_content_hash 不匹配），请重跑 check-coverage',
+      );
+    }
+  }
+  const metrics = artifact['metrics'];
+  if (!isDict(metrics)) {
+    blockers.push('覆盖指标产物缺少 metrics');
+    return blockers;
+  }
+
+  // 只对齐评审报告与工具产物都负责的指标；L3（产品风险覆盖）来自 Risk IR，
+  // 不由本产物计算，因此不做交叉核对。
+  const crossChecks: Array<[string, unknown, unknown]> = [];
+  if (isDict(levels)) {
+    crossChecks.push([
+      'coverage_review.levels.L1.value',
+      _metricValue(levels['L1']),
+      metrics['requirement_coverage'],
+    ]);
+    crossChecks.push([
+      'coverage_review.levels.L2.value',
+      _metricValue(levels['L2']),
+      metrics['obligation_evidence_coverage'],
+    ]);
+    const l4 = _metricValue(levels['L4']);
+    if (typeof l4 === 'number' && Number.isFinite(l4)) {
+      crossChecks.push([
+        'coverage_review.levels.L4.value',
+        l4,
+        metrics['tuple_coverage'],
+      ]);
+    }
+  }
+  if (isDict(l2Metrics)) {
+    for (const key of _L2_METRIC_KEYS) {
+      crossChecks.push([
+        `coverage_review.l2_metrics.${key}.value`,
+        _metricValue(l2Metrics[key]),
+        metrics[key],
+      ]);
+    }
+  }
+
+  for (const [label, reported, authoritative] of crossChecks) {
+    // 结构非法已在前面计入阻塞，这里不重复报。
+    if (_ratioInRange(reported) === null) continue;
+    if (
+      typeof authoritative !== 'number' ||
+      !Number.isFinite(authoritative)
+    ) {
+      blockers.push(`${label} 与覆盖指标产物不一致：产物缺少数值指标`);
+      continue;
+    }
+    if (
+      Math.abs((reported as number) - authoritative) >
+      _COVERAGE_REVIEW_TOLERANCE
+    ) {
+      blockers.push(
+        `${label} 与覆盖指标产物不一致` +
+          `（评审 ${pyStr(reported)}，产物 ${pyStr(authoritative)}）`,
+      );
+    }
+  }
+
+  return blockers;
+}
+
 function _checkG4(artifacts: Obj): [string[], string[]] {
   const blockers: string[] = [];
   const warnings: string[] = [];
@@ -899,10 +1075,7 @@ function _checkG4(artifacts: Obj): [string[], string[]] {
       }
     }
 
-    const coverageReview = artifacts['review_report'];
-    if (isDict(coverageReview) && !('coverage_review' in coverageReview)) {
-      blockers.push('G4 评审报告缺少 coverage_review 段');
-    }
+    blockers.push(..._coverageReviewBlockers(artifacts));
 
     if (_explicitV2(artifacts)) {
       blockers.push(..._v2CaseBlockers(artifacts, knownIds));
