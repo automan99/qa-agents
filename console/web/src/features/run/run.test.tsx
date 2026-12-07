@@ -207,7 +207,7 @@ describe('RunDetailPage', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/DAG：first-design/)).toBeInTheDocument();
     expect(screen.getByText(/最近更新/)).toBeInTheDocument();
-    for (const label of ['概览', '评审', '产物', '门禁', '日志']) {
+    for (const label of ['概览', '报告', '评审', '产物', '门禁', '日志']) {
       expect(
         await screen.findByRole('tab', { name: label }),
       ).toBeInTheDocument();
@@ -259,6 +259,47 @@ describe('RunDetailPage', () => {
       'aria-selected',
       'true',
     );
+  });
+
+  it('routes to the report tab and renders the report title', async () => {
+    server.use(
+      http.get('/api/runs/P1/RUN-1', () =>
+        HttpResponse.json({ ...runStatus(), runDir: '/tmp/run-1' }),
+      ),
+      http.get('/api/runs/P1/RUN-1/reports', () =>
+        HttpResponse.json({
+          items: [
+            {
+              kind: 'design',
+              title: '测试设计报告',
+              filename: 'test-design-report.md',
+              available: true,
+              generatedAt: '2026-12-07T02:00:00Z',
+              gateId: 'G5',
+            },
+          ],
+        }),
+      ),
+      http.get('/api/runs/P1/RUN-1/reports/design', () =>
+        HttpResponse.json({
+          kind: 'design',
+          title: '测试设计报告',
+          filename: 'test-design-report.md',
+          available: true,
+          generatedAt: '2026-12-07T02:00:00Z',
+          gateId: 'G5',
+          markdown: '# 测试设计报告\n\n内容',
+        }),
+      ),
+    );
+
+    renderDetail('/runs/P1/RUN-1/report');
+
+    expect(await screen.findByRole('tab', { name: '报告' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(await screen.findByText('内容')).toBeInTheDocument();
   });
 
   it('shows the waiver tab and routes to it when the run has waivers', async () => {
