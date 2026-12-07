@@ -238,4 +238,63 @@ describe('RunWaiversView', () => {
     renderWithProviders(<RunWaiversView projectId="P1" runId="RUN-1" />);
     expect(await screen.findByText('暂无待签豁免')).toBeInTheDocument();
   });
+
+  it('submits a self-declared approval with employee ids and names', async () => {
+    let payload: unknown = null;
+    server.use(
+      http.get('/api/runs/P1/RUN-1/waivers', () =>
+        HttpResponse.json(view),
+      ),
+      http.post(
+        '/api/runs/P1/RUN-1/waivers/WVR-2/approve',
+        async ({ request }) => {
+          payload = await request.json();
+          return HttpResponse.json({
+            status: 'signed',
+            waiver_id: 'WVR-2',
+            coverage: { summary: {}, metrics: {}, gaps: [] },
+            gate: {
+              gate: 'G4',
+              status: 'pass',
+              blockers: [],
+              warnings: [],
+            },
+          });
+        },
+      ),
+    );
+    renderWithProviders(
+      <RunWaiversView projectId="P1" runId="RUN-1" />,
+    );
+
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: '录入审批 WVR-2',
+      }),
+    );
+    fireEvent.change(screen.getByLabelText('工号 1'), {
+      target: { value: 'E-001' },
+    });
+    fireEvent.change(screen.getByLabelText('姓名 1'), {
+      target: { value: '李四' },
+    });
+    fireEvent.change(screen.getByLabelText('工号 2'), {
+      target: { value: 'E-002' },
+    });
+    fireEvent.change(screen.getByLabelText('姓名 2'), {
+      target: { value: '王五' },
+    });
+    fireEvent.click(screen.getByLabelText('已与相关人确认'));
+    fireEvent.click(
+      screen.getByRole('button', { name: '确认审批' }),
+    );
+
+    expect(await screen.findByText(/审批完成/)).toBeInTheDocument();
+    expect(payload).toEqual({
+      approvers: [
+        { employee_id: 'E-001', name: '李四' },
+        { employee_id: 'E-002', name: '王五' },
+      ],
+    });
+  });
 });

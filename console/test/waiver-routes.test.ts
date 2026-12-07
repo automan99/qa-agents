@@ -212,3 +212,120 @@ test('returns the sign failure reason in the 422 body', async (t) => {
   assert.equal(body.error, 'sign_failed');
   assert.equal(body.message, '批准人不能同时是设计者');
 });
+
+test('token mode self-declared approval signs and runs G4', async (t) => {
+  const f = await fixture(t);
+  const app = buildServer(
+    loadConfig({
+      root: f.root,
+      token: TOKEN,
+      stateDir: f.stateDir,
+    }),
+    { waiverInvoke: fakeInvoke() },
+  );
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/runs/P1/RUN-1/waivers/WVR-1/approve',
+    headers: {
+      'x-atd-token': TOKEN,
+      'content-type': 'application/json',
+    },
+    payload: {
+      approvers: [{ employee_id: 'E-001', name: '李四' }],
+    },
+  });
+  assert.equal(response.statusCode, 200);
+  const body = response.json();
+  assert.equal(body.status, 'signed');
+  assert.equal(body.waiver_id, 'WVR-1');
+  assert.equal(body.gate.status, 'pass');
+});
+
+test('oauth mode rejects self-declared approval', async (t) => {
+  const f = await fixture(t);
+  const sessions = new SessionStore();
+  const app = buildServer(
+    loadConfig({
+      root: f.root,
+      token: TOKEN,
+      authMode: 'oauth',
+      publicUrl: 'https://atd.example.com',
+      stateDir: f.stateDir,
+    }),
+    { sessions, waiverInvoke: fakeInvoke() },
+  );
+  const { id } = sessions.create({
+    id: 'tp-1',
+    name: '张三',
+    email: null,
+  });
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/runs/P1/RUN-1/waivers/WVR-1/approve',
+    headers: {
+      cookie: `atd_session=${id}`,
+      'content-type': 'application/json',
+    },
+    payload: {
+      approvers: [{ employee_id: 'E-001', name: '李四' }],
+    },
+  });
+  assert.equal(response.statusCode, 409);
+  assert.equal(response.json().error, 'self_approval_requires_token');
+});
+
+test('self-declared approval rejects a malformed approver body', async (t) => {
+  const f = await fixture(t);
+  const app = buildServer(
+    loadConfig({
+      root: f.root,
+      token: TOKEN,
+      stateDir: f.stateDir,
+    }),
+    { waiverInvoke: fakeInvoke() },
+  );
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/runs/P1/RUN-1/waivers/WVR-1/approve',
+    headers: {
+      'x-atd-token': TOKEN,
+      'content-type': 'application/json',
+    },
+    payload: {
+      approvers: [{ employee_id: 'E-001' }],
+    },
+  });
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.json().error, 'invalid_body');
+});
+
+test('self-declared sign failure maps to 422', async (t) => {
+  const f = await fixture(t);
+  const app = buildServer(
+    loadConfig({
+      root: f.root,
+      token: TOKEN,
+      stateDir: f.stateDir,
+    }),
+    {
+      waiverInvoke: fakeInvoke({
+        signFail: new Error('批准人不能同时是设计者'),
+      }),
+    },
+  );
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/runs/P1/RUN-1/waivers/WVR-1/approve',
+    headers: {
+      'x-atd-token': TOKEN,
+      'content-type': 'application/json',
+    },
+    payload: {
+      approvers: [{ employee_id: 'E-001', name: '李四' }],
+    },
+  });
+  assert.equal(response.statusCode, 422);
+  const body = response.json();
+  assert.equal(body.error, 'sign_failed');
+  assert.equal(body.message, '批准人不能同时是设计者');
+});

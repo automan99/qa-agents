@@ -187,6 +187,11 @@ test('waiver view summarizes requests, ledger, checks, and signing command', asy
       line.includes('ATD_LEDGER_KEY="<'),
     ),
   );
+  assert.ok(
+    body.command.notes.some((note: string) =>
+      note.includes('录入工号与姓名'),
+    ),
+  );
   await app.close();
 });
 
@@ -279,4 +284,26 @@ test('run status reports whether waiver files exist', async () => {
   assert.equal(response.statusCode, 200);
   assert.equal(response.json().has_waivers, true);
   await app.close();
+});
+
+test('signed waiver view uses approved_by from the signed artifact', async (t) => {
+  const root = await fixture();
+  const runDir = join(root, 'projects', 'P1', 'runs', 'RUN-1');
+  await writeFile(
+    join(runDir, 'artifacts', 'coverage-waiver.json'),
+    JSON.stringify({
+      artifact_type: 'coverage_waiver',
+      created_at: '2026-12-06T10:00:00Z',
+      waivers: [
+        { waiver_id: 'WVR-1', approved_by: ['李四'] },
+      ],
+    }),
+  );
+  const stateDir = await mkdtemp(join(tmpdir(), 'atd-waiver-view-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  const body = await waiverView(
+    loadConfig({ token: TOKEN, stateDir }),
+    runDir,
+  );
+  assert.deepEqual(body.requests[0].approved_by, ['李四']);
 });

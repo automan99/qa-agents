@@ -37,6 +37,8 @@ import type {
   WaiverGeneratedLinkView,
   WaiverLinkView,
   ApproveLinkResult,
+  ApproveSelfDeclaredView,
+  WaiverSelfApproverView,
   WaiverView,
   WorkbenchView,
   WorkspaceListView,
@@ -134,6 +136,25 @@ export function resetWaiverApprovals(
       waiverId,
     )}/approvals/reset`,
     {},
+  );
+}
+
+export function approveWaiverSelfDeclared(
+  projectId: string,
+  runId: string,
+  waiverId: string,
+  approvers: WaiverSelfApproverView[],
+  note?: string,
+): Promise<ApproveSelfDeclaredView> {
+  const body =
+    note && note.trim() !== ''
+      ? { approvers, note: note.trim() }
+      : { approvers };
+  return apiPost(
+    `${runPath(projectId, runId)}/waivers/${encodeURIComponent(
+      waiverId,
+    )}/approve`,
+    body,
   );
 }
 

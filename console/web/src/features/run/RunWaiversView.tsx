@@ -1,17 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
+  approveWaiverSelfDeclared,
   getRunWaivers,
   getWaiverLinks,
   rerunGate,
   resetWaiverApprovals,
 } from '../../api/endpoints';
 import type {
+  ApproveSelfDeclaredView,
   GateCheckView,
   WaiverApprovalView,
   WaiverCheckView,
   WaiverGeneratedLinkView,
   WaiverRequestView,
+  WaiverSelfApproverView,
 } from '../../api/types';
 import { Badge, type BadgeTone } from '../../ui/Badge';
 import { Card } from '../../ui/Card';
@@ -176,6 +179,205 @@ function WaiverDetail({ request }: { request: WaiverRequestView }) {
   );
 }
 
+interface ApprovalRow {
+  employee_id: string;
+  name: string;
+}
+
+function emptyApprovalRows(required: number): ApprovalRow[] {
+  return Array.from({ length: required }, () => ({
+    employee_id: '',
+    name: '',
+  }));
+}
+
+function SelfApprovalForm({
+  request,
+  pending,
+  result,
+  error,
+  onSubmit,
+}: {
+  request: WaiverRequestView;
+  pending: boolean;
+  result: ApproveSelfDeclaredView | null;
+  error: unknown;
+  onSubmit: (
+    approvers: WaiverSelfApproverView[],
+    note: string,
+  ) => void;
+}) {
+  const required = request.risk_level === 'CRITICAL' ? 2 : 1;
+  const [rows, setRows] = useState<ApprovalRow[]>(() =>
+    emptyApprovalRows(required),
+  );
+  const [note, setNote] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const canSubmit =
+    confirmed &&
+    rows.every(
+      (row) => row.employee_id.trim() !== '' && row.name.trim() !== '',
+    );
+
+  function updateRow(index: number, patch: Partial<ApprovalRow>): void {
+    setRows((previous) =>
+      previous.map((row, i) =>
+        i === index ? { ...row, ...patch } : row,
+      ),
+    );
+  }
+
+  return (
+    <form
+      className="space-y-4 text-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!canSubmit || pending) {
+          return;
+        }
+        onSubmit(
+          rows.map((row) => ({
+            employee_id: row.employee_id.trim(),
+            name: row.name.trim(),
+          })),
+          note,
+        );
+      }}
+    >
+      <p className="text-xs text-[var(--text-muted)]">
+        {required > 1
+          ? `CRITICAL 豁免需要 ${required} 名不同审批人。`
+          : '记录本次审批的工号和姓名。'}
+        身份为自报，审计会标记 self_declared。
+      </p>
+      {rows.map((row, index) => {
+        const employeeLabel =
+          required > 1 ? `工号 ${index + 1}` : '工号';
+        const nameLabel =
+          required > 1 ? `姓名 ${index + 1}` : '姓名';
+        return (
+          <div
+            key={index}
+            className="space-y-2 rounded-[var(--radius)] border border-[var(--border)] p-3"
+          >
+            <p className="text-xs font-medium text-[var(--text-muted)]">
+              审批人 {index + 1}
+            </p>
+            <div>
+              <label
+                htmlFor={`waiver-employee-${index}`}
+                className="mb-1 block text-xs text-[var(--text-muted)]"
+              >
+                {employeeLabel}
+              </label>
+              <input
+                id={`waiver-employee-${index}`}
+                value={row.employee_id}
+                onChange={(event) =>
+                  updateRow(index, {
+                    employee_id: event.target.value,
+                  })
+                }
+                className="h-8 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] px-2 text-sm"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor={`waiver-name-${index}`}
+                className="mb-1 block text-xs text-[var(--text-muted)]"
+              >
+                {nameLabel}
+              </label>
+              <input
+                id={`waiver-name-${index}`}
+                value={row.name}
+                onChange={(event) =>
+                  updateRow(index, { name: event.target.value })
+                }
+                className="h-8 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] px-2 text-sm"
+              />
+            </div>
+          </div>
+        );
+      })}
+      <div>
+        <label
+          htmlFor="waiver-approval-note"
+          className="mb-1 block text-xs text-[var(--text-muted)]"
+        >
+          备注（可选）
+        </label>
+        <textarea
+          id="waiver-approval-note"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          rows={2}
+          className="w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1 text-sm"
+        />
+      </div>
+      <label className="flex items-start gap-2 text-xs">
+        <input
+          type="checkbox"
+          checked={confirmed}
+          onChange={(event) => setConfirmed(event.target.checked)}
+          className="mt-0.5"
+        />
+        <span>已与相关人确认</span>
+      </label>
+      {error ? (
+        <p role="alert" className="text-sm text-[var(--danger)]">
+          {apiErrorMessage(error, '审批失败')}
+        </p>
+      ) : null}
+      {result ? (
+        <div className="space-y-1 rounded-[var(--radius)] bg-[var(--surface-2)] p-3 text-sm">
+          {result.status === 'sign_failed' ? (
+            <p className="text-[var(--danger)]">
+              审批失败：{result.error}
+            </p>
+          ) : (
+            <>
+              <p className="font-medium">
+                审批完成：{result.waiver_id}
+              </p>
+              {result.status === 'signed' ? (
+                <p className="text-[var(--success)]">G4 通过。</p>
+              ) : null}
+              {result.status === 'signed_gate_failed' ? (
+                <>
+                  <p className="text-[var(--warning)]">
+                    已签署，但 G4 未通过：
+                  </p>
+                  <ul className="space-y-1 text-xs text-[var(--danger)]">
+                    {result.gate.blockers.map((blocker) => (
+                      <li key={blocker} className="break-words">
+                        {blocker}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+              {result.status === 'signed_coverage_failed' ? (
+                <p className="text-[var(--danger)]">
+                  已签署，但 check-coverage 失败：
+                  {result.coverage_error}
+                </p>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+      <button
+        type="submit"
+        disabled={!canSubmit || pending}
+        className="inline-flex h-8 items-center rounded-full bg-[var(--accent)] px-4 text-xs font-medium text-[var(--accent-ink)] disabled:opacity-50"
+      >
+        {pending ? '审批中…' : '确认审批'}
+      </button>
+    </form>
+  );
+}
+
 export function RunWaiversView({
   projectId,
   runId,
@@ -185,6 +387,10 @@ export function RunWaiversView({
     queryFn: () => getRunWaivers(projectId, runId),
   });
   const [selected, setSelected] = useState<WaiverRequestView | null>(null);
+  const [approvalTarget, setApprovalTarget] =
+    useState<WaiverRequestView | null>(null);
+  const [approvalResult, setApprovalResult] =
+    useState<ApproveSelfDeclaredView | null>(null);
   const [copied, setCopied] = useState(false);
   const queryClient = useQueryClient();
   const [generated, setGenerated] = useState<
@@ -214,6 +420,29 @@ export function RunWaiversView({
     mutationFn: (waiverId: string) =>
       resetWaiverApprovals(projectId, runId, waiverId),
     onSuccess: () => {
+      invalidateWaivers();
+    },
+  });
+
+  const approve = useMutation({
+    mutationFn: ({
+      waiverId,
+      approvers,
+      note,
+    }: {
+      waiverId: string;
+      approvers: WaiverSelfApproverView[];
+      note: string;
+    }) =>
+      approveWaiverSelfDeclared(
+        projectId,
+        runId,
+        waiverId,
+        approvers,
+        note,
+      ),
+    onSuccess: (result) => {
+      setApprovalResult(result);
       invalidateWaivers();
     },
   });
@@ -300,7 +529,7 @@ export function RunWaiversView({
         <p className="mt-2 text-xs text-[var(--text-muted)]">
           {data.linkEnabled
             ? 'TP 登录后可生成一次性审批链接；批准人确认后由控制台完成签名与 G4。'
-            : '控制台只展示，不重算；签名仍由独立操作员进程完成。'}
+            : '可在豁免清单中录入工号与姓名完成审批；签名与 G4 由控制台进程执行，审计标记为 self_declared。'}
         </p>
       </Card>
 
@@ -463,6 +692,24 @@ export function RunWaiversView({
                       >
                         查看
                       </button>
+                      {!data.linkEnabled && !request.signed ? (
+                        <button
+                          type="button"
+                          aria-label={`录入审批 ${
+                            request.waiver_id ||
+                            request.obligation_id
+                          }`}
+                          onClick={() => {
+                            setSelected(null);
+                            setApprovalResult(null);
+                            approve.reset();
+                            setApprovalTarget(request);
+                          }}
+                          className="text-xs font-medium text-[var(--accent-ink)] hover:underline"
+                        >
+                          录入审批
+                        </button>
+                      ) : null}
                       {data.linkEnabled && !request.signed ? (
                         <button
                           type="button"
@@ -544,8 +791,7 @@ export function RunWaiversView({
         </Card>
       ) : null}
 
-      {data.linkEnabled ? (
-        <Card title="G4">
+      <Card title="G4">
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -580,7 +826,6 @@ export function RunWaiversView({
             </p>
           ) : null}
         </Card>
-      ) : null}
 
       <Card
         title="签署命令"
@@ -634,6 +879,41 @@ export function RunWaiversView({
         }
       >
         {selected ? <WaiverDetail request={selected} /> : null}
+      </Drawer>
+
+      <Drawer
+        open={approvalTarget !== null}
+        onClose={() => setApprovalTarget(null)}
+        title={
+          approvalTarget
+            ? `审批 ${
+                approvalTarget.waiver_id ||
+                approvalTarget.obligation_id
+              }`
+            : '录入审批'
+        }
+      >
+        {approvalTarget ? (
+          <SelfApprovalForm
+            key={
+              approvalTarget.waiver_id ||
+              approvalTarget.obligation_id
+            }
+            request={approvalTarget}
+            pending={approve.isPending}
+            result={approvalResult}
+            error={approve.error}
+            onSubmit={(approvers, note) => {
+              approve.mutate({
+                waiverId:
+                  approvalTarget.waiver_id ||
+                  approvalTarget.obligation_id,
+                approvers,
+                note,
+              });
+            }}
+          />
+        ) : null}
       </Drawer>
     </div>
   );

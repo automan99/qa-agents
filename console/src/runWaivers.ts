@@ -194,6 +194,7 @@ export const extractWaiverRequests = extractRequests;
 function mapRequest(
   raw: Record<string, unknown>,
   signedIds: Set<string>,
+  signedApprovers: Map<string, string[]>,
 ): WaiverRequestView {
   const waiverId = asString(raw.waiver_id);
   const entries = Array.isArray(raw.compensating_verification)
@@ -202,6 +203,11 @@ function mapRequest(
   const remediation = isRecord(raw.remediation_plan)
     ? raw.remediation_plan
     : null;
+  const signed = waiverId !== '' && signedIds.has(waiverId);
+  const approvedBy =
+    signed && signedApprovers.has(waiverId)
+      ? (signedApprovers.get(waiverId) as string[])
+      : asStringArray(raw.approved_by);
   return {
     waiver_id: waiverId,
     obligation_id: asString(raw.obligation_id),
@@ -223,11 +229,31 @@ function mapRequest(
           target_date: asString(remediation.target_date),
         }
       : null,
-    approved_by: asStringArray(raw.approved_by),
+    approved_by: approvedBy,
     expires_at: asString(raw.expires_at),
-    signed: waiverId !== '' && signedIds.has(waiverId),
+    signed,
     raw,
   };
+}
+
+function signedApproverMap(
+  file: JsonRead,
+): Map<string, string[]> {
+  const result = new Map<string, string[]>();
+  if (!file.exists || !isRecord(file.data)) {
+    return result;
+  }
+  const waivers = Array.isArray(file.data.waivers)
+    ? file.data.waivers.filter(isRecord)
+    : [];
+  for (const waiver of waivers) {
+    const waiverId = asString(waiver.waiver_id);
+    const approvedBy = asStringArray(waiver.approved_by);
+    if (waiverId !== '' && approvedBy.length > 0) {
+      result.set(waiverId, approvedBy);
+    }
+  }
+  return result;
 }
 
 function signedView(file: JsonRead): WaiverSignedSummary {
@@ -516,8 +542,10 @@ function commandView(
       `${cli} check-gate --gate G4 --run-dir "$RUN"`,
     ],
     notes: [
-      '密钥只在独立终端输入，控制台不接收、不保存、不回显。',
-      '签署后先重跑 A8 独立评审，再用同一个密钥执行 G4。',
+      config.authMode === 'token'
+        ? '也可在豁免清单中直接录入工号与姓名，由控制台进程使用启动环境中的 ATD_LEDGER_KEY 完成签名；控制台不通过 API 回显密钥。'
+        : '密钥只在控制台服务进程环境；不返回给前端、不写日志。',
+      '签署后先重跑 A8 独立评审，再执行 G4。',
     ],
     instructionsPath: existsSync(instructions) ? instructions : null,
   };
@@ -546,8 +574,9 @@ export async function waiverView(
 
   const signed = signedView(signedFile);
   const signedIds = new Set(signed.waiverIds);
+  const signedApprovers = signedApproverMap(signedFile);
   const requests = extractRequests(requestsFile.data).map((raw) =>
-    mapRequest(raw, signedIds),
+    mapRequest(raw, signedIds, signedApprovers),
   );
   const ledgerData = isRecord(ledgerFile.data) ? ledgerFile.data : null;
   const requestObligations = new Set(

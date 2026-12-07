@@ -1,4 +1,5 @@
 /** 豁免审批链接的生成、重置与（后续任务）签署编排。 */
+import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -46,6 +47,31 @@ export interface ApproveLinkMeta {
   ip: string;
   userAgent: string;
 }
+
+export interface WaiverSelfApprover {
+  employee_id: string;
+  name: string;
+}
+
+export type ApproveSelfDeclaredResult =
+  | {
+      status: 'signed';
+      waiver_id: string;
+      coverage: CoverageCheckResult;
+      gate: GateCheckResult;
+    }
+  | {
+      status: 'signed_gate_failed';
+      waiver_id: string;
+      coverage: CoverageCheckResult;
+      gate: GateCheckResult;
+    }
+  | {
+      status: 'signed_coverage_failed';
+      waiver_id: string;
+      coverage_error: string;
+    }
+  | { status: 'sign_failed'; error: string };
 
 export type ApproveLinkResult =
   | {
@@ -290,78 +316,237 @@ export class WaiverService {
           link.waiver_id,
           required,
         );
-        appendWaiverAudit(link.run_dir, {
-          action: 'signed',
-          waiver_id: link.waiver_id,
-          link_id: link.link_id,
-          actor: auditActor,
-          result: 'ok',
-        });
-        try {
-          await this.onSigned?.(link.run_dir);
-        } catch {
-          // Watcher registration is best effort; the signature is done.
-        }
-
-        let coverage: CoverageCheckResult;
-        try {
-          coverage = await this.invoke.checkCoverage(link.run_dir);
-          appendWaiverAudit(link.run_dir, {
-            action: 'coverage_checked',
-            waiver_id: link.waiver_id,
-            link_id: link.link_id,
-            actor: auditActor,
-            result: 'ok',
-          });
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : String(error);
-          appendWaiverAudit(link.run_dir, {
-            action: 'coverage_failed',
-            waiver_id: link.waiver_id,
-            link_id: link.link_id,
-            actor: auditActor,
-            result: 'error',
-            error: message,
-          });
-          return {
-            status: 'signed_coverage_failed',
-            waiver_id: link.waiver_id,
-            coverage_error: message,
-          };
-        }
-
-        let gate: GateCheckResult;
-        try {
-          gate = await this.invoke.checkGate(link.run_dir, 'G4');
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : String(error);
-          gate = {
-            gate: 'G4',
-            status: 'error',
-            blockers: [message],
-            warnings: [],
-          };
-        }
-        appendWaiverAudit(link.run_dir, {
-          action: 'gate_checked',
-          waiver_id: link.waiver_id,
-          link_id: link.link_id,
-          actor: auditActor,
-          result: gate.status === 'pass' ? 'ok' : 'error',
-          error:
-            gate.status === 'pass' ? null : gate.blockers.join('；'),
-        });
-        return {
-          status:
-            gate.status === 'pass' ? 'signed' : 'signed_gate_failed',
-          waiver_id: link.waiver_id,
-          coverage,
-          gate,
-        };
+        return this.finishSigning(
+          link.run_dir,
+          link.waiver_id,
+          auditActor,
+          { link_id: link.link_id },
+        );
       },
     );
+  }
+
+  /**
+   * 签署完成后的统一收尾：写 signed 审计、注册 watcher、跑覆盖与 G4。
+   * 链接审批和 token 模式自报审批共用。
+   */
+  private async finishSigning(
+    runDir: string,
+    waiverId: string,
+    auditActor: Record<string, unknown>,
+    extra: Record<string, unknown>,
+  ): Promise<ApproveSelfDeclaredResult> {
+    appendWaiverAudit(runDir, {
+      action: 'signed',
+      waiver_id: waiverId,
+      actor: auditActor,
+      result: 'ok',
+      ...extra,
+    });
+    try {
+      await this.onSigned?.(runDir);
+    } catch {
+      // Watcher registration is best effort; the signature is done.
+    }
+
+    let coverage: CoverageCheckResult;
+    try {
+      coverage = await this.invoke.checkCoverage(runDir);
+      appendWaiverAudit(runDir, {
+        action: 'coverage_checked',
+        waiver_id: waiverId,
+        actor: auditActor,
+        result: 'ok',
+        ...extra,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      appendWaiverAudit(runDir, {
+        action: 'coverage_failed',
+        waiver_id: waiverId,
+        actor: auditActor,
+        result: 'error',
+        error: message,
+        ...extra,
+      });
+      return {
+        status: 'signed_coverage_failed',
+        waiver_id: waiverId,
+        coverage_error: message,
+      };
+    }
+
+    let gate: GateCheckResult;
+    try {
+      gate = await this.invoke.checkGate(runDir, 'G4');
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      gate = {
+        gate: 'G4',
+        status: 'error',
+        blockers: [message],
+        warnings: [],
+      };
+    }
+    appendWaiverAudit(runDir, {
+      action: 'gate_checked',
+      waiver_id: waiverId,
+      actor: auditActor,
+      result: gate.status === 'pass' ? 'ok' : 'error',
+      error: gate.status === 'pass' ? null : gate.blockers.join('；'),
+      ...extra,
+    });
+    return {
+      status:
+        gate.status === 'pass' ? 'signed' : 'signed_gate_failed',
+      waiver_id: waiverId,
+      coverage,
+      gate,
+    };
+  }
+
+  /**
+   * token 模式自报审批：工号 + 姓名由当前用户录入，控制台进程完成签名。
+   * 身份未经 TP 验证，只能作为流程约束和审计线索。
+   */
+  async approveSelfDeclared(
+    runDir: string,
+    waiverId: string,
+    approvers: WaiverSelfApprover[],
+    meta: ApproveLinkMeta,
+    note?: string | null,
+  ): Promise<ApproveSelfDeclaredResult> {
+    return this.lock.run(lockKey(runDir), async () => {
+      const { request, required } = await this.readRequest(
+        runDir,
+        waiverId,
+      );
+      if (await this.isSigned(runDir, waiverId)) {
+        throw new HttpError(
+          409,
+          'waiver_signed',
+          'waiver_signed: 该豁免已签署',
+        );
+      }
+      if (approvers.length !== required) {
+        throw new HttpError(
+          400,
+          'approvers_required',
+          `需要 ${required} 名审批人`,
+        );
+      }
+      const normalized = approvers.map((item) => ({
+        employee_id: String(item.employee_id ?? '').trim(),
+        name: String(item.name ?? '').trim(),
+      }));
+      if (
+        normalized.some(
+          (item) => item.employee_id === '' || item.name === '',
+        )
+      ) {
+        throw new HttpError(
+          400,
+          'invalid_approver',
+          '工号和姓名不能为空',
+        );
+      }
+      const names = normalized.map((item) => item.name);
+      const employeeIds = normalized.map(
+        (item) => item.employee_id,
+      );
+      if (
+        new Set(names).size !== names.length ||
+        new Set(employeeIds).size !== employeeIds.length
+      ) {
+        throw new HttpError(
+          409,
+          'duplicate_approver',
+          'duplicate_approver: 审批人工号或姓名不能重复',
+        );
+      }
+
+      const auditActor = {
+        provider: 'self_declared',
+        id: normalized[0].employee_id,
+        name: normalized[0].name,
+      };
+      const trimmedNote =
+        typeof note === 'string' && note.trim() !== ''
+          ? note.trim().slice(0, 2000)
+          : null;
+      for (const approver of normalized) {
+        appendWaiverAudit(runDir, {
+          action: 'approved',
+          waiver_id: waiverId,
+          source: 'self_declared',
+          actor: {
+            provider: 'self_declared',
+            id: approver.employee_id,
+            name: approver.name,
+          },
+          verified: false,
+          note: trimmedNote,
+          ip: meta.ip,
+          user_agent: meta.userAgent,
+          result: 'ok',
+        });
+      }
+
+      const derived: Record<string, unknown> = {
+        ...request,
+        waiver_id: waiverId,
+        approved_by: names,
+        approved_at: new Date().toISOString(),
+      };
+      const dir = join(runDir, 'waiver-links');
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      const inputFile = join(
+        dir,
+        `self-declared-${randomBytes(8).toString('hex')}.request.json`,
+      );
+      await writeFile(
+        inputFile,
+        `${JSON.stringify(derived, null, 2)}\n`,
+        { mode: 0o600 },
+      );
+      appendWaiverAudit(runDir, {
+        action: 'sign_attempted',
+        waiver_id: waiverId,
+        source: 'self_declared',
+        actor: auditActor,
+        note: trimmedNote,
+        ip: meta.ip,
+        user_agent: meta.userAgent,
+        result: 'ok',
+      });
+      try {
+        await this.invoke.approveWaiver(
+          runDir,
+          inputFile,
+          names.join('、'),
+        );
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : String(error);
+        appendWaiverAudit(runDir, {
+          action: 'sign_failed',
+          waiver_id: waiverId,
+          source: 'self_declared',
+          actor: auditActor,
+          note: trimmedNote,
+          ip: meta.ip,
+          user_agent: meta.userAgent,
+          result: 'error',
+          error: message,
+        });
+        return { status: 'sign_failed', error: message };
+      }
+      return this.finishSigning(runDir, waiverId, auditActor, {
+        source: 'self_declared',
+      });
+    });
   }
 
   async generateLinks(

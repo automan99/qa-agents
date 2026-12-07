@@ -771,6 +771,31 @@ export interface WaiverGeneratedLinkView {
   expires_at: string;
 }
 
+export interface WaiverSelfApproverView {
+  employee_id: string;
+  name: string;
+}
+
+export type ApproveSelfDeclaredView =
+  | {
+      status: 'signed';
+      waiver_id: string;
+      coverage?: unknown;
+      gate: GateCheckView;
+    }
+  | {
+      status: 'signed_gate_failed';
+      waiver_id: string;
+      coverage?: unknown;
+      gate: GateCheckView;
+    }
+  | {
+      status: 'signed_coverage_failed';
+      waiver_id: string;
+      coverage_error: string;
+    }
+  | { status: 'sign_failed'; error: string };
+
 export interface GateCheckView {
   gate: string;
   status: string;

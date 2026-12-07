@@ -130,7 +130,7 @@ export function buildServer(
     await workbenchRoutes(instance, config);
   });
   app.register(async (instance) => {
-    await waiverRoutes(instance, config);
+    await waiverRoutes(instance, config, { service: waiverService });
   });
   app.register(async (instance) => {
     await waiverLinkRoutes(instance, {

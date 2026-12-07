@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { ArrowUp, Check, ChevronDown, Folder, Plus, X } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, Folder, FolderOpen, X } from 'lucide-react';
 import {
   activateWorkspace,
   addWorkspace,
@@ -116,23 +116,23 @@ function AddWorkspaceDialog({
     <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
       <button
         type="button"
-        aria-label="关闭添加工作区"
+        aria-label="关闭打开工作区"
         onClick={onClose}
         className="absolute inset-0 bg-black/40 backdrop-blur-[2px]"
       />
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="添加工作区"
+        aria-label="打开工作区"
         className="relative flex max-h-[80vh] w-[min(560px,92vw)] flex-col rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow)]"
       >
         <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-5 py-4">
           <div className="min-w-0">
             <h2 className="text-[15px] font-semibold tracking-[-0.01em]">
-              添加工作区
+              打开工作区
             </h2>
             <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">
-              选择产品仓库目录即可添加，工作区名取目录名。
+              选择一个仓库目录，打开该工作区。
             </p>
           </div>
           <button
@@ -254,7 +254,7 @@ function AddWorkspaceDialog({
               onClick={() => void confirm()}
               disabled={!current || pending || listing.isError}
             >
-              选择此目录
+              打开此目录
             </Button>
           </div>
         </div>
@@ -326,11 +326,11 @@ export function WorkspaceSwitcher() {
         </button>
         <button
           type="button"
-          aria-label="添加工作区"
+          aria-label="打开工作区"
           onClick={() => setAddOpen(true)}
           className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[8px] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--text)]"
         >
-          <Plus aria-hidden="true" size={15} strokeWidth={1.8} />
+          <FolderOpen aria-hidden="true" size={15} strokeWidth={1.8} />
         </button>
       </div>
 

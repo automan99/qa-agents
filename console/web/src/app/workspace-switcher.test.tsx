@@ -160,14 +160,17 @@ describe('sidebar workspace switcher', () => {
     ).toBeInTheDocument();
   });
 
-  it('adds a workspace by browsing a directory', async () => {
+  it('opens a workspace by browsing a directory', async () => {
     const calls = installWorkspaceApi();
     renderApp();
 
     fireEvent.click(
-      await screen.findByRole('button', { name: '添加工作区' }),
+      await screen.findByRole('button', { name: '打开工作区' }),
     );
-    const dialog = await screen.findByRole('dialog', { name: '添加工作区' });
+    const dialog = await screen.findByRole('dialog', { name: '打开工作区' });
+    expect(
+      within(dialog).getByText('选择一个仓库目录，打开该工作区。'),
+    ).toBeInTheDocument();
     fireEvent.click(
       await within(dialog).findByRole('button', { name: 'projects' }),
     );
@@ -176,7 +179,7 @@ describe('sidebar workspace switcher', () => {
     );
     await within(dialog).findByText('没有子目录');
     fireEvent.click(
-      within(dialog).getByRole('button', { name: '选择此目录' }),
+      within(dialog).getByRole('button', { name: '打开此目录' }),
     );
 
     await waitFor(() => {
@@ -187,7 +190,7 @@ describe('sidebar workspace switcher', () => {
     });
     await waitFor(() => {
       expect(
-        screen.queryByRole('dialog', { name: '添加工作区' }),
+        screen.queryByRole('dialog', { name: '打开工作区' }),
       ).not.toBeInTheDocument();
     });
     expect(
@@ -200,9 +203,9 @@ describe('sidebar workspace switcher', () => {
     renderApp();
 
     fireEvent.click(
-      await screen.findByRole('button', { name: '添加工作区' }),
+      await screen.findByRole('button', { name: '打开工作区' }),
     );
-    const dialog = await screen.findByRole('dialog', { name: '添加工作区' });
+    const dialog = await screen.findByRole('dialog', { name: '打开工作区' });
     await within(dialog).findByRole('button', { name: 'projects' });
 
     fireEvent.change(within(dialog).getByLabelText('目录路径'), {
@@ -215,14 +218,14 @@ describe('sidebar workspace switcher', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows an error and disables adding when a directory cannot be read', async () => {
+  it('shows an error and disables opening when a directory cannot be read', async () => {
     installWorkspaceApi();
     renderApp();
 
     fireEvent.click(
-      await screen.findByRole('button', { name: '添加工作区' }),
+      await screen.findByRole('button', { name: '打开工作区' }),
     );
-    const dialog = await screen.findByRole('dialog', { name: '添加工作区' });
+    const dialog = await screen.findByRole('dialog', { name: '打开工作区' });
     await within(dialog).findByRole('button', { name: 'projects' });
 
     server.use(
@@ -240,7 +243,7 @@ describe('sidebar workspace switcher', () => {
 
     expect(await within(dialog).findByText('目录不存在')).toBeInTheDocument();
     expect(
-      within(dialog).getByRole('button', { name: '选择此目录' }),
+      within(dialog).getByRole('button', { name: '打开此目录' }),
     ).toBeDisabled();
   });
 });

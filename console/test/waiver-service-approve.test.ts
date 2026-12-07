@@ -338,3 +338,224 @@ test('serializes signing across different waivers in one run', async (t) => {
   ]);
   assert.equal(maxActive, 1);
 });
+
+interface SelfApprover {
+  employee_id: string;
+  name: string;
+}
+
+type SelfApproveResult =
+  | {
+      status: 'signed';
+      waiver_id: string;
+      coverage: unknown;
+      gate: GateCheckResult;
+    }
+  | {
+      status: 'signed_gate_failed';
+      waiver_id: string;
+      coverage: unknown;
+      gate: GateCheckResult;
+    }
+  | {
+      status: 'signed_coverage_failed';
+      waiver_id: string;
+      coverage_error: string;
+    }
+  | { status: 'sign_failed'; error: string };
+
+interface SelfApprovalService {
+  approveSelfDeclared(
+    runDir: string,
+    waiverId: string,
+    approvers: SelfApprover[],
+    meta: { ip: string; userAgent: string },
+    note?: string | null,
+  ): Promise<SelfApproveResult>;
+}
+
+function selfService(deps: WaiverServiceOptions): SelfApprovalService {
+  return new WaiverService(deps) as unknown as SelfApprovalService;
+}
+
+async function auditEvents(
+  runDir: string,
+): Promise<Array<Record<string, unknown>>> {
+  const text = await readFile(
+    join(runDir, 'waiver-approvals.jsonl'),
+    'utf8',
+  );
+  return text
+    .trim()
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+test('self-declared HIGH approval signs with employee identity and audits it', async (t) => {
+  const s = spy();
+  const { runDir, deps } = await fixture(
+    t,
+    s.state,
+    s.invoke,
+    s.onSigned,
+  );
+  const service = selfService(deps);
+  const result = await service.approveSelfDeclared(
+    runDir,
+    'WVR-1',
+    [{ employee_id: 'E-001', name: '李四' }],
+    META,
+    '已与产品负责人确认',
+  );
+  assert.equal(result.status, 'signed');
+  assert.equal(s.state.approveCalls.length, 1);
+  assert.equal(s.state.approveCalls[0].operator, '李四');
+  const derived = JSON.parse(
+    await readFile(s.state.approveCalls[0].input, 'utf8'),
+  ) as { approved_by: string[]; approved_at: string };
+  assert.deepEqual(derived.approved_by, ['李四']);
+  assert.equal(typeof derived.approved_at, 'string');
+  assert.equal(s.state.coverageCalls.length, 1);
+  assert.equal(s.state.gateCalls.length, 1);
+  assert.equal(s.state.signedCalls.length, 1);
+
+  const audit = await auditEvents(runDir);
+  const approved = audit.find((event) => event.action === 'approved');
+  assert.ok(approved);
+  assert.deepEqual(approved.actor, {
+    provider: 'self_declared',
+    id: 'E-001',
+    name: '李四',
+  });
+  assert.equal(approved.verified, false);
+  assert.equal(approved.note, '已与产品负责人确认');
+  assert.ok(audit.some((event) => event.action === 'sign_attempted'));
+  assert.ok(audit.some((event) => event.action === 'signed'));
+});
+
+test('self-declared CRITICAL requires two distinct approvers', async (t) => {
+  const s = spy();
+  const { runDir, deps } = await fixture(
+    t,
+    s.state,
+    s.invoke,
+    s.onSigned,
+  );
+  const service = selfService(deps);
+
+  await assert.rejects(
+    () =>
+      service.approveSelfDeclared(
+        runDir,
+        'WVR-2',
+        [{ employee_id: 'E-1', name: '李四' }],
+        META,
+      ),
+    /需要 2 名审批人/,
+  );
+  await assert.rejects(
+    () =>
+      service.approveSelfDeclared(
+        runDir,
+        'WVR-2',
+        [
+          { employee_id: 'E-1', name: '李四' },
+          { employee_id: 'E-2', name: '李四' },
+        ],
+        META,
+      ),
+    /duplicate_approver/,
+  );
+
+  const result = await service.approveSelfDeclared(
+    runDir,
+    'WVR-2',
+    [
+      { employee_id: 'E-1', name: '李四' },
+      { employee_id: 'E-2', name: '王五' },
+    ],
+    META,
+  );
+  assert.equal(result.status, 'signed');
+  const derived = JSON.parse(
+    await readFile(s.state.approveCalls[0].input, 'utf8'),
+  ) as { approved_by: string[] };
+  assert.deepEqual(derived.approved_by, ['李四', '王五']);
+});
+
+test('self-declared approval rejects empty fields and signed waivers', async (t) => {
+  const s = spy();
+  const { runDir, deps } = await fixture(
+    t,
+    s.state,
+    s.invoke,
+    s.onSigned,
+  );
+  const service = selfService(deps);
+
+  await assert.rejects(
+    () =>
+      service.approveSelfDeclared(
+        runDir,
+        'WVR-1',
+        [{ employee_id: ' ', name: '李四' }],
+        META,
+      ),
+    /工号/,
+  );
+  await assert.rejects(
+    () =>
+      service.approveSelfDeclared(
+        runDir,
+        'WVR-1',
+        [{ employee_id: 'E-1', name: ' ' }],
+        META,
+      ),
+    /姓名/,
+  );
+
+  await service.approveSelfDeclared(
+    runDir,
+    'WVR-1',
+    [{ employee_id: 'E-1', name: '李四' }],
+    META,
+  );
+  await assert.rejects(
+    () =>
+      service.approveSelfDeclared(
+        runDir,
+        'WVR-1',
+        [{ employee_id: 'E-1', name: '李四' }],
+        META,
+      ),
+    /waiver_signed/,
+  );
+});
+
+test('self-declared sign failure is reported and audited', async (t) => {
+  const s = spy();
+  const { runDir, deps } = await fixture(
+    t,
+    s.state,
+    s.invoke,
+    s.onSigned,
+  );
+  const service = selfService(deps);
+  s.state.approveFail = new Error('批准人不能同时是设计者');
+
+  const result = await service.approveSelfDeclared(
+    runDir,
+    'WVR-1',
+    [{ employee_id: 'E-1', name: '李四' }],
+    META,
+  );
+  assert.equal(result.status, 'sign_failed');
+  assert.match(result.error, /设计者/);
+  const audit = await auditEvents(runDir);
+  const failed = audit.find(
+    (event) => event.action === 'sign_failed',
+  );
+  assert.ok(failed);
+  assert.match(String(failed.error), /设计者/);
+});

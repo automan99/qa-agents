@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>运行详情 · 阶段条简化 demo</title>
+<link rel="stylesheet" href="../../../console/web/node_modules/@fontsource-variable/inter/index.css" />
+<link rel="stylesheet" href="../../../console/web/node_modules/@fontsource-variable/jetbrains-mono/index.css" />
+<style>
+  :root {
+    --bg: #0a0a0b;
+    --canvas: #0a0a0b;
+    --surface: #141416;
+    --surface-2: #19191c;
+    --surface-muted: #1e1e21;
+    --border: #2a2a2d;
+    --border-strong: #3a3a3d;
+    --text: #f5f5f7;
+    --text-muted: #98989f;
+    --text-faint: #77777e;
+    --accent: #4a6cf7;
+    --accent-soft: #1b2340;
+    --accent-ink: #b4c4ff;
+    --success: #30d158;
+    --success-soft: #12301f;
+    --warning: #ffd60a;
+    --warning-soft: #332b0d;
+    --danger: #ff453a;
+    --danger-soft: #3a1614;
+    --radius: 14px;
+    --radius-lg: 20px;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 14px 40px rgba(0,0,0,.35);
+    --font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+  html[data-theme="light"] {
+    --bg: #f5f5f7;
+    --canvas: #f5f5f7;
+    --surface: #ffffff;
+    --surface-2: #fafafc;
+    --surface-muted: #f0f0f3;
+    --border: #e5e5ea;
+    --border-strong: #d2d2d7;
+    --text: #1d1d1f;
+    --text-muted: #6e6e73;
+    --text-faint: #86868b;
+    --accent: #2b5ce6;
+    --accent-soft: #eaf0ff;
+    --accent-ink: #1e47c7;
+    --success: #248a3d;
+    --success-soft: #e8f8ee;
+    --warning: #9a5b00;
+    --warning-soft: #fff4dc;
+    --danger: #d70015;
+    --danger-soft: #ffe9e9;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 10px 30px rgba(0,0,0,.05);
+  }
+
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  html[data-theme="light"] { color-scheme: light; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .mono { font-family: var(--font-mono); font-variant-ligatures: none; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ::selection { background: var(--accent-soft); color: var(--accent-ink); }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: .01ms !important;
+    }
+  }
+
+  /* demo chrome */
+  .demo-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 10px 24px;
+    border-bottom: 1px dashed var(--border-strong);
+    background: var(--surface);
+  }
+  .demo-title { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-muted); }
+  .demo-tag {
+    border: 1px solid var(--border-strong); border-radius: 6px; padding: 1px 7px;
+    font-size: 10px; letter-spacing: .04em; color: var(--text-faint);
+  }
+  .demo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .segmented {
+    display: flex; gap: 2px; padding: 2px;
+    border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted);
+  }
+  .segmented button {
+    border: none; border-radius: 7px; background: transparent;
+    padding: 5px 11px; font-size: 11.5px; color: var(--text-muted);
+  }
+  .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+  .theme-btn {
+    border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
+    padding: 6px 11px; font-size: 11.5px; color: var(--text-muted);
+  }
+  .theme-btn:hover, .segmented button:hover { color: var(--text); }
+
+  /* page */
+  .page { max-width: 1320px; margin: 0 auto; padding: 28px 24px 48px; }
+  .run-head { margin-bottom: 18px; }
+  .run-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .run-title-row h1 { margin: 0; font-family: var(--font-mono); font-size: 21px; font-weight: 600; letter-spacing: -.01em; }
+  .run-meta { margin: 6px 0 0; font-size: 12px; color: var(--text-muted); }
+  .state-badge {
+    display: inline-flex; align-items: center; border-radius: 999px;
+    padding: 2px 9px; font-size: 11px; font-weight: 500;
+    border: 1px solid var(--border);
+  }
+  .state-badge.accent { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+  .state-badge.success { border-color: var(--success); background: var(--success-soft); color: var(--success); }
+  .state-badge.danger { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+
+  /* one-line summary */
+  .flow-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 12px; font-size: 12px; color: var(--text-muted); }
+  .summary-group { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+  .summary-label { font-size: 10.5px; color: var(--text-faint); }
+  .summary-group b { font-size: 13px; font-weight: 600; color: var(--text); }
+  .summary-sep { width: 1px; height: 13px; background: var(--border); }
+  .summary-hint { font-size: 10.5px; color: var(--text-faint); }
+  .summary-hint.danger { color: var(--danger); }
+  .summary-hint.success { color: var(--success); }
+  .badge {
+    display: inline-flex; align-items: center; border-radius: 999px;
+    padding: 1px 7px; font-size: 10.5px; font-weight: 500;
+    border: 1px solid var(--border);
+  }
+  .badge.accent { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+  .badge.danger { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+  .badge.success { border-color: var(--success); background: var(--success-soft); color: var(--success); }
+
+  /* stage ribbon — same visual language as the current StageRibbon */
+  .ribbon {
+    display: flex; overflow-x: auto;
+    border: 1px solid var(--border); border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+  .ribbon.old { border-radius: 12px; background: var(--surface-2); }
+  .chip {
+    flex: 1 0 132px; padding: 12px 14px;
+    border: none; border-right: 1px solid var(--border);
+    background: transparent; text-align: left;
+  }
+  .chip:last-child { border-right: none; }
+  .chip.done { background: var(--surface-muted); }
+  .chip.current { background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+  .chip.blocked { background: var(--danger-soft); box-shadow: inset 0 -2px 0 var(--danger); }
+  .chip-title { display: block; font-size: 12px; font-weight: 500; line-height: 1.3; color: var(--text-muted); white-space: nowrap; }
+  .chip.done .chip-title { color: var(--text); }
+  .chip.current .chip-title { color: var(--accent-ink); }
+  .chip-status { display: block; margin-top: 3px; font-size: 10.5px; color: var(--text-faint); }
+  .chip.current .chip-status { color: var(--accent-ink); }
+  .chip.blocked .chip-status { color: var(--danger); }
+  .gate {
+    display: inline-block; margin-top: 7px; padding: 2px 7px; border-radius: 999px;
+    font-family: var(--font-mono); font-size: 10px;
+    background: var(--surface-muted); color: var(--text-faint);
+  }
+  .gate.pass { background: var(--success-soft); color: var(--success); }
+  .gate.fail { background: var(--danger-soft); color: var(--danger); }
+  .gate.awaiting { background: var(--warning-soft); color: var(--warning); }
+  .gate.pending { background: var(--surface-muted); color: var(--text-faint); }
+  .par {
+    display: inline-block; margin-top: 7px; padding: 1px 7px;
+    border: 1px solid var(--border-strong); border-radius: 999px;
+    font-size: 9.5px; color: var(--text-muted);
+  }
+  .chip.pair { flex: 1.25 0 220px; }
+  .pair-names { margin-left: 5px; font-size: 11.5px; font-weight: 400; color: var(--text-muted); }
+  .chip.current .pair-names { color: var(--accent-ink); }
+
+  /* comparison */
+  .compare { margin-top: 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 0 16px; }
+  .compare > summary { padding: 11px 0; font-size: 12px; color: var(--text-muted); cursor: pointer; }
+  .compare > summary:hover { color: var(--text); }
+  .compare .ribbon { margin: 2px 0 12px; }
+  .compare-note { margin: 0 0 14px; font-size: 11.5px; line-height: 1.7; color: var(--text-muted); }
+  .compare-note .mono { color: var(--text); }
+  .demo-note { margin: 16px 2px 0; font-size: 11px; line-height: 1.7; color: var(--text-faint); }
+
+  @media (max-width: 900px) {
+    .page { padding: 20px 16px 40px; }
+    .demo-bar { padding: 10px 16px; }
+    .summary-sep { display: none; }
+    .flow-summary { gap: 6px 14px; }
+  }
+</style>
+</head>
+<body>
+  <div class="demo-bar">
+    <div class="demo-title">
+      <span class="demo-tag">设计 demo</span>
+      运行详情 · 阶段条简化
+    </div>
+    <div class="demo-controls">
+      <div class="segmented" role="group" aria-label="演示场景">
+        <button type="button" data-scenario="running" aria-pressed="true">覆盖闭环</button>
+        <button type="button" data-scenario="reviewing" aria-pressed="false">评审中</button>
+        <button type="button" data-scenario="failed" aria-pressed="false">门禁失败</button>
+        <button type="button" data-scenario="done" aria-pressed="false">已完成</button>
+      </div>
+      <div class="segmented" role="group" aria-label="A6 与 A7 的显示方式">
+        <button type="button" data-merge="merged" aria-pressed="false">A6/A7 合并</button>
+        <button type="button" data-merge="split" aria-pressed="true">分开</button>
+      </div>
+      <button type="button" class="theme-btn" id="theme-btn">浅色</button>
+    </div>
+  </div>
+
+  <main class="page">
+    <header class="run-head">
+      <div class="run-title-row">
+        <h1>RUN-20261207-021</h1>
+        <span class="state-badge accent" id="run-state">进行中</span>
+      </div>
+      <p class="run-meta">项目：退款中心 · DAG：first-design · 最近更新：<span id="run-updated">2026-12-07 14:32</span></p>
+    </header>
+
+    <div class="flow-summary" aria-label="运行摘要">
+      <span class="summary-group">
+        <span class="summary-label">当前</span>
+        <span class="badge accent" id="current-badge">工具步骤</span>
+        <span id="current-name">覆盖义务调和</span>
+      </span>
+      <span class="summary-sep"></span>
+      <span class="summary-group">
+        <span class="summary-label">阶段</span>
+        <b id="progress-text">7 / 9</b>
+        <span>已完成</span>
+      </span>
+      <span class="summary-sep"></span>
+      <span class="summary-group">
+        <span class="summary-label">门禁</span>
+        <b id="gate-count">3 / 5</b>
+        <span>通过</span>
+        <span class="summary-hint" id="gate-hint">下一道 G4 独立评审 · 待定</span>
+      </span>
+    </div>
+
+    <section class="ribbon" id="ribbon" role="list" aria-label="阶段条"></section>
+
+    <details class="compare">
+      <summary>对比：旧版阶段条（12 格，含 A4.5 / A5.5 / A7.5）</summary>
+      <div class="ribbon old" id="old-ribbon" role="list" aria-label="旧版阶段条"></div>
+      <p class="compare-note">旧版把工具步骤也当成阶段：12 个格子同样大小，<span class="mono">A5.5</span> / <span class="mono">A7.5</span> 还排在 <span class="mono">A7</span> 之后。新版只保留 9 个主阶段，工具步骤不占格子；A6 / A7 各自保留一格，并用「并行」标记说明它们并行。</p>
+    </details>
+
+    <p class="demo-note">阶段条和摘要都不再出现 A4.5 / A5.5 / A7.5；运行到工具步骤时，用「工具步骤 + 名称」表示当前状态。A6/A7 分开显示，各带「并行」标记；进度按 9 个阶段计算。旧版对比里保留这些 ID，方便直接看出改了什么。</p>
+  </main>
+
+<script>
+  const STAGES = [
+    { id: 'A1', name: '需求分析', gate: 'G1' },
+    { id: 'A2', name: '经验检索' },
+    { id: 'A3', name: '测试策略', gate: 'G2' },
+    { id: 'A4', name: '测试建模' },
+    { id: 'A5', name: '测试点设计', gate: 'G3' },
+    { id: 'A6', name: '模块用例设计', parallel: true },
+    { id: 'A7', name: '风险探索', parallel: true },
+    { id: 'A8', name: '独立评审', gate: 'G4' },
+    { id: 'A9', name: '文档装配', gate: 'G5' },
+  ];
+
+  const OLD_ORDER = ['A1', 'A2', 'A3', 'A4', 'A4.5', 'A5', 'A6', 'A7', 'A5.5', 'A7.5', 'A8', 'A9'];
+  const OLD_TOOL_NAMES = {
+    'A4.5': '覆盖义务生成',
+    'A5.5': '覆盖义务调和',
+    'A7.5': '覆盖风险合并',
+  };
+  const GATE_AFTER = { A1: 'G1', A3: 'G2', A5: 'G3', A8: 'G4', A9: 'G5' };
+
+  const STAGE_STATUS = { done: '已完成', running: '进行中', pending: '待定', blocked: '已阻塞' };
+  const GATE_STATUS = { pass: '通过', fail: '未通过', awaiting: '待评审', pending: '待定' };
+
+  const SCENARIOS = {
+    running: {
+      state: { label: '进行中', tone: 'accent' },
+      updated: '2026-12-07 14:32',
+      current: { badge: '工具步骤', tone: 'accent', name: '覆盖义务调和' },
+      stages: { A1: 'done', A2: 'done', A3: 'done', A4: 'done', A5: 'done', A6: 'done', A7: 'done', A8: 'pending', A9: 'pending' },
+      tools: { 'A4.5': 'done', 'A5.5': 'running', 'A7.5': 'pending' },
+      gates: { G1: 'pass', G2: 'pass', G3: 'pass', G4: 'pending', G5: 'pending' },
+      gateHint: { text: '下一道 G4 独立评审 · 待定', tone: '' },
+    },
+    reviewing: {
+      state: { label: '进行中', tone: 'accent' },
+      updated: '2026-12-07 15:08',
+      current: { badge: '阶段', tone: 'accent', name: '独立评审' },
+      stages: { A1: 'done', A2: 'done', A3: 'done', A4: 'done', A5: 'done', A6: 'done', A7: 'done', A8: 'running', A9: 'pending' },
+      tools: { 'A4.5': 'done', 'A5.5': 'done', 'A7.5': 'done' },
+      gates: { G1: 'pass', G2: 'pass', G3: 'pass', G4: 'awaiting', G5: 'pending' },
+      gateHint: { text: 'G4 独立评审 · 待评审', tone: '' },
+    },
+    failed: {
+      state: { label: '已阻塞', tone: 'danger' },
+      updated: '2026-12-07 14:41',
+      current: { badge: '门禁', tone: 'danger', name: '覆盖义务 · 未通过' },
+      stages: { A1: 'done', A2: 'done', A3: 'done', A4: 'done', A5: 'done', A6: 'blocked', A7: 'blocked', A8: 'pending', A9: 'pending' },
+      tools: { 'A4.5': 'done', 'A5.5': 'pending', 'A7.5': 'pending' },
+      gates: { G1: 'pass', G2: 'pass', G3: 'fail', G4: 'pending', G5: 'pending' },
+      gateHint: { text: '下游 2 个阶段已阻塞', tone: 'danger' },
+    },
+    done: {
+      state: { label: '已完成', tone: 'success' },
+      updated: '2026-12-07 15:26',
+      current: { badge: '完成', tone: 'success', name: '文档装配' },
+      stages: { A1: 'done', A2: 'done', A3: 'done', A4: 'done', A5: 'done', A6: 'done', A7: 'done', A8: 'done', A9: 'done' },
+      tools: { 'A4.5': 'done', 'A5.5': 'done', 'A7.5': 'done' },
+      gates: { G1: 'pass', G2: 'pass', G3: 'pass', G4: 'pass', G5: 'pass' },
+      gateHint: { text: '全部门禁已通过', tone: 'success' },
+    },
+  };
+
+  const ribbonEl = document.getElementById('ribbon');
+  const oldRibbonEl = document.getElementById('old-ribbon');
+  const stateEl = document.getElementById('run-state');
+  const updatedEl = document.getElementById('run-updated');
+  const currentBadge = document.getElementById('current-badge');
+  const currentName = document.getElementById('current-name');
+  const progressEl = document.getElementById('progress-text');
+  const gateCountEl = document.getElementById('gate-count');
+  const gateHintEl = document.getElementById('gate-hint');
+
+  let mergeParallel = false;
+  let currentScenario = 'running';
+
+  function stageName(id) {
+    return STAGES.find((stage) => stage.id === id).name;
+  }
+
+  function chipClass(status) {
+    return ['chip', status, status === 'running' ? 'current' : ''].filter(Boolean).join(' ');
+  }
+
+  function gateMarkup(gateId, gates) {
+    if (!gateId) return '';
+    const status = gates[gateId];
+    return `<span class="gate ${status}">${gateId} ${GATE_STATUS[status]}</span>`;
+  }
+
+  function stageChip(stage, scenario) {
+    const status = scenario.stages[stage.id];
+    return `<div class="${chipClass(status)}" role="listitem">
+      <span class="chip-title">${stage.id} ${stage.name}</span>
+      <span class="chip-status">${STAGE_STATUS[status]}</span>
+      ${gateMarkup(stage.gate, scenario.gates)}
+      ${stage.parallel && !mergeParallel ? '<span class="par">并行</span>' : ''}
+    </div>`;
+  }
+
+  function pairStatus(scenario) {
+    const a6 = scenario.stages.A6;
+    const a7 = scenario.stages.A7;
+    if (a6 === 'blocked' || a7 === 'blocked') return 'blocked';
+    if (a6 === 'running' || a7 === 'running') return 'running';
+    if (a6 === 'done' && a7 === 'done') return 'done';
+    return 'pending';
+  }
+
+  function pairChip(scenario) {
+    const a6 = scenario.stages.A6;
+    const a7 = scenario.stages.A7;
+    return `<div class="${chipClass(pairStatus(scenario))} pair" role="listitem">
+      <span class="chip-title"><span class="pair-ids">A6 ∥ A7</span> <span class="pair-names">模块用例设计 / 风险探索</span></span>
+      <span class="chip-status">${STAGE_STATUS[a6]} / ${STAGE_STATUS[a7]}</span>
+      <span class="par">并行 · 2 阶段</span>
+    </div>`;
+  }
+
+  function renderRibbon(scenario) {
+    const chips = [];
+    for (const stage of STAGES) {
+      if (stage.parallel && mergeParallel) {
+        if (stage.id === 'A6') chips.push(pairChip(scenario));
+        continue;
+      }
+      chips.push(stageChip(stage, scenario));
+    }
+    ribbonEl.innerHTML = chips.join('');
+  }
+
+  function renderOldRibbon(scenario) {
+    oldRibbonEl.innerHTML = OLD_ORDER.map((id) => {
+      const isTool = id in OLD_TOOL_NAMES;
+      const status = isTool ? scenario.tools[id] : scenario.stages[id];
+      const name = isTool ? OLD_TOOL_NAMES[id] : stageName(id);
+      return `<div class="${chipClass(status)}" role="listitem">
+        <span class="chip-title">${id} ${name}</span>
+        <span class="chip-status">${STAGE_STATUS[status]}</span>
+        ${gateMarkup(GATE_AFTER[id], scenario.gates)}
+      </div>`;
+    }).join('');
+    oldRibbonEl.scrollLeft = 0;
+  }
+
+  function renderSummary(scenario) {
+    stateEl.textContent = scenario.state.label;
+    stateEl.className = `state-badge ${scenario.state.tone}`;
+    updatedEl.textContent = scenario.updated;
+
+    currentBadge.textContent = scenario.current.badge;
+    currentBadge.className = `badge ${scenario.current.tone}`;
+    currentName.textContent = scenario.current.name;
+
+    const completed = STAGES.filter((stage) => scenario.stages[stage.id] === 'done').length;
+    progressEl.textContent = `${completed} / ${STAGES.length}`;
+
+    const gateValues = Object.values(scenario.gates);
+    const passed = gateValues.filter((status) => status === 'pass').length;
+    gateCountEl.textContent = `${passed} / ${gateValues.length}`;
+    gateHintEl.textContent = scenario.gateHint.text;
+    gateHintEl.className = `summary-hint ${scenario.gateHint.tone}`;
+  }
+
+  function render(key) {
+    currentScenario = key;
+    const scenario = SCENARIOS[key];
+    renderSummary(scenario);
+    renderRibbon(scenario);
+    renderOldRibbon(scenario);
+    document.querySelectorAll('[data-scenario]').forEach((button) => {
+      button.setAttribute('aria-pressed', button.dataset.scenario === key ? 'true' : 'false');
+    });
+  }
+
+  document.querySelectorAll('[data-scenario]').forEach((button) => {
+    button.addEventListener('click', () => render(button.dataset.scenario));
+  });
+
+  document.querySelectorAll('[data-merge]').forEach((button) => {
+    button.addEventListener('click', () => {
+      mergeParallel = button.dataset.merge === 'merged';
+      document.querySelectorAll('[data-merge]').forEach((item) => {
+        const active = item.dataset.merge === (mergeParallel ? 'merged' : 'split');
+        item.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      render(currentScenario);
+    });
+  });
+
+  document.getElementById('theme-btn').addEventListener('click', (event) => {
+    const root = document.documentElement;
+    const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+    root.dataset.theme = next;
+    event.currentTarget.textContent = next === 'light' ? '深色' : '浅色';
+  });
+
+  document.querySelector('details.compare').addEventListener('toggle', (event) => {
+    if (event.target.open) oldRibbonEl.scrollLeft = 0;
+  });
+
+  render('running');
+  ribbonEl.scrollLeft = 0;
+</script>
+</body>
+</html>
