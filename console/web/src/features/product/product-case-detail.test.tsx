@@ -68,6 +68,23 @@ describe('ProductCaseDetail', () => {
     expect(await screen.findByText('订单已支付')).toBeInTheDocument();
     expect(screen.getByText('调用退款接口')).toBeInTheDocument();
     expect(screen.getByText('退款申请创建成功')).toBeInTheDocument();
+
+    const preconditions = screen.getByText('前置条件');
+    const steps = screen.getByText('测试步骤');
+    const testData = screen.getByText('测试数据');
+    expect(
+      preconditions.compareDocumentPosition(steps) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      steps.compareDocumentPosition(testData) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('columnheader', { name: 'amount' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '199' })).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('tab', { name: 'YAML' }));
     expect(screen.getByText(/case_code: TC-RF-001/)).toBeInTheDocument();
   });

@@ -29,4 +29,18 @@ export const server = setupServer(
     HttpResponse.json({ items: [], coverage: null, warnings: [] }),
   ),
   http.get('/api/rules', () => HttpResponse.json({ items: [] })),
+  http.get('/api/workspaces', () =>
+    HttpResponse.json({
+      items: [
+        {
+          id: '/workspace',
+          name: 'workspace',
+          productRoot: '/workspace',
+          addedAt: '2026-01-01T00:00:00.000Z',
+          active: true,
+        },
+      ],
+      activeId: '/workspace',
+    }),
+  ),
 );

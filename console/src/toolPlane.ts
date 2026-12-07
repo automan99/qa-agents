@@ -47,6 +47,14 @@ function cliInvocation(config: ConsoleConfig): CliInvocation {
   );
 }
 
+/**
+ * 供控制台展示给人执行的 CLI 命令；只返回命令文本，不读取或注入密钥。
+ */
+export function cliDisplayCommand(config: ConsoleConfig): string {
+  const invocation = cliInvocation(config);
+  return ['node', ...invocation.prefix].join(' ');
+}
+
 export interface RunStatus {
   run_id: string;
   project_id: string;

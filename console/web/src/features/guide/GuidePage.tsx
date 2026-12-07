@@ -59,12 +59,12 @@ export function GuidePage() {
           <div>
             <section className="pt-2">
               <h1 className="max-w-[780px] text-[46px] font-semibold leading-[1.1] tracking-[-0.045em]">
-                从需求文档
+                从需求与变更
                 <br />
-                到可评审的验收测试设计。
+                到可执行、可评审的测试资产。
               </h1>
               <p className="mt-4 max-w-[600px] text-[15px] leading-relaxed text-[var(--text-muted)]">
-                ATD 用两条流水线组织代理、规则与覆盖义务，在每次发布前留下完整证据。只做设计与保障，不生成、也不执行测试代码。
+                ATD 用设计、变更与自动化链路组织代理、规则与覆盖义务，在每次发布前留下完整证据。
               </p>
               <div className="mt-6 flex flex-wrap items-center gap-2.5">
                 <Link
@@ -163,7 +163,7 @@ export function GuidePage() {
             </section>
 
             <p className="mt-6 text-[11.5px] leading-relaxed text-[var(--text-faint)]">
-              ATD 只在设计侧工作：解析文档、生成设计资产、校验门禁与覆盖义务，不生成也不执行测试代码。
+              ATD 负责把需求与变更转化为可评审、可执行的测试资产，并用门禁留下可追溯的证据。
             </p>
           </div>
         )

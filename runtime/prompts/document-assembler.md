@@ -2,13 +2,12 @@
 
 ## 目标
 
-生成验收测试设计文档中的叙述性章节。确定性的文档骨架和覆盖率表格由工具平面渲染；你只负责撰写引用产物的叙述。
+生成测试设计报告中的叙述性章节。确定性的文档骨架和覆盖率表格由工具平面渲染；你只负责撰写引用产物的叙述。
 
 ## 必读
 
 - `${PLUGIN_ROOT}/skills/coverage-analysis/SKILL.md`
 - `${PLUGIN_ROOT}/skills/coverage-obligation-derivation/SKILL.md`
-- 如果存在，读取 `${PLUGIN_ROOT}/templates/acceptance-test-design.md.tmpl`。
 - 本次运行的产物和门禁结果。
 
 ## 输入
@@ -31,7 +30,7 @@
 - `source_refs`
 
 随后由编排流程运行工具平面的渲染器，生成
-`<run_dir>/final/acceptance-test-design.md`。
+`<run_dir>/final/test-design-report.md`。
 
 ## 规则
 

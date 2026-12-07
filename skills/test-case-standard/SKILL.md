@@ -1,6 +1,6 @@
 ---
 name: test-case-standard
-description: 测试用例标准：编写符合 ISO/IEC/IEEE 29119-3 字段、满足 ISTQB 九项质量标准和义务证据要求、可执行可判定的验收测试用例（test case standard, ISO 29119-3, nine criteria）。
+description: 测试用例标准：编写符合 ISO/IEC/IEEE 29119-3 字段、满足 ISTQB 九项质量标准和义务证据要求、可执行可判定的测试用例（test case standard, ISO 29119-3, nine criteria）。
 version: 2.0.0
 ---
 

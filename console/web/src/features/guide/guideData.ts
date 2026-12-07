@@ -9,7 +9,7 @@ export interface GateDetail {
 }
 
 export const PIPELINE_META: Record<string, { title: string }> = {
-  'first-design': { title: '首次设计' },
+  'first-design': { title: '全新测试设计' },
   change: { title: '变更设计' },
 };
 
@@ -58,7 +58,7 @@ export const PHASE_JOBS: Record<string, string> = {
   'coverage-risk-merge': '合并风险义务并核对闭环',
   'coverage-revalidation': '复验变更后的覆盖义务',
   'change-set-build': '汇总增量变更集与追溯',
-  'document-render': '渲染验收测试设计文档',
+  'document-render': '渲染测试设计报告',
   'document-diff': '解析新旧文档并输出差异',
   'semantic-change-analysis': '分类语义变更并记录前后值',
   'impact-analysis': '沿追溯图传播影响，限制深度',

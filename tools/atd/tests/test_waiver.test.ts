@@ -271,6 +271,26 @@ test('writes signed coverage waiver', async (t) => {
   );
 });
 
+test('accepts --json for operator tooling', async (t) => {
+  const temp = await tempDir(t);
+  const run = runDir(temp.path);
+  const requestPath = join(temp.path, 'request.json');
+  writeFileSync(requestPath, JSON.stringify(request()), 'utf8');
+  const result = await runCli(
+    ['approve-waiver', '--run-dir', run, '--input', requestPath, '--json'],
+    { env: { ATD_LEDGER_KEY: 'operator-key' } },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    waivers: ['WVR-1'],
+    total: 1,
+  });
+  const artifact = JSON.parse(
+    readFileSync(join(run, 'artifacts', 'coverage-waiver.json'), 'utf8'),
+  );
+  assert.equal(artifact['artifact_type'], 'coverage_waiver');
+});
+
 test('invalid request writes nothing', async (t) => {
   const temp = await tempDir(t);
   const run = runDir(temp.path);

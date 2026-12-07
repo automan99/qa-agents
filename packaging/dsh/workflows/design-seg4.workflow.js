@@ -1,4 +1,4 @@
-// 首次设计流水线 S4：A6 模块用例、A7 风险探索、A7.5/A5.5、A8 独立评审，段末门禁 G4。
+// 全新测试设计流水线 S4：A6 模块用例、A7 风险探索、A7.5/A5.5、A8 独立评审，段末门禁 G4。
 // 当 run.json.hitl.cases 为 true 时，lib/workflow.js 在段运行后执行
 // atd open-review --stage cases --phase A8，并返回 awaiting_review。
 // 若 test_points 评审因 A7.5/A5.5 改动测试点而 stale，本段可在 A8 前停下

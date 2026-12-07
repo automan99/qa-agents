@@ -261,6 +261,48 @@ describe('RunDetailPage', () => {
     );
   });
 
+  it('shows the waiver tab and routes to it when the run has waivers', async () => {
+    server.use(
+      http.get('/api/runs/P1/RUN-1', () =>
+        HttpResponse.json({
+          ...runStatus(),
+          runDir: '/tmp/run-1',
+          has_waivers: true,
+        }),
+      ),
+      http.get('/api/runs/P1/RUN-1/waivers', () =>
+        HttpResponse.json({
+          exists: false,
+          requests: [],
+          counts: { total: 0, signed: 0, pending: 0, byRisk: {} },
+          ledger: null,
+          reviewOnly: [],
+          checks: [],
+          signed: { exists: false, total: 0, waiverIds: [], signedAt: null },
+          command: {
+            cwd: '/product',
+            runDir: '.atd/projects/P1/runs/RUN-1',
+            cli: 'node /plugin/tools/atd/cli.js',
+            lines: [],
+            notes: [],
+            instructionsPath: null,
+          },
+          warnings: [],
+        }),
+      ),
+    );
+
+    renderDetail('/runs/P1/RUN-1');
+
+    fireEvent.click(await screen.findByRole('tab', { name: '豁免' }));
+
+    expect(await screen.findByText('暂无待签豁免')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '豁免' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
   it('redirects the legacy stage URL to overview', async () => {
     server.use(
       http.get('/api/runs/P1/RUN-1', () =>

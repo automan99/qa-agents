@@ -1,4 +1,4 @@
-// 首次设计流水线 S5：A9 文档装配与 G5 技术门禁。
+// 全新测试设计流水线 S5：A9 文档装配与 G5 技术门禁。
 // G5 不做人工评审（HITL），因此本段永不返回 awaiting_review。
 const runDir = args.run_dir
 const prompts = args.prompts || {}

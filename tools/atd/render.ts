@@ -1,4 +1,4 @@
-/** 确定性验收测试设计文档渲染器。 */
+/** 确定性测试设计报告渲染器。 */
 import { coverage_metrics } from './coverage.js';
 import { Obj, isDict, pyOr, pyStr, pyTruthy } from './coverage-core.js';
 import { build_traceability } from './traceability.js';
@@ -144,7 +144,7 @@ export function render_document(artifacts: Obj, narrative: Obj | null = null): s
   const traceability = build_traceability(artifacts);
 
   const lines: string[] = [
-    '# 验收测试设计',
+    '# 测试设计报告',
     '',
     '> 本文档由 ATD 工具平面生成，只包含确定性章节。',
     '',

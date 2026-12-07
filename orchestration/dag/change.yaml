@@ -68,7 +68,7 @@ nodes:
     depends_on:
       - C6
     outputs:
-      - acceptance-test-design.md
+      - test-design-report.md
   - id: C7
     name: baseline-publish
     agent: tool-plane

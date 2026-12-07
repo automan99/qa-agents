@@ -1,4 +1,4 @@
-// 首次设计流水线 S3：A4 测试建模、A5 测试点设计，段末门禁 G3。
+// 全新测试设计流水线 S3：A4 测试建模、A5 测试点设计，段末门禁 G3。
 // 当 run.json.hitl.test_points 为 true 时，lib/workflow.js 在段运行后执行
 // atd open-review --stage test_points --phase A5，并返回 awaiting_review。
 const runDir = args.run_dir

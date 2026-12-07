@@ -19,3 +19,35 @@ test('cli rejects unknown gate', async () => {
   ]);
   assert.notEqual(result.status, 0);
 });
+
+test('cli subcommand errors report subcommand usage', async () => {
+  const unknown = await runCli([
+    'approve-waiver',
+    '--run-dir',
+    '.',
+    '--input',
+    'x',
+    '--bogus',
+  ]);
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /^usage: atd approve-waiver /);
+  assert.match(
+    unknown.stderr,
+    /atd approve-waiver: error: unrecognized arguments: --bogus/,
+  );
+
+  const positional = await runCli([
+    'approve-waiver',
+    '--run-dir',
+    '.',
+    '--input',
+    'x',
+    'stray',
+  ]);
+  assert.equal(positional.status, 2);
+  assert.match(positional.stderr, /^usage: atd approve-waiver /);
+  assert.match(
+    positional.stderr,
+    /atd approve-waiver: error: unrecognized arguments: stray/,
+  );
+});

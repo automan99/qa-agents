@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { buildServer } from './app.js';
 import { parseArgs } from './args.js';
 import { loadConfig } from './config.js';
@@ -15,7 +17,12 @@ const config = loadConfig({
   rulesOverlay: args.rulesRoot,
   productDirs: args.productDirs,
 });
-const app = buildServer(config);
+const app = buildServer(config, {
+  workspaceStorePath:
+    process.env.ATD_CONSOLE_WORKSPACES ??
+    join(homedir(), '.atd-console', 'workspaces.json'),
+  rulesOverlayOverride: args.rulesRoot ?? null,
+});
 await app.listen({ host: config.host, port: config.port });
 
 const address = app.server.address();

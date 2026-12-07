@@ -29,7 +29,7 @@
       "name": "atd.render_doc",
       "argv": ["node", "tools/atd/cli.js", "render-doc"],
       "inputs": ["run_dir"],
-      "outputs": ["final/acceptance-test-design.md"]
+      "outputs": ["final/test-design-report.md"]
     },
     {
       "name": "atd.plan",

@@ -8,6 +8,7 @@ import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
 import { Spinner } from '../../ui/Spinner';
+import { TestDataView } from '../../ui/TestDataView';
 import { TreeView } from './TreeView';
 import { collectLeafIds } from './useTree';
 import {
@@ -123,28 +124,14 @@ function TestCaseCard({ testCase }: { testCase: TestCaseView }) {
         <span>{refText(testCase.interfaceRefs)}</span>
       </div>
 
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <SummaryBlock label="预期结果摘要">
+      <div className="mt-3 flex flex-col gap-3">
+        <SummaryBlock label="前置条件">{caseList(preconditions)}</SummaryBlock>
+        <SummaryBlock label="测试步骤">{caseList(steps, true)}</SummaryBlock>
+        <SummaryBlock label="预期结果">
           {caseList(expectedResults)}
         </SummaryBlock>
-        <SummaryBlock label="前置条件">{caseList(preconditions)}</SummaryBlock>
-        <SummaryBlock label="步骤">
-          {caseList(steps, true)}
-        </SummaryBlock>
         <SummaryBlock label="测试数据">
-          {testData.length === 0 ? (
-            <span className="text-[var(--text-muted)]">—</span>
-          ) : (
-            <ul className="space-y-1">
-              {testData.map((data, index) => (
-                <li key={index}>
-                  <code className="break-all text-xs">
-                    {JSON.stringify(data)}
-                  </code>
-                </li>
-              ))}
-            </ul>
-          )}
+          <TestDataView values={testData} />
         </SummaryBlock>
       </div>
 

@@ -28,13 +28,13 @@ dsh plugin --profile desktop add ./dist/dsh
 插件包声明 `dsh.bundle.patch`；`cordis.patch.yml` 会插入：
 
 - `atd-test-design` —— 工具 + 技能
-- `atd-workflows` —— 当宿主工作流引擎存在时提供 `atd_run_design_workflow`
+- `atd-workflows` —— 当宿主工作流引擎存在时提供分段 workflow 工具（设计、变更、自动化）
 
 ## 验证状态
 
 Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
-`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 86 个工具、67 个技能、
-8 个工作流工具、2 个 pre-tool-use hook（`atd_console` 加入后需重跑宿主级 `apply()`）。由模型驱动的工作流运行和 hook
+`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 86 个工具、71 个技能
+（28 个内置技能 + 43 个方法技能）、8 个工作流工具、2 个 pre-tool-use hook（`atd_console` 加入后需重跑宿主级 `apply()`）。由模型驱动的工作流运行和 hook
 拒绝行为仍未验证。完整复现步骤见 `evaluation/dsh-live-verification.md`。
 
 ## 环境要求
@@ -73,7 +73,8 @@ Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
   `atd_get_hitl`、`atd_set_hitl`。
 - 分段工作流（仅组合 `workflowEngine` 时）：`atd_run_design_workflow`、
   `atd_resume_design_workflow`、`atd_run_change_workflow`、
-  `atd_resume_change_workflow`、`atd_run_workflow`。
+  `atd_resume_change_workflow`、`atd_run_automation_workflow`、
+  `atd_run_automation_change_workflow`、`atd_run_workflow`。
 
 `atd_console` 不是 CLI 包装器：它直接启动随附的 `console/main.js`（Node 子进程），
 将日志写入 `<root>/console.log`（0600），并等待 `.atd/console.json` 出现。`start` 返回带
@@ -107,11 +108,11 @@ token 的本地 URL；`stop` 发送 SIGTERM 并清理实例文件；`status` 只
 
 | 流水线 | 段 | 段末门禁 | HITL stage |
 |---|---|---|---|
-| 首次设计 | `seg1` A1 | G1 | `requirement` |
-| 首次设计 | `seg2` A2–A3 | G2 | `strategy` |
-| 首次设计 | `seg3` A4–A5 | G3 | `test_points` |
-| 首次设计 | `seg4` A6–A8 | G4 | `cases` |
-| 首次设计 | `seg5` A9 | G5（纯技术，不停） | — |
+| 全新测试设计 | `seg1` A1 | G1 | `requirement` |
+| 全新测试设计 | `seg2` A2–A3 | G2 | `strategy` |
+| 全新测试设计 | `seg3` A4–A5 | G3 | `test_points` |
+| 全新测试设计 | `seg4` A6–A8 | G4 | `cases` |
+| 全新测试设计 | `seg5` A9 | G5（纯技术，不停） | — |
 | 变更 | `seg1` C1–C2 | C-G1 | `requirement` |
 | 变更 | `seg2` C3–C6 | C-G4 | `cases` |
 | 变更 | `seg3` C6B–C7 | —（不停） | — |

@@ -47,7 +47,7 @@ const WORKFLOW_PLAN = {
       kind: 'first-design',
       dag: 'first-design',
       enabled: true,
-      reason: '没有基线，先做首次设计',
+      reason: '没有基线，先做全新测试设计',
       status: 'completed',
     },
     {

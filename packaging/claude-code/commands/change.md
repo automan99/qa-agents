@@ -101,7 +101,7 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" answer-decision \
 ### C2 之后：变更评审（HITL stage `requirement`，门禁 C-G1）
 
 变更流水线只有两个可配置的人工评审点：C-G1 → `requirement`（C2）、
-C-G4 → `cases`（C6）。没有测试点和策略评审。每个启用阶段按与首次设计相同的流程执行：
+C-G4 → `cases`（C6）。没有测试点和策略评审。每个启用阶段按与全新测试设计相同的流程执行：
 打开评审、提示用户去控制台、结束本轮；收到“继续”后 `get-review`，
 `changes_requested` 时返工后 `reopen-review`，`approved` 后 `update-phase --status passed`。
 代理不得自己调用 `mark-review-item` 或 `submit-review`；只消费评审结论并修复被标记的条目。
@@ -364,6 +364,18 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>"
 ```
 
 报告基线路径、变更集、受影响资产、回归结论以及任何未解决的冲突。
+
+## 运行收尾
+
+C7 发布完成、C1–C7 全部进入终态后，显式落运行完成态：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" complete-run --run-dir "<run_dir>" --json
+```
+
+`complete-run` 是确定性判定：任一阶段未结束、C-G1/C-G4 或自动化门禁未通过时返回非零并
+列出 blockers，不写 `completed`。工具面在 `update-phase` 与 `check-gate` 落盘时也会自动
+判定；该命令用于收尾确认或回填历史运行。
 
 ## 豁免审批隔离
 

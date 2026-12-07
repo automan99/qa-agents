@@ -1,4 +1,4 @@
-// 首次设计流水线 S2：A2 经验检索、A3 测试策略，段末门禁 G2。
+// 全新测试设计流水线 S2：A2 经验检索、A3 测试策略，段末门禁 G2。
 // 当 run.json.hitl.strategy 为 true 时，lib/workflow.js 在段运行后执行
 // atd open-review --stage strategy --phase A3，并返回 awaiting_review。
 const runDir = args.run_dir

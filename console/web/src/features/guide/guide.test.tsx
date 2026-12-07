@@ -52,7 +52,7 @@ function capabilitiesFixture(): {
     pipelines: [
       {
         id: 'first-design',
-        description: '首次验收测试设计 DAG。',
+        description: '全新测试设计 DAG。',
         phases: FIRST_DESIGN_PHASES,
       },
       {
@@ -88,13 +88,19 @@ describe('GuidePage', () => {
     renderWithProviders(<GuidePage />);
 
     expect(
-      await screen.findByRole('heading', { name: '首次设计' }),
+      await screen.findByRole('heading', { name: '全新测试设计' }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /到可执行、可评审的测试资产/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/不生成、也不执行测试代码/),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole('heading', { name: '变更设计' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('首次验收测试设计 DAG。'),
+      screen.getByText('全新测试设计 DAG。'),
     ).toBeInTheDocument();
     expect(
       screen.getByText('增量变更与回归工作流。'),

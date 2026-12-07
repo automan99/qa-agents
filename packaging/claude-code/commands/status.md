@@ -76,7 +76,7 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" plan-workflow \
   step；说明它们属于静态链还是需要执行测试。
 - **下一步命令**：根据状态给出**一个**建议，例如：
 
-  - 首次设计或变更计划未执行：`/atd-test-design:run`（用户确认后）；
+  - 全新测试设计或变更计划未执行：`/atd-test-design:run`（用户确认后）；
   - 设计/变更评审等待中：说明需要处理评审，完成后继续；
   - 静态自动化链未完成：`/atd-test-design:automate --run-dir "<run_dir>"`；
   - 已生成代码但未执行测试：`/atd-test-design:automation-run --run-dir "<run_dir>"`；

@@ -109,7 +109,7 @@ export function apply(ctx) {
     defineTool({
       name: 'atd_run_design_workflow',
       description:
-        '以原生 DSH 分段工作流运行 ATD A1–A9 首次设计流水线。' +
+        '以原生 DSH 分段工作流运行 ATD A1–A9 全新测试设计流水线。' +
         '从首个未完成的段（或 start_segment）开始连续执行；在已启用 HITL 的' +
         'G1–G4 门禁后打开评审并返回 {status:"awaiting_review", review_id, ' +
         'stage, phase, next_segment}。已有活动评审时返回 review_pending，' +
@@ -138,7 +138,7 @@ export function apply(ctx) {
     defineTool({
       name: 'atd_resume_design_workflow',
       description:
-        '评审通过后继续 ATD 首次设计分段工作流。先执行 check-review；' +
+        '评审通过后继续 ATD 全新测试设计分段工作流。先执行 check-review；' +
         '未通过返回 review_pending；通过后把评审阶段置为 passed，并从下一个' +
         '段（或 stop_before_a8 时的 A8）继续，直到下一个已启用 HITL 的门禁' +
         '或全部完成。',
@@ -322,7 +322,7 @@ export function apply(ctx) {
       name: 'atd_run_workflow',
       description:
         'DSH 统一入口：先调用确定性 Run Router（plan-workflow）生成计划，确认后' +
-        '按计划的第一个启用 step 派发首次设计、变更、自动化或自动化增量工作流。' +
+        '按计划的第一个启用 step 派发全新测试设计、变更、自动化或自动化增量工作流。' +
         'confirmation.required 为 true 且 confirm 不为 true 时只返回计划；' +
         '没有 run_dir 时返回 requires_run_init；变更 step 需要宿主执行 ' +
         '/atd-test-design:change。',

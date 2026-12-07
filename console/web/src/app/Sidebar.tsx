@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { NavLink } from 'react-router-dom';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 
 interface NavItem {
   to: string;
@@ -80,6 +81,8 @@ export function Sidebar() {
           </p>
         </div>
       </div>
+
+      <WorkspaceSwitcher />
 
       <nav aria-label="主导航" className="flex flex-1 flex-col gap-5">
         {GROUPS.map((group) => (

@@ -132,7 +132,7 @@ export async function getRun(
   config: ConsoleConfig,
   projectId: string,
   runId: string,
-): Promise<RunStatus & { runDir: string }> {
+): Promise<RunStatus & { runDir: string; has_waivers: boolean }> {
   assertId(projectId, 'projectId');
   assertId(runId, 'runId');
   const runDir = safeJoin(config.root, 'projects', projectId, 'runs', runId);
@@ -156,5 +156,17 @@ export async function getRun(
     );
   }
   const status = await runStatus(config, runDir);
-  return { ...status, runDir };
+  const hasWaivers =
+    (await fileExists(join(runDir, 'waiver-requests.json'))) ||
+    (await fileExists(join(runDir, 'artifacts', 'coverage-waiver.json')));
+  return { ...status, runDir, has_waivers: hasWaivers };
+}
+
+async function fileExists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
 }

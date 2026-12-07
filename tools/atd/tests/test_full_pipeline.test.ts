@@ -360,7 +360,7 @@ if (isTestEntrypoint) {
   test('document renders all sections', () => {
     const document = render_document(full_artifacts());
     for (const heading of [
-      '# 验收测试设计',
+      '# 测试设计报告',
       '## 3. 需求',
       '## 5. 测试点',
       '## 6. 测试用例',

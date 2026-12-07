@@ -11,6 +11,7 @@ import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
+import { TestDataView } from '../../ui/TestDataView';
 import { copyText } from './copy';
 import { ScriptPane } from './ScriptPane';
 import { YamlView } from './YamlView';
@@ -49,15 +50,6 @@ function DocumentView({ detail }: { detail: ProductCaseDetailData }) {
 
       <section>
         <h4 className="mb-1.5 text-[12px] font-medium text-[var(--text-muted)]">
-          测试数据
-        </h4>
-        <pre className="overflow-x-auto rounded-[10px] border border-[var(--border)] bg-[var(--surface-2)] p-3 font-mono text-[11.5px]">
-          {JSON.stringify(detail.testData, null, 2)}
-        </pre>
-      </section>
-
-      <section>
-        <h4 className="mb-1.5 text-[12px] font-medium text-[var(--text-muted)]">
           测试步骤
         </h4>
         {detail.steps.length === 0 ? (
@@ -86,6 +78,13 @@ function DocumentView({ detail }: { detail: ProductCaseDetailData }) {
             </table>
           </div>
         )}
+      </section>
+
+      <section>
+        <h4 className="mb-1.5 text-[12px] font-medium text-[var(--text-muted)]">
+          测试数据
+        </h4>
+        <TestDataView values={detail.testData} />
       </section>
 
       <section>

@@ -1,6 +1,6 @@
 id: first-design
 version: 1.0.0
-description: 首次验收测试设计 DAG。
+description: 全新测试设计 DAG。
 nodes:
   - id: A1
     name: requirement-analysis
@@ -99,7 +99,7 @@ nodes:
     depends_on:
       - A8
     outputs:
-      - acceptance-test-design.md
+      - test-design-report.md
     gate_after: G5
 gates:
   - id: G1

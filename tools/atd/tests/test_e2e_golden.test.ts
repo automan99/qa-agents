@@ -227,7 +227,7 @@ test('cli end to end on golden sample', async (t) => {
 
   result = await runCli(['render-doc', '--run-dir', runDir]);
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(existsSync(join(runDir, 'final', 'acceptance-test-design.md')));
+  assert.ok(existsSync(join(runDir, 'final', 'test-design-report.md')));
 
   result = await runCli([
     'eval',

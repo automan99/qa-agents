@@ -72,6 +72,29 @@ describe('RunGatesView', () => {
     expect(screen.getByText('缺少义务 OBL-1')).toBeInTheDocument();
   });
 
+  it('links a failed G4 to the waiver view', async () => {
+    server.use(
+      http.get('/api/runs/P1/RUN-1/gates', () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 'G4',
+              status: 'fail',
+              checked_at: null,
+              blockers: ['缺少豁免签名'],
+              warnings: [],
+            },
+          ],
+          coverage: null,
+          warnings: [],
+        }),
+      ),
+    );
+    renderWithProviders(<RunGatesView projectId="P1" runId="RUN-1" />);
+    const link = await screen.findByRole('link', { name: '去核对豁免' });
+    expect(link).toHaveAttribute('href', '/runs/P1/RUN-1/waivers');
+  });
+
   it('shows an explicit empty state when there are no gates', async () => {
     server.use(
       http.get('/api/runs/P1/RUN-1/gates', () =>

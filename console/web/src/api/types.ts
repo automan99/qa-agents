@@ -22,6 +22,7 @@ export interface RunStatus {
   reviews?: ReviewSummary[];
   pending_reviews?: ReviewSummary[];
   review_errors?: string[];
+  has_waivers?: boolean;
   last_event_at: string | null;
 }
 
@@ -657,6 +658,95 @@ export interface GateView {
   warnings: string[];
 }
 
+export interface WaiverCompensatingVerificationView {
+  type: string;
+  description: string;
+  schedule: string | null;
+  evidence_ref: string | null;
+}
+
+export interface WaiverRemediationPlanView {
+  description: string;
+  target_date: string;
+}
+
+export interface WaiverRequestView {
+  waiver_id: string;
+  obligation_id: string;
+  risk_level: string;
+  reason_code: string;
+  rationale: string;
+  residual_risk: string;
+  residual_risk_owner: string;
+  compensating_verification: WaiverCompensatingVerificationView[];
+  remediation_plan: WaiverRemediationPlanView | null;
+  approved_by: string[];
+  expires_at: string;
+  signed: boolean;
+  raw: Record<string, unknown>;
+}
+
+export interface WaiverCountsView {
+  total: number;
+  signed: number;
+  pending: number;
+  byRisk: Record<string, number>;
+}
+
+export interface WaiverLedgerView {
+  total: number;
+  covered: number;
+  notApplicableProposed: number;
+  notApplicable: number;
+  waived: number;
+  uncovered: number;
+  pending: number;
+  stale: number;
+}
+
+export interface WaiverReviewOnlyView {
+  obligationId: string;
+  riskLevel: string;
+  coverageItem: string;
+  question: string;
+  rationale: string;
+}
+
+export interface WaiverCheckView {
+  id: string;
+  tone: 'warning' | 'danger';
+  message: string;
+  waiverIds: string[];
+}
+
+export interface WaiverSignedView {
+  exists: boolean;
+  total: number;
+  waiverIds: string[];
+  signedAt: string | null;
+}
+
+export interface WaiverCommandView {
+  cwd: string;
+  runDir: string;
+  cli: string;
+  lines: string[];
+  notes: string[];
+  instructionsPath: string | null;
+}
+
+export interface WaiverView {
+  exists: boolean;
+  requests: WaiverRequestView[];
+  counts: WaiverCountsView;
+  ledger: WaiverLedgerView | null;
+  reviewOnly: WaiverReviewOnlyView[];
+  checks: WaiverCheckView[];
+  signed: WaiverSignedView;
+  command: WaiverCommandView;
+  warnings: string[];
+}
+
 export interface ExecutionModuleSummaryView {
   name: string;
   total: number;
@@ -696,6 +786,31 @@ export interface TestPointSummaryView {
 export interface RequirementRefView {
   path: string;
   name: string;
+}
+
+export interface WorkspaceEntryView {
+  id: string;
+  name: string;
+  productRoot: string;
+  addedAt: string;
+  active: boolean;
+}
+
+export interface WorkspaceListView {
+  items: WorkspaceEntryView[];
+  activeId: string | null;
+}
+
+export interface DirectoryEntryView {
+  name: string;
+  path: string;
+}
+
+export interface DirectoryListingView {
+  path: string;
+  parent: string | null;
+  entries: DirectoryEntryView[];
+  truncated: boolean;
 }
 
 export interface RunOverviewView {

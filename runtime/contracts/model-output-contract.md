@@ -53,9 +53,9 @@ draft → validating → review_pending → approved → published
 - `draft → validating`：完成 schema 校验并封存 `content_hash`。
 - `validating → review_pending`：封存内容必须保持不变。
 - `review_pending → approved`：`quality_status` 必须为 `passed`；评审门禁必须已通过
-  （首次设计为 `G4`，变更流程为 `C-G4`），并且必须存在通过的
-  `review_report`（首次设计）或 `regression_report`（变更流程），其评审状态完整且没有阻塞项/回归项。
-- `approved → published`：本次运行要求的门禁（首次设计为 `G5`，变更流程为 `C-G4`）必须已通过。
+  （全新测试设计为 `G4`，变更流程为 `C-G4`），并且必须存在通过的
+  `review_report`（全新测试设计）或 `regression_report`（变更流程），其评审状态完整且没有阻塞项/回归项。
+- `approved → published`：本次运行要求的门禁（全新测试设计为 `G5`，变更流程为 `C-G4`）必须已通过。
 - 只能从 `published` 迁移到 `superseded | deprecated`。已发布载荷不可变。
 - 状态迁移在排他的运行锁下执行，并写入恢复日志；
   `recover-lifecycle` 用于完成被中断的产物/台账更新。
@@ -94,7 +94,7 @@ manifest 声明 `provenance: synthetic-recorded` 和
   模型报告为 `deepseek-flash[1M]`），并已作为草稿产物通过校验。
 - 实时 DSH 主机检查：已针对 `@deepseek-ai/dsh@0.2.2-rc.5` 和
   `dsh-tools 0.0.1-rc.1` 验证 profile 组合与真实 `apply()`
-  （当前 registry 为 86 个工具、67 个技能、2 个 hook、8 个工作流工具）。由模型驱动的 DSH 工作流运行和
+  （当前 registry 为 86 个工具、71 个技能、2 个 hook、8 个工作流工具）。由模型驱动的 DSH 工作流运行和
   pre-tool-use 拒绝行为仍未验证。参见
   `evaluation/dsh-live-verification.md`。
 - 原生 DSH 工作流已存在（`design.workflow.js`、`change.workflow.js`），但仍需针对目标主机进行实时模型运行。

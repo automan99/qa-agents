@@ -1,4 +1,4 @@
-// 首次设计流水线 S1：A1 需求分析，段末门禁 G1。
+// 全新测试设计流水线 S1：A1 需求分析，段末门禁 G1。
 // 当 run.json.hitl.requirement 为 true 时，lib/workflow.js 在段运行后执行
 // atd open-review --stage requirement --phase A1，并返回 awaiting_review；
 // 评审通过后由 atd_resume_design_workflow 继续下一段。

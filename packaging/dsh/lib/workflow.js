@@ -57,9 +57,9 @@ export const CHANGE_WORKFLOW_META = {
 
 export const WORKFLOW_META = {
   name: 'atd-design',
-  description: '运行 ATD 首次验收测试设计流水线（A1–A9）。',
+  description: '运行 ATD 全新测试设计流水线（A1–A9）。',
   whenToUse:
-    '当需要为需求文档完成一次完整、带门禁的验收测试设计时使用。',
+    '当需要为需求文档完成一次完整、带门禁的全新测试设计时使用。',
   phases: [
     { title: 'A1 需求分析' },
     { title: 'A2 经验检索' },
@@ -74,7 +74,7 @@ export const WORKFLOW_META = {
 }
 
 /**
- * 首次设计按 HITL 门禁切分的段。
+ * 全新测试设计按 HITL 门禁切分的段。
  * `phases` 用于从 run.json.phases 判断段是否完成；`stage`/`phase` 是段末评审目标。
  */
 export const DESIGN_SEGMENTS = Object.freeze([

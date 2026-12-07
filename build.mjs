@@ -198,7 +198,7 @@ async function buildClaudeCode(repoRoot, distDir, versions) {
   const manifest = {
     name: PLUGIN_NAME,
     version: versions['adapter_claude_code'] ?? '0.1.0',
-    description: 'ATD 测试设计与变更保障插件（M4）。',
+    description: 'ATD QA 测试 agent harness：从需求与变更到可执行、可评审的测试资产（M6）。',
     author: { name: 'ATD Engine' },
   };
   writeFileSync(

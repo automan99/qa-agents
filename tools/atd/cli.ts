@@ -164,7 +164,7 @@ import {
   selectRulesLayered,
   validateRules,
 } from './rules.js';
-import { recordGate, updatePhase } from './run_state.js';
+import { completeRun, recordGate, updatePhase } from './run_state.js';
 import { buildPlan, loadDag } from './scheduler.js';
 import { allowedRoots, checkPath, enforceArgs } from './security.js';
 import { partitionObligations, partitionTestPoints } from './shards.js';
@@ -1407,6 +1407,25 @@ function _cmd_run_status(args: Args): number {
   return 0;
 }
 
+function _cmd_complete_run(args: Args): number {
+  const runDir = String(args.run_dir);
+  let result;
+  try {
+    result = completeRun(runDir);
+  } catch (error) {
+    console.error(`complete-run：${errText(error)}`);
+    return 1;
+  }
+  if (args.json) {
+    console.log(pyJsonDumps(result, { indent: 2 }));
+  } else if (result.state === 'completed') {
+    console.log(`${runDir}: completed${result.changed ? '（已写入）' : '（无需变更）'}`);
+  } else {
+    console.log(`${runDir}: ${result.state}，未完成：${result.blockers.join('；')}`);
+  }
+  return result.state === 'completed' ? 0 : 1;
+}
+
 function _cmd_run_status_batch(args: Args): number {
   const result = buildRunSignals(String(args.root));
   if (args.json) {
@@ -1452,7 +1471,7 @@ function _cmd_render_doc(args: Args): number {
   const narrativePath = join(runDir, 'artifacts', 'assembly-narrative.json');
   const narrative = existsSync(narrativePath) ? loadJson(narrativePath) : null;
   const document = render_document(artifacts, narrative);
-  const output = join(runDir, 'final', 'acceptance-test-design.md');
+  const output = join(runDir, 'final', 'test-design-report.md');
   writeTextAtomic(output, document);
   console.log(output);
   return 0;
@@ -4415,6 +4434,7 @@ const COMMANDS: CliCommand[] = [
       opt('run-dir', { required: true }),
       opt('input', { required: true }),
       opt('out'),
+      opt('json', { kind: 'flag' }),
     ],
   },
   {
@@ -4484,6 +4504,12 @@ const COMMANDS: CliCommand[] = [
     name: 'run-status',
     help: '输出运行进度摘要',
     run: _cmd_run_status,
+    options: [opt('run-dir', { required: true }), opt('json', { kind: 'flag' })],
+  },
+  {
+    name: 'complete-run',
+    help: '按阶段与门禁判定并记录运行完成态',
+    run: _cmd_complete_run,
     options: [opt('run-dir', { required: true }), opt('json', { kind: 'flag' })],
   },
   {
@@ -5463,7 +5489,10 @@ function parseCommand(
 
     const option = byName.get(nameToken);
     if (!option) {
-      cliError(`unrecognized arguments: ${rest.slice(index).join(' ')}`);
+      cliError(
+        `unrecognized arguments: ${rest.slice(index).join(' ')}`,
+        command,
+      );
       return { code: 2, args: null };
     }
 
@@ -5522,7 +5551,7 @@ function parseCommand(
   }
 
   if (positional.length > 0) {
-    cliError(`unrecognized arguments: ${positional.join(' ')}`);
+    cliError(`unrecognized arguments: ${positional.join(' ')}`, command);
     return { code: 2, args: null };
   }
 

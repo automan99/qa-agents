@@ -17,9 +17,24 @@ import { eventRoutes } from './routes/events.js';
 import { settingsRoutes } from './routes/settings.js';
 import { productRoutes } from './routes/product.js';
 import { workbenchRoutes } from './routes/workbench.js';
+import { waiverRoutes } from './routes/waivers.js';
+import { workspaceRoutes } from './routes/workspaces.js';
+import { WorkspaceManager } from './workspaces.js';
 import { HttpError } from './errors.js';
 
-export function buildServer(config: ConsoleConfig): FastifyInstance {
+export interface BuildServerOptions {
+  workspaceStorePath?: string | null;
+  rulesOverlayOverride?: string | null;
+}
+
+export function buildServer(
+  config: ConsoleConfig,
+  options: BuildServerOptions = {},
+): FastifyInstance {
+  const workspaces = new WorkspaceManager(config, {
+    storePath: options.workspaceStorePath ?? null,
+    rulesOverlayOverride: options.rulesOverlayOverride ?? null,
+  });
   const app = Fastify({ logger: false });
   app.addHook('preHandler', authHook(config));
   app.register(healthRoutes);
@@ -58,6 +73,12 @@ export function buildServer(config: ConsoleConfig): FastifyInstance {
   });
   app.register(async (instance) => {
     await workbenchRoutes(instance, config);
+  });
+  app.register(async (instance) => {
+    await waiverRoutes(instance, config);
+  });
+  app.register(async (instance) => {
+    await workspaceRoutes(instance, config, workspaces);
   });
   if (existsSync(config.webRoot)) {
     app.register(fastifyStatic, {

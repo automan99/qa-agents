@@ -1,6 +1,6 @@
 ---
 name: atd-pipeline
-description: ATD 流水线：在 DeepSeek Harness 上使用 atd_* 工具、子代理、产物和质量门禁运行首次设计或变更/回归流水线（ATD pipeline, DeepSeek Harness）。
+description: ATD 流水线：在 DeepSeek Harness 上使用 atd_* 工具、子代理、产物和质量门禁运行全新测试设计或变更/回归流水线（ATD pipeline, DeepSeek Harness）。
 version: 1.0.0
 ---
 
@@ -90,12 +90,12 @@ version: 1.0.0
   `atd_list_reviews --status open --json` 与
   `atd_list_reviews --status changes_requested --json`，处理未完成的评审。
 - 原生 DSH workflow 按门禁分段，启用 HITL 的段完成后停下，评审通过后再 resume：
-  首次设计 S1（A1，G1，`requirement`）、S2（A2–A3，G2，`strategy`）、
+  全新测试设计 S1（A1，G1，`requirement`）、S2（A2–A3，G2，`strategy`）、
   S3（A4–A5，G3，`test_points`）、S4（A6–A8，G4，`cases`）、
   S5（A9，G5，不停）；变更 S1（C1–C2，C-G1，`requirement`）、
   S2（C3–C6，C-G4，`cases`）、S3（C6B–C7，不停）。G5 不做 HITL。
 
-## 首次设计（A1–A9）
+## 全新测试设计（A1–A9）
 
 1. 用项目、文档和 `dag=first-design` 调用 `atd_init_run`。
 2. 对每个输入文档调用 `atd_parse_docs`。OpenAPI 解析为 Interface IR；

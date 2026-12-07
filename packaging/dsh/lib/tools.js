@@ -398,7 +398,7 @@ export const TOOL_SPECS = [
   },
   {
     name: 'atd_render_doc',
-    description: '为运行渲染验收测试设计文档。',
+    description: '为运行渲染测试设计报告。',
     parameters: { run_dir: { type: 'string', required: true } },
     buildArgs: (args) => ['render-doc', '--run-dir', args.run_dir],
   },

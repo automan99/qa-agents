@@ -283,6 +283,18 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-automation-gate \
 - 不要用 `cp` / `rsync` / 手工复制绕过 `publish-automation-code`，不要手工改发布记录，
   也不要跳过 `seal-automation-baseline` 直接跑 E-G5。
 
+## 运行收尾
+
+设计阶段与自动化门禁全部通过后（含 E-G1–E-G5 或 E-C-G1–E-C-G5），显式落运行完成态：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" complete-run --run-dir "<run_dir>" --json
+```
+
+`complete-run` 只在所有阶段终态且所有预期门禁通过时写入 `completed`；否则返回非零并列出
+blockers。工具面在 `update-phase` 与 `check-gate` 落盘时也会自动判定。未完成发布与封存时
+不要调用它来“催完成”。
+
 ## 最终报告
 
 报告：

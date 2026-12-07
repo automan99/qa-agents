@@ -35,7 +35,7 @@ agent:
       - full_conversation
       - designer_rationale
   output:
-    schema: acceptance-test-design.md
+    schema: test-design-report.md
     format: markdown
   limits:
     timeout_seconds: 300

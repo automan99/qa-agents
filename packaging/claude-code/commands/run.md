@@ -1,5 +1,5 @@
 ---
-description: ATD 统一入口：生成工作流计划，确认后执行首次设计、变更或自动化
+description: ATD 统一入口：生成工作流计划，确认后执行全新测试设计、变更或自动化
 argument-hint: <doc1.md> [doc2.md ...] [--project NAME] [--automation off|auto|full] [--intent auto|design|change|automation]
 ---
 
@@ -59,7 +59,7 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" plan-workflow \
 
 当 `confirmation.required` 为 `true` 时，必须让用户确认或覆盖：
 
-- 首次设计还是变更由计划决定；不得在“新建首次设计”和“变更现有基线”之间静默选择。
+- 全新测试设计还是变更由计划决定；不得在“新建全新测试设计”和“变更现有基线”之间静默选择。
 - 用户改变意图时，用新的 `--intent` / `--automation` 重新运行 `plan-workflow`，
   再展示新计划；不要手工改写计划内容。
 - 用户取消时停止，不创建运行、不推进 step。
@@ -92,7 +92,7 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" ask-decision \
 
 确认后按计划中的 step 执行：
 
-1. 首次设计（`first-design`）：用 `init-run --dag first-design` 创建运行，记下打印的
+1. 全新测试设计（`first-design`）：用 `init-run --dag first-design` 创建运行，记下打印的
    `<run_dir>`，然后按 `/atd-test-design:design` 的 A1–A9 步骤执行。
 2. 变更（`change`）：用 `init-run --dag change --doc "<new-doc>"` 创建变更运行，
    记下 `<run_dir>` 和 `<baseline_dir>`，然后按 `/atd-test-design:change` 的 C1–C7 步骤执行。
@@ -121,7 +121,7 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" ask-decision \
 ## 显式别名
 
 `/atd-test-design:design` 和 `/atd-test-design:change` 仍然可用，它们是显式别名：
-用户已经明确知道要跑首次设计或变更时可以直接使用。默认路径仍应走本命令，让路由器
+用户已经明确知道要跑全新测试设计或变更时可以直接使用。默认路径仍应走本命令，让路由器
 生成并确认计划。
 
 ## 最终报告

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { getRunGates } from '../../api/endpoints';
 import type {
   CoverageObligationRowView,
@@ -217,6 +218,9 @@ export function RunGatesView({ projectId, runId }: RunGatesViewProps) {
   );
   const firstFail = items.find((gate) => isFail(gate.status))?.id ?? null;
   const activeId = expandedId === undefined ? firstFail : expandedId;
+  const failedG4 = items.some(
+    (gate) => gate.id === 'G4' && isFail(gate.status),
+  );
 
   return (
     <div className="space-y-4">
@@ -236,6 +240,18 @@ export function RunGatesView({ projectId, runId }: RunGatesViewProps) {
           <span className="font-mono">gates/&lt;GATE&gt;.json</span>
           ，控制台只展示，不重算。
         </p>
+        {failedG4 ? (
+          <p className="mt-2 text-sm">
+            <Link
+              to={`/runs/${encodeURIComponent(
+                projectId,
+              )}/${encodeURIComponent(runId)}/waivers`}
+              className="font-medium text-[var(--accent-ink)] hover:underline"
+            >
+              去核对豁免
+            </Link>
+          </p>
+        ) : null}
         {warnings.length > 0 ? (
           <ul className="mt-2 space-y-1 text-xs text-[var(--warning)]">
             {warnings.map((warning) => (

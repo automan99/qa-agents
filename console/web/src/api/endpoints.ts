@@ -3,6 +3,7 @@ import type {
   ArtifactEntry,
   CapabilitiesView,
   DecisionRecord,
+  DirectoryListingView,
   GateView,
   HitlConfig,
   ProductCaseDetail,
@@ -28,7 +29,9 @@ import type {
   TestCaseView,
   TestPointView,
   TreeResponse,
+  WaiverView,
   WorkbenchView,
+  WorkspaceListView,
 } from './types';
 
 function runPath(projectId: string, runId: string): string {
@@ -37,6 +40,25 @@ function runPath(projectId: string, runId: string): string {
 
 export function getProjects(): Promise<{ items: string[] }> {
   return apiGet('/api/projects');
+}
+
+export function getWorkspaces(): Promise<WorkspaceListView> {
+  return apiGet('/api/workspaces');
+}
+
+export function addWorkspace(path: string): Promise<WorkspaceListView> {
+  return apiPost('/api/workspaces', { path });
+}
+
+export function activateWorkspace(id: string): Promise<WorkspaceListView> {
+  return apiPut('/api/workspaces/active', { id });
+}
+
+export function browseDirectories(
+  path?: string,
+): Promise<DirectoryListingView> {
+  const query = path ? `?path=${encodeURIComponent(path)}` : '';
+  return apiGet(`/api/fs/dirs${query}`);
 }
 
 export function getRuns(): Promise<{ items: RunListItem[] }> {
@@ -55,6 +77,13 @@ export function getRunGates(
   runId: string,
 ): Promise<GateView> {
   return apiGet(`${runPath(projectId, runId)}/gates`);
+}
+
+export function getRunWaivers(
+  projectId: string,
+  runId: string,
+): Promise<WaiverView> {
+  return apiGet(`${runPath(projectId, runId)}/waivers`);
 }
 
 export function getRunOverview(

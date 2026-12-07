@@ -299,7 +299,7 @@ test('run command documents the unified entry', () => {
   ]) {
     assert.ok(text.includes(needle), needle);
   }
-  assert.ok(text.includes('不得在“新建首次设计”和“变更现有基线”之间静默选择'));
+  assert.ok(text.includes('不得在“新建全新测试设计”和“变更现有基线”之间静默选择'));
   assert.ok(text.includes('绕过子 DAG 的门禁'));
 });
 

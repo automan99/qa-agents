@@ -181,6 +181,59 @@ describe('TestCasesView', () => {
     expect(screen.getByText('登录成功')).toBeInTheDocument();
     expect(screen.getByText('输入账号')).toBeInTheDocument();
     expect(screen.getByText('R-07 → TP-1')).toBeInTheDocument();
+
+    const preconditions = screen.getByText('前置条件');
+    const steps = screen.getByText('测试步骤');
+    const expected = screen.getByText('预期结果');
+    const testData = screen.getByText('测试数据');
+    for (const [first, second] of [
+      [preconditions, steps],
+      [steps, expected],
+      [expected, testData],
+    ]) {
+      expect(
+        first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+
+    expect(
+      screen.getByRole('columnheader', { name: 'user' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'alice' })).toBeInTheDocument();
+    expect(screen.queryByText('{"user":"alice"}')).not.toBeInTheDocument();
+  });
+
+  it('renders nested or non-tabular test data as labelled blocks', async () => {
+    server.use(
+      http.get(`${RUN}/views/test-cases`, () =>
+        HttpResponse.json({
+          kind: 'test_cases',
+          items: [
+            {
+              ...TEST_CASES.items[0],
+              caseId: 'TC-2',
+              testData: [
+                { account_id: 'A-1', profile: { role: 'admin' } },
+                'legacy-row',
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    renderWithProviders(<TestCasesView projectId="P1" runId="RUN-1" />);
+
+    expect(await screen.findByText('TC-2')).toBeInTheDocument();
+    expect(screen.getByText('数据集 1')).toBeInTheDocument();
+    expect(screen.getByText('数据集 2')).toBeInTheDocument();
+    expect(screen.getByText('account_id')).toBeInTheDocument();
+    expect(
+      screen.getByText(/"role": "admin"/, { selector: 'pre' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/"legacy-row"/, { selector: 'pre' }),
+    ).toBeInTheDocument();
   });
 
   it('renders an empty state when there are no test cases', async () => {

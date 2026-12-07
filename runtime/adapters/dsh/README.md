@@ -12,7 +12,7 @@ lib/cli.js            使用 exec.signal 运行 Node 工具平面
 lib/console.js        启动/停止/查询随附控制台（atd_console）
 lib/skills.js         为 skills/ 和 methods/ 调用 ctx.skills.register
 lib/tools.js          工具规格 + CLI argv 映射
-skills/ methods/ ...  build.py 复制的核心资产
+skills/ methods/ ...  build.mjs 复制的核心资产
 tools/atd/            确定性 Node 工具平面（开发态 cli.ts，发布态 cli.js）
 runtime/prompts/      子代理角色提示词
 workflows/            候选 DAG 工作流（不自动安装）

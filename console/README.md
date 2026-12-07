@@ -23,6 +23,23 @@
   「未知 / 未关联」。
 - 内容区全宽；默认首页是工作台。
 
+## 工作区切换
+
+- 侧边栏顶部是工作区切换器：点击显示已添加的工作区列表，右侧「+」打开添加对话框。
+- 添加时通过服务端目录浏览器选择产品根目录（绝对路径），工作区名取目录名；选中 `.atd`
+  目录时自动使用其父目录。工作区目录可以还没有 `.atd`，此时工作台为空。
+- 切换后整个控制台都读新目录：工作台、运行、产品、规则、设置同步切换；前端清空旧查询并
+  回到工作台。规则覆盖层跟随工作区的 `rules/`，显式 `--rules-root` 时保持该值。
+- 工作区列表持久化到 `~/.atd-console/workspaces.json`（0600，可用
+  `ATD_CONSOLE_WORKSPACES` 覆盖路径）。重启控制台时 `--root` 指向的目录成为当前工作区，
+  已添加的列表保留。
+- API：
+  - `GET /api/workspaces`：列表与当前工作区。
+  - `POST /api/workspaces`：body `{"path":"/abs/repo"}`，添加并切换。
+  - `PUT /api/workspaces/active`：body `{"id":"/abs/repo"}`，切换已添加的工作区。
+  - `GET /api/fs/dirs?path=<绝对路径>`：列出子目录；省略 `path` 时从主目录开始。
+    只返回目录（含指向目录的符号链接），不读取文件内容；最多返回 1000 项。
+
 ## 工作台与运行信号
 
 - 默认首页 `/workbench`；工作台聚合跨运行的待评审、待决策、失败门禁，以及进行中、最近完成和仓库健康。
@@ -40,8 +57,13 @@
   `coverage-obligation-ir.json`，返回逐道门禁、阻塞 / 提醒和覆盖义务；控制台只展示，不重算。
 - `GET /api/runs/:projectId/:runId/overview`：汇总执行报告、测试点 / 用例计数、
   自动化文件数与显式运行 ↔ 需求关联。
-- 视图为「概览 / 评审 / 产物 / 门禁 / 日志」；阶段条只表达位置，不兼任导航。
-  运行详情不展示代理看板。
+- `GET /api/runs/:projectId/:runId/waivers`：只读汇总运行根的 `waiver-requests.json`、
+  `artifacts/coverage-obligation-ir.json` 与 `artifacts/coverage-waiver.json`，
+  列出待签 / 已签、预检提示和可复制的签署命令。控制台不接收、不保存、不回显
+  `ATD_LEDGER_KEY`；签名仍由独立操作员进程完成。
+- 视图为「概览 / 评审 / 产物 / 门禁 / 豁免 / 日志」；「豁免」页签只在运行存在
+  `waiver-requests.json` 或 `artifacts/coverage-waiver.json` 时显示。
+  阶段条只表达位置，不兼任导航。运行详情不展示代理看板。
 - 「打开需求」只认显式入库字段（`run.json.requirement` 等）；没有记录时隐藏，
   不按项目名或目录名猜测。
 

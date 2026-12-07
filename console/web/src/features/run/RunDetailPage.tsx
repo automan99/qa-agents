@@ -26,12 +26,13 @@ import { RunGatesView } from './RunGatesView';
 import { RunLogsView } from './RunLogsView';
 import { RunOverviewView } from './RunOverviewView';
 import { RunReviewView } from './RunReviewView';
+import { RunWaiversView } from './RunWaiversView';
 import { StageRibbon } from './StageRibbon';
 import { formatTime, statusLabel, statusTone } from './status';
 import { useDecisionEvents } from './useDecisionEvents';
 import { useReviewEvents } from './useReviewEvents';
 
-const TAB_IDS = ['overview', 'review', 'artifacts', 'gates', 'logs'];
+const TAB_IDS = ['overview', 'review', 'artifacts', 'gates', 'waivers', 'logs'];
 
 function isFailedGate(status: string | undefined): boolean {
   return ['fail', 'failed', 'blocked', 'error'].includes(
@@ -114,6 +115,7 @@ export function RunDetailPage() {
   const failedGates = Object.values(status.gates ?? {}).filter(
     isFailedGate,
   ).length;
+  const hasWaivers = status.has_waivers === true;
   const tabs = [
     { id: 'overview', label: '概览' },
     {
@@ -139,6 +141,7 @@ export function RunDetailPage() {
           '门禁'
         ),
     },
+    ...(hasWaivers ? [{ id: 'waivers', label: '豁免' }] : []),
     { id: 'logs', label: '日志' },
   ];
 
@@ -252,6 +255,12 @@ export function RunDetailPage() {
             path="gates"
             element={
               <RunGatesView projectId={projectId} runId={runId} />
+            }
+          />
+          <Route
+            path="waivers"
+            element={
+              <RunWaiversView projectId={projectId} runId={runId} />
             }
           />
           <Route

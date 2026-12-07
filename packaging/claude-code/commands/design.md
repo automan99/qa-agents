@@ -1,11 +1,11 @@
 ---
-description: 运行 ATD 首次验收测试设计流水线（A1–A9）
+description: 运行 ATD 全新测试设计流水线（A1–A9）
 argument-hint: <doc1.md> [doc2.md ...] [--project NAME]
 ---
 
-# ATD Design —— 首次设计流水线（A1–A9）
+# ATD Design —— 全新测试设计流水线（A1–A9）
 
-对提供的文档运行完整的首次设计流水线。
+对提供的文档运行完整的全新测试设计流水线。
 
 ## 前置条件
 
@@ -384,8 +384,10 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" sanitize-review-input --run-dir "<
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A6 --status passed --agent module-case-designer
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A7 --status passed --agent risk-explorer
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A5.5 --status running --agent tool-plane
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A7.5 --status running --agent tool-plane
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" merge-risk-obligations --run-dir "<run_dir>"
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A5.5 --status passed --agent tool-plane
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" update-phase --run-dir "<run_dir>" --phase A7.5 --status passed --agent tool-plane
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" review-obligations --run-dir "<run_dir>" --input "<run_dir>/artifacts/review-obligations.json"
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" merge-cases --run-dir "<run_dir>"
@@ -505,6 +507,19 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" verify-lifecycle --run-dir "<run_d
 ```
 
 草稿产物保持 `draft`；任何非草稿产物都必须与 `run.json` 生命周期台账一致，且已发布载荷不可变。
+
+## 运行收尾
+
+G5 通过、A1–A9 全部进入终态后，显式落运行完成态：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" complete-run --run-dir "<run_dir>" --json
+```
+
+`complete-run` 是确定性判定：任一阶段未结束、任一预期门禁未记录或未通过时返回非零并列出
+blockers，不写 `completed`。工具面在 `update-phase` 与 `check-gate` 落盘时也会自动判定；
+该命令用于收尾确认或回填历史运行。只有 `state` 变成 `completed` 后，控制台才会把运行
+归入“已完成”。
 
 ## 导出 Case YAML v2
 
