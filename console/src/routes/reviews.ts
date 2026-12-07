@@ -160,7 +160,7 @@ export async function reviewRoutes(
         throw new HttpError(400, 'invalid_request', 'body 必须是 JSON 对象');
       }
       const runDir = await runDirFor(config, projectId, runId);
-      return submitReview(config, runDir, reviewId);
+      return submitReview(config, runDir, reviewId, request.user?.name);
     },
   );
 

@@ -55,6 +55,40 @@ export function cliDisplayCommand(config: ConsoleConfig): string {
   return ['node', ...invocation.prefix].join(' ');
 }
 
+/**
+ * 工具面子进程环境：默认剥离 ATD_LEDGER_KEY；只有签署、覆盖和 G4 需要它。
+ */
+export function buildToolEnv(allowLedgerKey: boolean): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  if (!allowLedgerKey) {
+    delete env.ATD_LEDGER_KEY;
+  }
+  return env;
+}
+
+interface ExecToolOptions {
+  timeout?: number;
+  maxBuffer?: number;
+  env?: NodeJS.ProcessEnv;
+  allowLedgerKey?: boolean;
+}
+
+async function execTool(
+  cli: CliInvocation,
+  argv: string[],
+  options: ExecToolOptions = {},
+): Promise<{ stdout: string; stderr: string }> {
+  const env =
+    options.env ?? buildToolEnv(options.allowLedgerKey === true);
+  return execFileAsync(cli.command, [...cli.prefix, ...argv], {
+    timeout: options.timeout ?? 10_000,
+    ...(options.maxBuffer === undefined
+      ? {}
+      : { maxBuffer: options.maxBuffer }),
+    env,
+  });
+}
+
 export interface RunStatus {
   run_id: string;
   project_id: string;
@@ -131,9 +165,9 @@ export async function runSignals(
 ): Promise<RunSignalBatch> {
   const cli = cliInvocation(config);
   try {
-    const { stdout } = await execFileAsync(
-      cli.command,
-      [...cli.prefix, 'run-status-batch', '--root', config.root, '--json'],
+    const { stdout } = await execTool(
+      cli,
+      ['run-status-batch', '--root', config.root, '--json'],
       { timeout: 30_000, maxBuffer: 64 * 1024 * 1024 },
     );
     const parsed = JSON.parse(stdout) as RunSignalBatch;
@@ -158,9 +192,9 @@ export async function runStatus(
 ): Promise<RunStatus> {
   const cli = cliInvocation(config);
   try {
-    const { stdout } = await execFileAsync(
-      cli.command,
-      [...cli.prefix, 'run-status', '--run-dir', runDir, '--json'],
+    const { stdout } = await execTool(
+      cli,
+      ['run-status', '--run-dir', runDir, '--json'],
       { timeout: 10_000 },
     );
     return JSON.parse(stdout) as RunStatus;
@@ -184,16 +218,12 @@ export async function selectRules(
   const directory = await mkdtemp(join(tmpdir(), 'atd-rules-'));
   const report = join(directory, 'report.json');
   try {
-    const argv = [...cli.prefix, 'select-rules'];
+    const argv = ['select-rules'];
     for (const root of rulesRoots) {
       argv.push('--rules-root', root);
     }
     argv.push('--report', report);
-    const { stdout } = await execFileAsync(
-      cli.command,
-      argv,
-      { timeout: 10_000 },
-    );
+    const { stdout } = await execTool(cli, argv, { timeout: 10_000 });
     const selected: unknown = JSON.parse(stdout);
     return {
       selected: Array.isArray(selected) ? selected : [],
@@ -294,12 +324,10 @@ export async function listDecisions(
   status?: string,
 ): Promise<ListDecisionsResult> {
   const cli = cliInvocation(config);
-  const argv = [...cli.prefix, 'list-decisions', '--run-dir', runDir, '--json'];
+  const argv = ['list-decisions', '--run-dir', runDir, '--json'];
   if (status) argv.push('--status', status);
   try {
-    const { stdout } = await execFileAsync(cli.command, argv, {
-      timeout: 10_000,
-    });
+    const { stdout } = await execTool(cli, argv, { timeout: 10_000 });
     const parsed = parseJsonOrNull(stdout) as ListDecisionsResult | null;
     if (!parsed) {
       throw new HttpError(422, 'tool_failed', 'CLI returned non-JSON output');
@@ -332,9 +360,9 @@ export async function getDecision(
 ): Promise<DecisionRecord> {
   const cli = cliInvocation(config);
   try {
-    const { stdout } = await execFileAsync(
-      cli.command,
-      [...cli.prefix, 'get-decision', '--run-dir', runDir, '--id', id, '--json'],
+    const { stdout } = await execTool(
+      cli,
+      ['get-decision', '--run-dir', runDir, '--id', id, '--json'],
       { timeout: 10_000 },
     );
     const parsed = parseJsonOrNull(stdout) as DecisionRecord | null;
@@ -505,15 +533,14 @@ function validateReviewStatus(status: string): ReviewStatus | 'all' {
 async function runReviewCli(
   config: ConsoleConfig,
   argv: string[],
-  env?: NodeJS.ProcessEnv,
+  extraEnv?: NodeJS.ProcessEnv,
 ): Promise<unknown> {
   const cli = cliInvocation(config);
   try {
-    const { stdout } = await execFileAsync(
-      cli.command,
-      [...cli.prefix, ...argv],
-      { timeout: 10_000, ...(env ? { env } : {}) },
-    );
+    const { stdout } = await execTool(cli, argv, {
+      timeout: 10_000,
+      env: { ...buildToolEnv(false), ...(extraEnv ?? {}) },
+    });
     const parsed = parseJsonOrNull(stdout);
     if (parsed === null) {
       throw new HttpError(422, 'tool_failed', 'CLI returned non-JSON output');
@@ -643,12 +670,15 @@ export async function submitReview(
   config: ConsoleConfig,
   runDir: string,
   id: string,
+  by?: string,
 ): Promise<SubmitReviewResult> {
-  const parsed = await runReviewCli(
-    config,
-    ['submit-review', '--run-dir', runDir, '--id', id, '--json'],
-    { ...process.env, ATD_REVIEW_NOTIFY: '1' },
-  );
+  const argv = ['submit-review', '--run-dir', runDir, '--id', id, '--json'];
+  if (by !== undefined && by.trim() !== '') {
+    argv.push('--by', by);
+  }
+  const parsed = await runReviewCli(config, argv, {
+    ATD_REVIEW_NOTIFY: '1',
+  });
   if (!isRecord(parsed) || !isRecord(parsed.review)) {
     throw new HttpError(422, 'tool_failed', 'CLI returned unexpected review');
   }
@@ -656,6 +686,152 @@ export async function submitReview(
     ok: parsed.ok !== false,
     review: parsed.review as unknown as ReviewRecord,
     notified: parsed.notified === true,
+  };
+}
+
+export interface CoverageCheckResult {
+  summary: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  gaps: unknown[];
+}
+
+export interface GateCheckResult {
+  gate: string;
+  status: string;
+  blockers: string[];
+  warnings: string[];
+}
+
+export interface WaiverToolInvoker {
+  approveWaiver(
+    runDir: string,
+    inputFile: string,
+    operator: string,
+  ): Promise<{ waivers: string[] }>;
+  checkCoverage(runDir: string): Promise<CoverageCheckResult>;
+  checkGate(runDir: string, gate: 'G4'): Promise<GateCheckResult>;
+}
+
+function toolFailure(
+  error: unknown,
+  code: string,
+  fallback: string,
+): HttpError {
+  const failure = error as {
+    stdout?: string;
+    stderr?: string;
+    message?: string;
+  };
+  const parsed = parseJsonOrNull(failure.stdout);
+  if (isRecord(parsed) && typeof parsed.message === 'string') {
+    return new HttpError(422, code, parsed.message);
+  }
+  return new HttpError(
+    422,
+    code,
+    (failure.stderr || failure.message || fallback).trim(),
+  );
+}
+
+function toGateResult(value: unknown): GateCheckResult {
+  if (
+    !isRecord(value) ||
+    typeof value.gate !== 'string' ||
+    typeof value.status !== 'string'
+  ) {
+    throw new HttpError(422, 'tool_failed', 'CLI returned unexpected gate output');
+  }
+  return {
+    gate: value.gate,
+    status: value.status,
+    blockers: Array.isArray(value.blockers)
+      ? value.blockers.map(String)
+      : [],
+    warnings: Array.isArray(value.warnings)
+      ? value.warnings.map(String)
+      : [],
+  };
+}
+
+export function createWaiverToolInvoker(
+  config: ConsoleConfig,
+): WaiverToolInvoker {
+  const cli = cliInvocation(config);
+  return {
+    async approveWaiver(runDir, inputFile, operator) {
+      let stdout: string;
+      try {
+        ({ stdout } = await execTool(
+          cli,
+          [
+            'approve-waiver',
+            '--run-dir',
+            runDir,
+            '--input',
+            inputFile,
+            '--operator',
+            operator,
+            '--json',
+          ],
+          { timeout: 30_000, allowLedgerKey: true },
+        ));
+      } catch (error) {
+        throw toolFailure(error, 'sign_failed', 'approve-waiver failed');
+      }
+      const parsed = parseJsonOrNull(stdout);
+      if (!isRecord(parsed) || !Array.isArray(parsed.waivers)) {
+        throw new HttpError(
+          422,
+          'tool_failed',
+          'CLI returned unexpected waiver output',
+        );
+      }
+      return { waivers: parsed.waivers.map(String) };
+    },
+
+    async checkCoverage(runDir) {
+      let stdout: string;
+      try {
+        ({ stdout } = await execTool(
+          cli,
+          ['check-coverage', '--run-dir', runDir, '--json'],
+          { timeout: 60_000, allowLedgerKey: true },
+        ));
+      } catch (error) {
+        throw toolFailure(error, 'coverage_failed', 'check-coverage failed');
+      }
+      const parsed = parseJsonOrNull(stdout);
+      if (!isRecord(parsed)) {
+        throw new HttpError(
+          422,
+          'tool_failed',
+          'CLI returned unexpected coverage output',
+        );
+      }
+      return {
+        summary: isRecord(parsed.summary) ? parsed.summary : {},
+        metrics: isRecord(parsed.metrics) ? parsed.metrics : {},
+        gaps: Array.isArray(parsed.gaps) ? parsed.gaps : [],
+      };
+    },
+
+    async checkGate(runDir, gate) {
+      try {
+        const { stdout } = await execTool(
+          cli,
+          ['check-gate', '--gate', gate, '--run-dir', runDir],
+          { timeout: 60_000, allowLedgerKey: true },
+        );
+        return toGateResult(parseJsonOrNull(stdout));
+      } catch (error) {
+        const failure = error as { stdout?: string };
+        const parsed = parseJsonOrNull(failure.stdout);
+        if (isRecord(parsed) && typeof parsed.gate === 'string') {
+          return toGateResult(parsed);
+        }
+        throw toolFailure(error, 'gate_failed', 'check-gate failed');
+      }
+    },
   };
 }
 
@@ -725,7 +901,6 @@ export async function answerDecision(
 ): Promise<AnswerDecisionResult> {
   const cli = cliInvocation(config);
   const argv = [
-    ...cli.prefix,
     'answer-decision',
     '--run-dir',
     runDir,
@@ -742,9 +917,9 @@ export async function answerDecision(
     argv.push('--custom', body.custom);
   }
   try {
-    const { stdout } = await execFileAsync(cli.command, argv, {
+    const { stdout } = await execTool(cli, argv, {
       timeout: 10_000,
-      env: { ...process.env, ATD_DECISION_NOTIFY: '1' },
+      env: { ...buildToolEnv(false), ATD_DECISION_NOTIFY: '1' },
     });
     const parsed = parseJsonOrNull(stdout) as AnswerDecisionResult | null;
     if (!parsed) {
