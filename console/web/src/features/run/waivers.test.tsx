@@ -103,6 +103,8 @@ const view = {
     notes: ['密钥只在独立终端输入，控制台不接收、不保存、不回显。'],
     instructionsPath: '/product/.atd/projects/P1/runs/RUN-1/waiver-instructions.md',
   },
+  linkEnabled: false,
+  approval: {},
   warnings: [],
 };
 
@@ -172,6 +174,50 @@ describe('RunWaiversView', () => {
     expect(
       await screen.findByRole('button', { name: '已复制' }),
     ).toBeInTheDocument();
+  });
+
+  it('generates a waiver link and shows the approval status', async () => {
+    server.use(
+      http.post('/api/runs/P1/RUN-1/waivers/WVR-2/links', () =>
+        HttpResponse.json({
+          links: [
+            {
+              link_id: 'sha256:x',
+              url: 'https://atd.example.com/waiver/tok',
+              expires_at: '2026-12-09T00:00:00Z',
+            },
+          ],
+        }),
+      ),
+      http.get('/api/runs/P1/RUN-1/waivers', () =>
+        HttpResponse.json({
+          ...view,
+          linkEnabled: true,
+          approval: {
+            'WVR-2': {
+              status: 'none',
+              approvals: [],
+              requiredApprovers: 2,
+              activeLinkCount: 0,
+              lastError: null,
+            },
+          },
+        }),
+      ),
+    );
+    renderWithProviders(
+      <RunWaiversView projectId="P1" runId="RUN-1" />,
+    );
+    const buttons = await screen.findAllByRole('button', {
+      name: '生成审批链接',
+    });
+    fireEvent.click(buttons[0]);
+    expect(
+      await screen.findByDisplayValue(
+        'https://atd.example.com/waiver/tok',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('待审批')).toBeInTheDocument();
   });
 
   it('shows an explicit empty state when no waiver files exist', async () => {

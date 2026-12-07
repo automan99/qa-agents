@@ -6,6 +6,7 @@ import type {
   DecisionRecord,
   DirectoryListingView,
   GateView,
+  GateCheckView,
   HitlConfig,
   ProductCaseDetail,
   ProductCaseSummary,
@@ -30,6 +31,7 @@ import type {
   TestCaseView,
   TestPointView,
   TreeResponse,
+  WaiverGeneratedLinkView,
   WaiverView,
   WorkbenchView,
   WorkspaceListView,
@@ -85,6 +87,45 @@ export function getRunWaivers(
   runId: string,
 ): Promise<WaiverView> {
   return apiGet(`${runPath(projectId, runId)}/waivers`);
+}
+
+export function getWaiverLinks(
+  projectId: string,
+  runId: string,
+  waiverId: string,
+): Promise<{ links: WaiverGeneratedLinkView[] }> {
+  return apiPost(
+    `${runPath(projectId, runId)}/waivers/${encodeURIComponent(
+      waiverId,
+    )}/links`,
+    {},
+  );
+}
+
+export function resetWaiverApprovals(
+  projectId: string,
+  runId: string,
+  waiverId: string,
+): Promise<{ ok: true }> {
+  return apiPost(
+    `${runPath(projectId, runId)}/waivers/${encodeURIComponent(
+      waiverId,
+    )}/approvals/reset`,
+    {},
+  );
+}
+
+export function rerunGate(
+  projectId: string,
+  runId: string,
+  gate: 'G4',
+): Promise<GateCheckView> {
+  return apiPost(
+    `${runPath(projectId, runId)}/gates/${encodeURIComponent(
+      gate,
+    )}/run`,
+    {},
+  );
 }
 
 export function getRunOverview(

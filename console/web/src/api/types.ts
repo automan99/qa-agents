@@ -738,6 +738,27 @@ export interface WaiverSignedView {
   signedAt: string | null;
 }
 
+export interface WaiverApprovalView {
+  status: 'none' | 'partial' | 'signed' | 'error';
+  approvals: Array<{ id: string; name: string; at: string }>;
+  requiredApprovers: number;
+  activeLinkCount: number;
+  lastError: string | null;
+}
+
+export interface WaiverGeneratedLinkView {
+  link_id: string;
+  url: string;
+  expires_at: string;
+}
+
+export interface GateCheckView {
+  gate: string;
+  status: string;
+  blockers: string[];
+  warnings: string[];
+}
+
 export interface WaiverCommandView {
   cwd: string;
   runDir: string;
@@ -756,6 +777,8 @@ export interface WaiverView {
   checks: WaiverCheckView[];
   signed: WaiverSignedView;
   command: WaiverCommandView;
+  linkEnabled: boolean;
+  approval: Record<string, WaiverApprovalView>;
   warnings: string[];
 }
 
