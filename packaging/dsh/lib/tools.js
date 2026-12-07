@@ -922,6 +922,31 @@ export const TOOL_SPECS = [
     },
   },
   {
+    name: 'atd_wait_for_decisions',
+    description:
+      '等待指定的决策全部回答/取消/过期；用于创建阻塞决策后等待人工回答。',
+    parameters: {
+      run_dir: { type: 'string', required: true },
+      ids: { type: 'string', description: '逗号分隔的决策 ID' },
+      timeout: { type: 'number', description: '超时秒数，默认 3600' },
+      poll_ms: { type: 'number', description: '轮询间隔毫秒，默认 1000' },
+      json: { type: 'boolean' },
+    },
+    buildArgs(args) {
+      const argv = [
+        'wait-for-decisions',
+        '--run-dir',
+        args.run_dir,
+        '--ids',
+        args.ids,
+      ]
+      if (typeof args.timeout === 'number') argv.push('--timeout', String(args.timeout))
+      if (typeof args.poll_ms === 'number') argv.push('--poll-ms', String(args.poll_ms))
+      if (args.json === true) argv.push('--json')
+      return argv
+    },
+  },
+  {
     name: 'atd_consume_decision',
     description: '标记一条已回答决策已被会话读取。',
     parameters: {

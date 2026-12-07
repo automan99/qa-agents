@@ -33,7 +33,7 @@ dsh plugin --profile desktop add ./dist/dsh
 ## 验证状态
 
 Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
-`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 86 个工具、71 个技能
+`@deepseek-ai/dsh@0.2.2-rc.5` 和 `dsh-tools 0.0.1-rc.1` 验证：当前 registry 注册 87 个工具、71 个技能
 （28 个内置技能 + 43 个方法技能）、8 个工作流工具、2 个 pre-tool-use hook（`atd_console` 加入后需重跑宿主级 `apply()`）。由模型驱动的工作流运行和 hook
 拒绝行为仍未验证。完整复现步骤见 `evaluation/dsh-live-verification.md`。
 
@@ -64,7 +64,8 @@ Profile 组合与真实 `apply()` 已在隔离的 `DSH_HOME` 中针对
   `atd_transition_artifact`、`atd_verify_lifecycle`、`atd_recover_lifecycle`、
   `atd_migrate_run`、`atd_validate_model_output`、`atd_redact`、
   `atd_security_check`、`atd_ask_decision`、`atd_answer_decision`、
-  `atd_get_decision`、`atd_list_decisions`、`atd_consume_decision`、
+  `atd_get_decision`、`atd_list_decisions`、`atd_wait_for_decisions`、
+  `atd_consume_decision`、
   `atd_cancel_decision`、`atd_plan_incremental_automation`、
   `atd_scaffold_incremental_automation`、`atd_console`。
 - 评审与 HITL：`atd_open_review`、`atd_get_review`、`atd_list_reviews`、

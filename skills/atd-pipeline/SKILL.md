@@ -54,8 +54,16 @@ version: 1.0.0
   创建的决策和 `open-review` 打开的评审。
 - `init-run` 之前还没有运行目录，新建运行的计划确认只能留在会话；`init-run` 之后的
   阻塞确认一律使用 `ask-decision`。
-- 在会话里用文本列出问题和选项，等待用户回答，再用
-  `answer-decision --via cli` 记录；也可以由用户在控制台回答。
+- 在会话里用文本列出问题和选项，然后用宿主后台任务启动等待并结束本轮；不要轮询：
+  多个决策时先用 `list-decisions --status open --json` 收集本轮创建的全部 ID。
+  ```bash
+  node tools/atd/cli.js wait-for-decisions --run-dir <run> --ids <id1>,<id2> \
+    --timeout 3600 --json
+  ```
+  命令在指定决策全部回答/取消/过期后退出，宿主会重新调用你。用户也可能直接在会话
+  回答，此时用 `answer-decision --via cli` 记录；后台等待同样会退出。宿主不支持后台
+  任务时，请用户回答后回会话说“继续”。
+- 不要在等待期间反复调用 `list-decisions` 轮询；被唤醒后再读取状态。
 - 在阶段开始、阶段结束和收到“继续”后运行 `list-decisions --status open --json`；
   有 open 决策就先处理，answered 未消费就 `get-decision` / `consume-decision`。
 - 先答先赢：`answer-decision` 返回 `already_answered` 时使用返回的 decision，不要覆盖。

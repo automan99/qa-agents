@@ -76,8 +76,17 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" ask-decision \
   --allow-custom --blocking --dedupe-key "plan:<plan_id>" --json
 ```
 
-回答后用 `answer-decision --via cli` 记录：`proceed` 继续，`cancel` 停止且不推进 step；
-`custom` 表示用户要改意图，按新的 `--intent` / `--automation` 重跑 `plan-workflow`。
+创建决策后，用宿主后台任务等待并结束本轮：
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" wait-for-decisions \
+  --run-dir "<run_dir>" --ids "<decision_id>" --timeout 3600 --json
+```
+
+命令在决策回答/取消/过期后退出，宿主会重新调用你；不要轮询。宿主不支持后台任务时，
+让用户回答后回会话说“继续”。回答后用 `answer-decision --via cli` 记录：`proceed` 继续，
+`cancel` 停止且不推进 step；`custom` 表示用户要改意图，按新的 `--intent` /
+`--automation` 重跑 `plan-workflow`。
 
 新运行在 `init-run` 之前还没有运行目录，决策记录无处落盘：这类“建 run 前”的计划
 确认只能留在会话里，不得为此提前创建运行。`init-run` 之后的所有阻塞确认（门禁失败

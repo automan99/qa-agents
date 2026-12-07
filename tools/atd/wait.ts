@@ -1,6 +1,8 @@
-/** 只读等待运行事件或门禁状态，供本机 Agent 后台任务使用。 */
+/** 只读等待运行事件、决策或门禁状态，供本机 Agent 后台任务使用。 */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { listDecisions } from './decisions.js';
 
 export type WaitResult =
   | { status: 'matched'; event: Record<string, unknown> }
@@ -9,6 +11,72 @@ export type WaitResult =
 export type WaitGateResult =
   | { status: 'matched'; gate: Record<string, unknown> }
   | { status: 'timeout' };
+
+export type WaitDecisionsResult =
+  | {
+      status: 'resolved';
+      decisions: Array<{ decision_id: string; status: string }>;
+    }
+  | { status: 'timeout' };
+
+export interface WaitForDecisionsOptions {
+  runDir: string;
+  ids: string[];
+  timeoutMs: number;
+  pollMs?: number;
+}
+
+function readStatuses(runDir: string): Map<string, string> {
+  return new Map(
+    listDecisions(runDir, { status: 'all' }).items.map((item) => [
+      item.decision_id,
+      item.status,
+    ]),
+  );
+}
+
+function collectStatuses(
+  ids: string[],
+  statuses: Map<string, string>,
+): Array<{ decision_id: string; status: string }> {
+  return ids.map((id) => ({
+    decision_id: id,
+    status: statuses.get(id) ?? 'open',
+  }));
+}
+
+export async function waitForDecisions(
+  options: WaitForDecisionsOptions,
+): Promise<WaitDecisionsResult> {
+  const ids = [...new Set(options.ids)];
+  if (ids.length === 0) {
+    throw new Error('至少需要一个决策 ID');
+  }
+  const pollMs = options.pollMs ?? 1000;
+  const deadline = Date.now() + options.timeoutMs;
+
+  const initial = readStatuses(options.runDir);
+  const missing = ids.filter((id) => !initial.has(id));
+  if (missing.length > 0) {
+    throw new Error(`未知决策：${missing.join(', ')}`);
+  }
+
+  const resolved = (items: Array<{ status: string }>): boolean =>
+    items.every((item) => item.status !== 'open');
+  let items = collectStatuses(ids, initial);
+  if (resolved(items)) {
+    return { status: 'resolved', decisions: items };
+  }
+
+  while (Date.now() < deadline) {
+    await sleep(Math.min(pollMs, Math.max(1, deadline - Date.now())));
+    items = collectStatuses(ids, readStatuses(options.runDir));
+    if (resolved(items)) {
+      return { status: 'resolved', decisions: items };
+    }
+  }
+  return { status: 'timeout' };
+}
 
 export interface WaitForEventOptions {
   runDir: string;
