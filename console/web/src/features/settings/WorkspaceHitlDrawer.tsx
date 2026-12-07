@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getProjectHitl, setProjectHitl } from '../../api/endpoints';
+import { getWorkspaceHitl, setWorkspaceHitl } from '../../api/endpoints';
 import type { HitlConfig } from '../../api/types';
 import { Button } from '../../ui/Button';
 import { Drawer } from '../../ui/Drawer';
@@ -22,21 +22,19 @@ const DEFAULT_FORM: HitlConfig = {
   cases: true,
 };
 
-export interface ProjectHitlDrawerProps {
+export interface WorkspaceHitlDrawerProps {
   open: boolean;
   onClose: () => void;
-  projectId: string;
 }
 
-export function ProjectHitlDrawer({
+export function WorkspaceHitlDrawer({
   open,
   onClose,
-  projectId,
-}: ProjectHitlDrawerProps) {
+}: WorkspaceHitlDrawerProps) {
   const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: ['hitl', projectId],
-    queryFn: () => getProjectHitl(projectId),
+    queryKey: ['hitl'],
+    queryFn: getWorkspaceHitl,
     enabled: open,
   });
   const [form, setForm] = useState<HitlConfig>(DEFAULT_FORM);
@@ -54,27 +52,25 @@ export function ProjectHitlDrawer({
     setSaving(true);
     setError(null);
     try {
-      await setProjectHitl(projectId, { ...form });
+      await setWorkspaceHitl({ ...form });
       await queryClient.invalidateQueries({
-        queryKey: ['hitl', projectId],
+        queryKey: ['hitl'],
       });
       onClose();
     } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : '保存项目默认失败',
-      );
+      setError(caught instanceof Error ? caught.message : '保存空间默认失败');
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <Drawer open={open} onClose={onClose} title="项目默认">
+    <Drawer open={open} onClose={onClose} title="空间默认">
       {query.isPending ? (
-        <Spinner label="加载项目默认" />
+        <Spinner label="加载空间默认" />
       ) : query.isError ? (
         <p role="alert" className="text-sm text-[var(--danger)]">
-          {apiErrorMessage(query.error, '项目默认加载失败')}
+          {apiErrorMessage(query.error, '空间默认加载失败')}
         </p>
       ) : (
         <div className="space-y-4">

@@ -1,5 +1,10 @@
 # ATD 人在环评审与批注闭环设计
 
+> **配置位置已被取代（2026-12-07）**：HITL 配置已从项目维度上移到工作空间维度
+> （`<root>/config.json`），`get-hitl` / `set-hitl` 不再接受 `--project`。
+> 见 [`2026-12-07-atd-hitl-workspace-config-design.md`](2026-12-07-atd-hitl-workspace-config-design.md)。
+> 本文其余阶段映射、评审轮次与返工闭环仍然有效。
+
 日期：2026-12-05
 状态：需求方已确认（2026-12-05），已实现并合入 main（2026-12-05）
 范围：为 ATD 的首次设计（A1–A9）与变更（C1–C7）流水线增加可配置的阶段级

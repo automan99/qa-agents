@@ -36,10 +36,10 @@ node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" init-run \
 ## 人工评审（HITL）
 
 门禁通过后，若该阶段的人工评审已启用，必须停下来等待人在控制台确认。启用情况以新建运行时
-从项目配置生成的快照为准：
+从工作空间配置生成的快照为准：
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" get-hitl --root .atd --project "<project>" --json
+node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" get-hitl --root .atd --json
 ```
 
 固定映射：G1 → `requirement`（A1）、G2 → `strategy`（A3）、G3 → `test_points`（A5）、

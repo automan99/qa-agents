@@ -124,8 +124,8 @@ import {
 } from './hitl.js';
 import {
   HITL_STAGES,
-  loadProjectHitl,
-  saveProjectHitl,
+  loadWorkspaceHitl,
+  saveWorkspaceHitl,
   type HitlConfig,
   type HitlStage,
 } from './hitl_config.js';
@@ -4341,7 +4341,7 @@ function _cmd_cancel_review(args: Args): number {
 
 function _cmd_get_hitl(args: Args): number {
   try {
-    const result = loadProjectHitl(String(args.root), String(args.project));
+    const result = loadWorkspaceHitl(String(args.root));
     if (args.json) {
       console.log(pyJsonDumps(result, { indent: 2 }));
     } else {
@@ -4391,11 +4391,7 @@ function _cmd_set_hitl(args: Args): number {
     const updates: Partial<HitlConfig> = {};
     for (const stage of enable) updates[stage] = true;
     for (const stage of disable) updates[stage] = false;
-    const config = saveProjectHitl(
-      String(args.root),
-      String(args.project),
-      updates,
-    );
+    const config = saveWorkspaceHitl(String(args.root), updates);
     if (args.json) {
       console.log(pyJsonDumps({ config }, { indent: 2 }));
     } else {
@@ -5044,21 +5040,19 @@ const COMMANDS: CliCommand[] = [
   },
   {
     name: 'get-hitl',
-    help: '读取项目人工评审配置',
+    help: '读取工作空间人工评审配置',
     run: _cmd_get_hitl,
     options: [
       opt('root', { required: true }),
-      opt('project', { required: true }),
       opt('json', { kind: 'flag' }),
     ],
   },
   {
     name: 'set-hitl',
-    help: '修改项目人工评审配置',
+    help: '修改工作空间人工评审配置',
     run: _cmd_set_hitl,
     options: [
       opt('root', { required: true }),
-      opt('project', { required: true }),
       opt('enable'),
       opt('disable'),
       opt('json', { kind: 'flag' }),

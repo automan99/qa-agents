@@ -285,17 +285,18 @@ export function submitReview(
   );
 }
 
-export function getProjectHitl(
-  projectId: string,
-): Promise<{ config: HitlConfig; exists: boolean; path: string }> {
-  return apiGet(`/api/projects/${encodeURIComponent(projectId)}/hitl`);
+export function getWorkspaceHitl(): Promise<{
+  config: HitlConfig;
+  exists: boolean;
+  path: string;
+}> {
+  return apiGet('/api/hitl');
 }
 
-export function setProjectHitl(
-  projectId: string,
+export function setWorkspaceHitl(
   config: Partial<HitlConfig>,
 ): Promise<{ config: HitlConfig }> {
-  return apiPut(`/api/projects/${encodeURIComponent(projectId)}/hitl`, config);
+  return apiPut('/api/hitl', config);
 }
 
 export function getArtifacts(

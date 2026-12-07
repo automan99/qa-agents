@@ -837,14 +837,11 @@ export function createWaiverToolInvoker(
 
 export async function getHitl(
   config: ConsoleConfig,
-  projectId: string,
 ): Promise<{ config: HitlConfig; exists: boolean; path: string }> {
   const parsed = await runReviewCli(config, [
     'get-hitl',
     '--root',
     config.root,
-    '--project',
-    projectId,
     '--json',
   ]);
   if (!isRecord(parsed) || !isRecord(parsed.config)) {
@@ -859,7 +856,6 @@ export async function getHitl(
 
 export async function setHitl(
   config: ConsoleConfig,
-  projectId: string,
   body: Partial<HitlConfig>,
 ): Promise<{ config: HitlConfig }> {
   const enable: HitlStage[] = [];
@@ -876,14 +872,7 @@ export async function setHitl(
   if (enable.length === 0 && disable.length === 0) {
     throw new HttpError(400, 'invalid_request', '必须至少提供一个阶段');
   }
-  const argv = [
-    'set-hitl',
-    '--root',
-    config.root,
-    '--project',
-    projectId,
-    '--json',
-  ];
+  const argv = ['set-hitl', '--root', config.root, '--json'];
   if (enable.length > 0) argv.push('--enable', enable.join(','));
   if (disable.length > 0) argv.push('--disable', disable.join(','));
   const parsed = await runReviewCli(config, argv);

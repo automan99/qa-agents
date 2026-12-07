@@ -58,9 +58,9 @@ test('change dag uses change phases', async (t) => {
   assert.ok(!('A1' in (run['phases'] as Record<string, unknown>)));
 });
 
-function corruptProjectConfig(root: string): string {
-  const configPath = join(root, 'projects', 'P1', 'config.json');
-  mkdirSync(join(root, 'projects', 'P1'), { recursive: true });
+function corruptWorkspaceConfig(root: string): string {
+  const configPath = join(root, 'config.json');
+  mkdirSync(root, { recursive: true });
   writeFileSync(configPath, '{bad json', 'utf8');
   return configPath;
 }
@@ -68,7 +68,7 @@ function corruptProjectConfig(root: string): string {
 test('invalid hitl config leaves no run directory and can be retried', async (t) => {
   const dir = await tempDir(t);
   const root = join(dir.path, '.atd');
-  const configPath = corruptProjectConfig(root);
+  const configPath = corruptWorkspaceConfig(root);
   const doc = join(dir.path, 'prd.md');
   writeFileSync(doc, '# PRD', 'utf8');
 
@@ -83,7 +83,7 @@ test('invalid hitl config leaves no run directory and can be retried', async (t)
 test('init-run CLI reports config errors without a stack trace', async (t) => {
   const dir = await tempDir(t);
   const root = join(dir.path, '.atd');
-  corruptProjectConfig(root);
+  corruptWorkspaceConfig(root);
   const doc = join(dir.path, 'prd.md');
   writeFileSync(doc, '# PRD', 'utf8');
 

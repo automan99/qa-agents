@@ -18,7 +18,7 @@ async function hitlRun(
   writeFileSync(doc, '# PRD', 'utf8');
   const runDir = initRun(join(dir.path, '.atd'), 'P1', 'RUN-1', [doc], dag);
   const run = loadJson(join(runDir, 'run.json'));
-  run.hitl = { ...hitl, source: 'project', config_version: 1, snapshot_at: utcNow() };
+  run.hitl = { ...hitl, source: 'workspace', config_version: 1, snapshot_at: utcNow() };
   writeJsonAtomic(join(runDir, 'run.json'), run);
   return runDir;
 }
@@ -114,8 +114,6 @@ test('get/set hitl via CLI', async (t) => {
     'set-hitl',
     '--root',
     dir.path,
-    '--project',
-    'P1',
     '--enable',
     'requirement,cases',
     '--disable',
@@ -124,20 +122,26 @@ test('get/set hitl via CLI', async (t) => {
   ]);
   assert.equal(set.status, 0, set.stderr);
   const got = JSON.parse(
-    (
-      await runCli([
-        'get-hitl',
-        '--root',
-        dir.path,
-        '--project',
-        'P1',
-        '--json',
-      ])
-    ).stdout,
+    (await runCli(['get-hitl', '--root', dir.path, '--json'])).stdout,
   );
   assert.equal(got.config.requirement, true);
   assert.equal(got.config.strategy, false);
   assert.equal(got.config.cases, true);
+  assert.equal(got.path, join(dir.path, 'config.json'));
+});
+
+test('hitl CLI rejects the removed --project flag', async (t) => {
+  const dir = await tempDir(t);
+  const result = await runCli([
+    'get-hitl',
+    '--root',
+    dir.path,
+    '--project',
+    'P1',
+    '--json',
+  ]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /unrecognized arguments/);
 });
 
 test('set-hitl rejects overlapping or empty stage lists', async (t) => {
@@ -146,8 +150,6 @@ test('set-hitl rejects overlapping or empty stage lists', async (t) => {
     'set-hitl',
     '--root',
     dir.path,
-    '--project',
-    'P1',
     '--enable',
     'cases',
     '--disable',
@@ -160,8 +162,6 @@ test('set-hitl rejects overlapping or empty stage lists', async (t) => {
     'set-hitl',
     '--root',
     dir.path,
-    '--project',
-    'P1',
     '--json',
   ]);
   assert.equal(empty.status, 1);

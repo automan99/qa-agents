@@ -14,7 +14,7 @@ import type { AutomationScope } from './automation_profile.js';
 import { askDecision } from './decisions.js';
 import { runLock } from './locking.js';
 import { loadVersions } from './versions.js';
-import { ensureProjectHitlConfig } from './hitl_config.js';
+import { ensureWorkspaceHitlConfig } from './hitl_config.js';
 
 /** 运行级保障范围：contract 允许 mock/契约证据，assurance 要求真实证据。 */
 export type RunAssuranceScope = 'contract' | 'assurance';
@@ -80,7 +80,7 @@ export function initRun(
     throw fileExistsError(`运行目录已存在：${runDir}`);
   }
 
-  // 先做只读校验（文档、项目 HITL 配置），再创建运行目录；
+  // 先做只读校验（文档、空间 HITL 配置），再创建运行目录；
   // 否则非法配置会留下没有 run.json 的半创建目录，重试必然撞 EEXIST。
   const inputs: Array<Record<string, unknown>> = [];
   for (const doc of docs) {
@@ -95,7 +95,7 @@ export function initRun(
     });
   }
 
-  const hitl = ensureProjectHitlConfig(root, validatedProjectId);
+  const hitl = ensureWorkspaceHitlConfig(root);
 
   for (const subdir of ['artifacts', 'gates', 'logs', 'final', 'inputs']) {
     mkdirSync(join(runDir, subdir), { recursive: true });
@@ -128,7 +128,7 @@ export function initRun(
     coverage_profile: 'obligation-v1',
     hitl: {
       ...hitl.config,
-      source: 'project',
+      source: 'workspace',
       config_version: 1,
       snapshot_at: utcNow(),
     },

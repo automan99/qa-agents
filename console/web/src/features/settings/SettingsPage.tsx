@@ -1,10 +1,13 @@
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getAuthMe, getProductOverview, getSettings } from '../../api/endpoints';
 import { Badge } from '../../ui/Badge';
+import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { ErrorState } from '../../ui/ErrorState';
 import { PageHeader } from '../../ui/PageHeader';
 import { Spinner } from '../../ui/Spinner';
+import { WorkspaceHitlDrawer } from './WorkspaceHitlDrawer';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error && error.message
@@ -41,6 +44,7 @@ function Field({
 }
 
 export function SettingsPage() {
+  const [hitlOpen, setHitlOpen] = useState(false);
   const settings = useQuery({
     queryKey: ['settings'],
     queryFn: getSettings,
@@ -76,6 +80,17 @@ export function SettingsPage() {
         title="设置"
         description="控制台后端配置。访问令牌只显示配置状态，不会展示具体值。"
       />
+
+      <Card title="人工评审（HITL）">
+        <p className="text-sm text-[var(--text-muted)]">
+          停点策略作用于整个工作空间，保存后只影响之后新建的运行；当前运行使用创建时的快照。
+        </p>
+        <div className="mt-3">
+          <Button variant="secondary" onClick={() => setHitlOpen(true)}>
+            配置空间默认
+          </Button>
+        </div>
+      </Card>
 
       <Card title="工作区">
         <dl className="grid gap-4 sm:grid-cols-2">
@@ -196,6 +211,11 @@ export function SettingsPage() {
           <li>规则根：{data.rulesRoot ? '正常' : '缺失'}</li>
         </ul>
       </Card>
+
+      <WorkspaceHitlDrawer
+        open={hitlOpen}
+        onClose={() => setHitlOpen(false)}
+      />
     </div>
   );
 }

@@ -84,14 +84,14 @@ token 的本地 URL；`stop` 发送 SIGTERM 并清理实例文件；`status` 只
 参数覆盖）；编辑内置规则时会写入同 ID 的 `project` 作用域覆盖，内置文件不变。
 运行数据只读；受控写路径只有回答决策（`answer-decision` → `decisions/*.json`）、
 评审标记/提交（`mark-review-item` / `unmark-review-item` / `submit-review` →
-`reviews/*.json`）和项目 HITL 配置（`get-hitl` / `set-hitl` →
-`projects/<project>/config.json` 的 `hitl` 子树）。控制台不写门禁、生命周期或产物正文。
+`reviews/*.json`）和工作空间 HITL 配置（`get-hitl` / `set-hitl` →
+`<root>/config.json` 的 `hitl` 子树）。控制台不写门禁、生命周期或产物正文。
 
 ## 人在环评审（HITL）
 
-项目配置位于 `<root>/projects/<project>/config.json`，缺失时默认只有 `cases=true`。
-`init-run` 创建默认配置并快照进 `run.json.hitl`；之后修改项目配置只影响新运行。
-没有 `hitl` 快照的旧运行不做 HITL 检查。
+空间配置位于 `<root>/config.json`，缺失时默认只有 `cases=true`。
+`init-run` 创建默认配置并快照进 `run.json.hitl`；之后修改空间配置只影响新运行。
+没有 `hitl` 快照的旧运行不做 HITL 检查。已有项目配置里的 `hitl` 子树不再读取。
 
 ```json
 {

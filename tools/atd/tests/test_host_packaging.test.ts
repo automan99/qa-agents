@@ -217,9 +217,8 @@ test('DSH registry exposes review and hitl tools with argv', () => {
   for (const name of ['run_dir', 'stage']) {
     assert.equal(byName.get('atd_open_review')?.parameters[name]?.required, true, name);
   }
-  for (const name of ['root', 'project']) {
-    assert.equal(byName.get('atd_set_hitl')?.parameters[name]?.required, true, name);
-  }
+  assert.equal(byName.get('atd_set_hitl')?.parameters['root']?.required, true);
+  assert.equal(byName.get('atd_set_hitl')?.parameters.project, undefined);
   for (const name of ['run_dir', 'id', 'item', 'note']) {
     assert.equal(
       byName.get('atd_mark_review_item')?.parameters[name]?.required,
@@ -265,7 +264,6 @@ test('DSH registry exposes review and hitl tools with argv', () => {
   assert.deepEqual(
     buildArgs('atd_set_hitl', {
       root: '.atd',
-      project: 'P1',
       enable: 'requirement,cases',
       disable: 'strategy',
     }),
@@ -273,8 +271,6 @@ test('DSH registry exposes review and hitl tools with argv', () => {
       'set-hitl',
       '--root',
       '.atd',
-      '--project',
-      'P1',
       '--enable',
       'requirement,cases',
       '--disable',

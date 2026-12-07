@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.21",
+  "contract_version": "1.22",
   "tools": [
     {
       "name": "atd.init_run",
@@ -361,13 +361,13 @@
     {
       "name": "atd.get_hitl",
       "argv": ["node", "tools/atd/cli.js", "get-hitl"],
-      "inputs": ["root", "project_id"],
+      "inputs": ["root"],
       "outputs": ["hitl_config", "exists", "path"]
     },
     {
       "name": "atd.set_hitl",
       "argv": ["node", "tools/atd/cli.js", "set-hitl"],
-      "inputs": ["root", "project_id", "enable?", "disable?"],
+      "inputs": ["root", "enable?", "disable?"],
       "outputs": ["hitl_config"]
     },
     {
