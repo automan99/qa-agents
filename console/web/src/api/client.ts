@@ -68,6 +68,15 @@ function absoluteUrl(path: string): string {
   return path;
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+/** AuthGate 注册：OAuth 模式下 API 返回 401 时跳转 TP 登录。 */
+export function setUnauthorizedHandler(
+  handler: (() => void) | null,
+): void {
+  unauthorizedHandler = handler;
+}
+
 async function request<T>(
   method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
@@ -98,6 +107,9 @@ async function request<T>(
       }
     } catch {
       // Error body was not JSON; keep the HTTP status text.
+    }
+    if (response.status === 401 && unauthorizedHandler) {
+      unauthorizedHandler();
     }
     throw new ApiError(response.status, code, message);
   }

@@ -1,6 +1,7 @@
 import { apiDelete, apiGet, apiPost, apiPut } from './client';
 import type {
   ArtifactEntry,
+  AuthMeView,
   CapabilitiesView,
   DecisionRecord,
   DirectoryListingView,
@@ -321,6 +322,14 @@ export function setRuleEnabled(
 
 export function getSettings(): Promise<SettingsView> {
   return apiGet('/api/settings');
+}
+
+export function getAuthMe(): Promise<AuthMeView> {
+  return apiGet('/api/auth/me');
+}
+
+export function logout(): Promise<{ ok: true }> {
+  return apiPost('/api/auth/logout', {});
 }
 
 export function getWorkbench(): Promise<WorkbenchView> {

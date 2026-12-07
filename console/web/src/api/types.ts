@@ -375,6 +375,18 @@ export interface SettingsView {
   host: string;
   port: number;
   tokenSet: boolean;
+  authMode: 'token' | 'oauth';
+  publicUrl: string | null;
+}
+
+export interface AuthMeView {
+  authenticated: boolean;
+  authMode: 'token' | 'oauth';
+  user: {
+    id: string;
+    name: string;
+    email: string | null;
+  } | null;
 }
 
 export interface RunEvent {

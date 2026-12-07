@@ -6,6 +6,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import { bootstrapToken } from './api/client';
 import { App } from './app/App';
+import { AuthGate } from './app/AuthGate';
 import { queryClient } from './app/queryClient';
 import './styles.css';
 
@@ -20,7 +21,9 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <App />
+        <AuthGate>
+          <App />
+        </AuthGate>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,
