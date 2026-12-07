@@ -223,7 +223,11 @@ export async function waiverLinkRoutes(
       return reply.status(202).send(result);
     }
     if (result.status === 'sign_failed') {
-      return reply.status(422).send(result);
+      return reply.status(422).send({
+        ...result,
+        error: 'sign_failed',
+        message: result.error,
+      });
     }
     return result;
   });

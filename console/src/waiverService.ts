@@ -72,8 +72,8 @@ export type ApproveLinkResult =
     }
   | { status: 'sign_failed'; error: string };
 
-function lockKey(runDir: string, waiverId: string): string {
-  return `${runDir}\0${waiverId}`;
+function lockKey(runDir: string): string {
+  return runDir;
 }
 
 async function readJson(path: string): Promise<unknown | null> {
@@ -186,7 +186,7 @@ export class WaiverService {
       initial.waiver_id,
     );
     return this.lock.run(
-      lockKey(initial.run_dir, initial.waiver_id),
+      lockKey(initial.run_dir),
       async () => {
         const link = this.assertActiveLink(
           await this.links.findByToken(token),
@@ -371,7 +371,7 @@ export class WaiverService {
     waiverId: string,
     actor: WaiverServiceActor,
   ): Promise<{ links: GeneratedWaiverLink[] }> {
-    return this.lock.run(lockKey(runDir, waiverId), async () => {
+    return this.lock.run(lockKey(runDir), async () => {
       const { request, required } = await this.readRequest(
         runDir,
         waiverId,
@@ -451,7 +451,7 @@ export class WaiverService {
     waiverId: string,
     actor: WaiverServiceActor,
   ): Promise<void> {
-    await this.lock.run(lockKey(runDir, waiverId), async () => {
+    await this.lock.run(lockKey(runDir), async () => {
       const { required } = await this.readRequest(runDir, waiverId);
       await this.approvals.reset(runDir, waiverId, required);
       await this.links.revokeForWaiver(runDir, waiverId);

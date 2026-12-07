@@ -12,12 +12,14 @@ import {
 import { join } from 'node:path';
 
 import type { ConsoleConfig } from './config.js';
+import type { KeyedLock } from './keyedLock.js';
 import type { WaiverToolInvoker } from './toolPlane.js';
 import { appendWaiverAudit } from './waiverAudit.js';
 
 export interface GateWatcherOptions {
   config: ConsoleConfig;
   invoke: WaiverToolInvoker;
+  lock?: KeyedLock;
   intervalMs?: number;
   ttlMs?: number;
   now?: () => number;
@@ -104,6 +106,7 @@ async function writeAtomic(path: string, value: unknown): Promise<void> {
 export class GateWatcher {
   private readonly stateDir: string;
   private readonly invoke: WaiverToolInvoker;
+  private readonly lock?: KeyedLock;
   private readonly intervalMs: number;
   private readonly ttlMs: number;
   private readonly now: () => number;
@@ -113,6 +116,7 @@ export class GateWatcher {
   constructor(options: GateWatcherOptions) {
     this.stateDir = options.config.stateDir;
     this.invoke = options.invoke;
+    this.lock = options.lock;
     this.intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
     this.now = options.now ?? Date.now;
@@ -189,13 +193,16 @@ export class GateWatcher {
         ) {
           continue;
         }
+        const runDir = marker.run_dir;
         try {
-          await this.invoke.checkCoverage(marker.run_dir);
-          const gate = await this.invoke.checkGate(
-            marker.run_dir,
-            'G4',
-          );
-          appendWaiverAudit(marker.run_dir, {
+          const execute = async () => {
+            await this.invoke.checkCoverage(runDir);
+            return this.invoke.checkGate(runDir, 'G4');
+          };
+          const gate = this.lock
+            ? await this.lock.run(runDir, execute)
+            : await execute();
+          appendWaiverAudit(runDir, {
             action: 'gate_rechecked',
             trigger: 'a8_refreshed',
             gate: gate.gate,
@@ -215,13 +222,18 @@ export class GateWatcher {
             });
           }
         } catch (error) {
-          appendWaiverAudit(marker.run_dir, {
+          appendWaiverAudit(runDir, {
             action: 'gate_rechecked',
             trigger: 'a8_refreshed',
             status: 'error',
             result: 'error',
             error:
               error instanceof Error ? error.message : String(error),
+          });
+          // Wait for the next A8 refresh instead of retrying every tick.
+          await writeAtomic(file, {
+            ...marker,
+            baseline: current,
           });
         }
       }

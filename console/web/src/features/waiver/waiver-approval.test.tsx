@@ -47,10 +47,17 @@ function renderAt(path: string) {
 
 describe('WaiverApprovalPage', () => {
   it('shows the waiver and approves it', async () => {
+    let gets = 0;
     server.use(
-      http.get('/api/waiver-links/tok', () =>
-        HttpResponse.json(linkView()),
-      ),
+      http.get('/api/waiver-links/tok', () => {
+        gets += 1;
+        return gets === 1
+          ? HttpResponse.json(linkView())
+          : HttpResponse.json(
+              { error: 'link_used', message: '链接已使用' },
+              { status: 410 },
+            );
+      }),
       http.post('/api/waiver-links/tok/approve', () =>
         HttpResponse.json({
           status: 'signed',

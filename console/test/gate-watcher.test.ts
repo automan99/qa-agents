@@ -153,7 +153,7 @@ test('resumes from persisted markers', async (t) => {
   assert.equal(resumedSpy.state.coverageCalls.length, 1);
 });
 
-test('keeps the marker when check-coverage fails', async (t) => {
+test('keeps the marker and waits for the next A8 refresh when coverage fails', async (t) => {
   const { runDir, stateDir, watcher, state } = await fixture(t);
   await writeFile(
     join(runDir, 'artifacts', 'review-report.json'),
@@ -173,6 +173,13 @@ test('keeps the marker when check-coverage fails', async (t) => {
   );
 
   state.failCoverage = null;
+  await watcher.tick();
+  assert.equal(state.coverageCalls.length, 1);
+
+  await writeFile(
+    join(runDir, 'artifacts', 'review-report.json'),
+    '{"version":3}',
+  );
   await watcher.tick();
   assert.equal(state.coverageCalls.length, 2);
   assert.equal(

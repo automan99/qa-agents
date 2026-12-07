@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 
@@ -59,7 +59,6 @@ function ResultView({ result }: { result: ApproveLinkResult }) {
 
 export function WaiverApprovalPage() {
   const { token = '' } = useParams<{ token: string }>();
-  const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<ApproveLinkResult | null>(null);
 
@@ -67,18 +66,27 @@ export function WaiverApprovalPage() {
     queryKey: ['waiver-link', token],
     queryFn: () => getWaiverLink(token),
     enabled: token !== '',
+    refetchOnWindowFocus: false,
   });
   const approve = useMutation({
     mutationFn: () => approveWaiverLink(token),
     onSuccess: (value) => {
       setResult(value);
       setConfirming(false);
-      void queryClient.invalidateQueries({
-        queryKey: ['waiver-link', token],
-      });
     },
   });
 
+  if (result !== null) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-4 py-10 text-[var(--text)]">
+        <div className="w-full max-w-md">
+          <Card title="审批结果">
+            <ResultView result={result} />
+          </Card>
+        </div>
+      </div>
+    );
+  }
   if (query.isPending) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg)]">
@@ -257,9 +265,17 @@ export function WaiverApprovalPage() {
                   </button>
                 </div>
                 {approve.isError ? (
-                  <p role="alert" className="text-sm text-[var(--danger)]">
-                    {apiErrorMessage(approve.error, '审批提交失败')}
-                  </p>
+                  <div
+                    role="alert"
+                    className="space-y-1 text-sm text-[var(--danger)]"
+                  >
+                    <p>
+                      {apiErrorMessage(approve.error, '审批提交失败')}
+                    </p>
+                    <p className="text-[var(--text-muted)]">
+                      请联系发起人重新生成审批链接。
+                    </p>
+                  </div>
                 ) : null}
               </div>
             )}

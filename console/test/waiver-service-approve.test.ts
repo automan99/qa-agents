@@ -114,6 +114,12 @@ async function fixture(
           risk_level: 'CRITICAL',
           expires_at: expiresAt,
         },
+        {
+          waiver_id: 'WVR-3',
+          obligation_id: 'OBL-3',
+          risk_level: 'HIGH',
+          expires_at: expiresAt,
+        },
       ],
     }),
     'utf8',
@@ -289,4 +295,46 @@ test('G4 failure returns signed_gate_failed but keeps the signature', async (t) 
   assert.ok(
     existsSync(join(runDir, 'artifacts', 'coverage-waiver.json')),
   );
+});
+
+test('serializes signing across different waivers in one run', async (t) => {
+  const s = spy();
+  let active = 0;
+  let maxActive = 0;
+  const original = s.invoke.approveWaiver;
+  s.invoke.approveWaiver = async (runDir, inputFile, operator) => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    active -= 1;
+    return original(runDir, inputFile, operator);
+  };
+  const { runDir, deps } = await fixture(
+    t,
+    s.state,
+    s.invoke,
+    s.onSigned,
+  );
+  const service = new WaiverService(deps);
+  const first = await service.generateLinks(
+    runDir,
+    'P1',
+    'RUN-1',
+    'WVR-1',
+    actor(),
+  );
+  const second = await service.generateLinks(
+    runDir,
+    'P1',
+    'RUN-1',
+    'WVR-3',
+    actor(),
+  );
+  const firstToken = first.links[0].url.split('/').pop() as string;
+  const secondToken = second.links[0].url.split('/').pop() as string;
+  await Promise.all([
+    service.approveLink(firstToken, approver('李四'), META),
+    service.approveLink(secondToken, approver('王五'), META),
+  ]);
+  assert.equal(maxActive, 1);
 });

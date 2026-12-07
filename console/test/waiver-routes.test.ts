@@ -10,9 +10,12 @@ import { SessionStore } from '../src/sessions.js';
 import type { WaiverToolInvoker } from '../src/toolPlane.js';
 import { TOKEN } from './helpers.js';
 
-function fakeInvoke(): WaiverToolInvoker {
+function fakeInvoke(options: { signFail?: Error } = {}): WaiverToolInvoker {
   return {
     async approveWaiver(runDir) {
+      if (options.signFail) {
+        throw options.signFail;
+      }
       await writeFile(
         join(runDir, 'artifacts', 'coverage-waiver.json'),
         JSON.stringify({ waivers: [{ waiver_id: 'WVR-1' }] }),
@@ -165,4 +168,47 @@ test('approving the link signs the waiver', async (t) => {
   });
   assert.equal(approve.statusCode, 200, approve.body);
   assert.equal(approve.json().status, 'signed');
+});
+
+test('returns the sign failure reason in the 422 body', async (t) => {
+  const f = await fixture(t);
+  const sessions = new SessionStore();
+  const app = buildServer(
+    loadConfig({
+      root: f.root,
+      token: TOKEN,
+      authMode: 'oauth',
+      publicUrl: 'https://atd.example.com',
+      stateDir: f.stateDir,
+    }),
+    {
+      sessions,
+      waiverInvoke: fakeInvoke({
+        signFail: new Error('批准人不能同时是设计者'),
+      }),
+    },
+  );
+  const { id } = sessions.create({
+    id: 'tp-1',
+    name: '张三',
+    email: null,
+  });
+  const cookie = `atd_session=${id}`;
+  const gen = await app.inject({
+    method: 'POST',
+    url: '/api/runs/P1/RUN-1/waivers/WVR-1/links',
+    headers: { cookie, 'content-type': 'application/json' },
+    payload: {},
+  });
+  const token = gen.json().links[0].url.split('/').pop() as string;
+  const approve = await app.inject({
+    method: 'POST',
+    url: `/api/waiver-links/${token}/approve`,
+    headers: { cookie, 'content-type': 'application/json' },
+    payload: {},
+  });
+  assert.equal(approve.statusCode, 422);
+  const body = approve.json();
+  assert.equal(body.error, 'sign_failed');
+  assert.equal(body.message, '批准人不能同时是设计者');
 });

@@ -57,14 +57,19 @@ export function buildServer(
   const approvals = new WaiverApprovalStore(config.stateDir);
   const waiverInvoke =
     options.waiverInvoke ?? createWaiverToolInvoker(config);
+  const waiverLock = new KeyedLock();
   const gateWatcher =
     options.gateWatcher ??
-    new GateWatcher({ config, invoke: waiverInvoke });
+    new GateWatcher({
+      config,
+      invoke: waiverInvoke,
+      lock: waiverLock,
+    });
   const waiverService = new WaiverService({
     config,
     links,
     approvals,
-    lock: new KeyedLock(),
+    lock: waiverLock,
     invoke: waiverInvoke,
     onSigned: (runDir) => gateWatcher.register(runDir),
   });
