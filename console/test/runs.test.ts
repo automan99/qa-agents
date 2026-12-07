@@ -23,6 +23,25 @@ async function fixtureRun(): Promise<string> {
       gates: { G3: 'fail' },
     }),
   );
+  await mkdir(join(runDir, 'final'), { recursive: true });
+  await writeFile(
+    join(runDir, 'final', 'test-design-report.md'),
+    '# 测试设计报告\n',
+  );
+  const plainRunDir = join(root, 'projects', 'P1', 'runs', 'RUN-2');
+  await mkdir(plainRunDir, { recursive: true });
+  await writeFile(
+    join(plainRunDir, 'run.json'),
+    JSON.stringify({
+      run_id: 'RUN-2',
+      project_id: 'P1',
+      dag: 'first-design',
+      state: 'running',
+      created_at: '2026-12-04T09:00:00Z',
+      phases: {},
+      gates: {},
+    }),
+  );
   return root;
 }
 
@@ -33,6 +52,11 @@ test('lists runs and returns status via the tool plane', async () => {
   const list = await app.inject({ url: '/api/runs', headers: auth });
   assert.equal(list.statusCode, 200);
   assert.equal(list.json().items[0].runId, 'RUN-1');
+  assert.equal(list.json().items[0].hasReport, true);
+  const plain = list
+    .json()
+    .items.find((item: { runId: string }) => item.runId === 'RUN-2');
+  assert.equal(plain.hasReport, false);
   assert.equal(list.json().items[0].signals.failedGates, 1);
   assert.equal(list.json().items[0].signals.todoCount, 1);
   assert.equal(

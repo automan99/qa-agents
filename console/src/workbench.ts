@@ -1,5 +1,7 @@
+import { join } from 'node:path';
 import type { ConsoleConfig } from './config.js';
 import { productOverview } from './product/requirements.js';
+import { listRunReports } from './reports.js';
 import { loadRunSignals } from './runSignals.js';
 import type { RunSignalSummary } from './toolPlane.js';
 
@@ -39,6 +41,7 @@ export interface CompletedRun {
   dag: string;
   state: string;
   completedAt: string;
+  hasReport: boolean;
 }
 
 export interface HealthItem {
@@ -182,6 +185,20 @@ function completedAt(summary: RunSignalSummary): string {
   return latest;
 }
 
+async function runHasReport(
+  config: ConsoleConfig,
+  projectId: string,
+  runId: string,
+): Promise<boolean> {
+  try {
+    const runDir = join(config.root, 'projects', projectId, 'runs', runId);
+    const reports = await listRunReports(runDir);
+    return reports.some((report) => report.available);
+  } catch {
+    return false;
+  }
+}
+
 export async function workbenchView(
   config: ConsoleConfig,
 ): Promise<WorkbenchView> {
@@ -224,6 +241,11 @@ export async function workbenchView(
         dag: summary.dag,
         state: summary.state,
         completedAt: completedAt(summary),
+        hasReport: await runHasReport(
+          config,
+          summary.project_id,
+          summary.run_id,
+        ),
       });
     }
   }

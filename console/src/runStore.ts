@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { ConsoleConfig } from './config.js';
 import { HttpError } from './errors.js';
 import { assertId, safeJoin } from './paths.js';
+import { listRunReports } from './reports.js';
 import { loadRunSignals, signalsFor, type RunSignals } from './runSignals.js';
 import { runStatus, type RunStatus } from './toolPlane.js';
 
@@ -16,6 +17,7 @@ export interface RunListItem {
   updatedAt: string;
   lastEventAt: string | null;
   signals: RunSignals | null;
+  hasReport: boolean;
 }
 
 interface RawRun {
@@ -80,6 +82,7 @@ export async function listRuns(config: ConsoleConfig): Promise<RunListItem[]> {
       } catch {
         continue;
       }
+      const reports = await listRunReports(join(runsDir, run.name));
       items.push({
         projectId: raw.project_id ?? project.name,
         runId: raw.run_id ?? run.name,
@@ -89,6 +92,7 @@ export async function listRuns(config: ConsoleConfig): Promise<RunListItem[]> {
         updatedAt: updatedAt(raw),
         lastEventAt: null,
         signals: null,
+        hasReport: reports.some((report) => report.available),
       });
     }
   }
