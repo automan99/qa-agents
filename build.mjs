@@ -147,6 +147,10 @@ function renderAgent(profilePath) {
     'utf8',
   );
   const description = agent['name'] ?? agent['id'];
+  // 默认工具集只有读+写，避免代理获得未声明的能力。若某个 profile 的技能
+  // 需要更多工具（如 Glob/Grep），必须在该 profile 中显式声明 `tools`，
+  // 不能依赖这里的默认值。义务 ID、排序、去重与哈希由工具平面计算，
+  // 代理（包括独立评审员）不需要哈希工具。
   const rawTools = agent['tools'] || ['Read', 'Write'];
   const toolsLine = Array.isArray(rawTools)
     ? rawTools.join(', ')

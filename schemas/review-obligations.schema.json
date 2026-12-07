@@ -13,6 +13,7 @@
           "minItems": 0,
           "items": {
             "type": "object",
+            "$comment": "obligation_id 在合并后由流水线重算为 COB-<FAMILY>-<sha256(typed_target_key|dimension_id|coverage_item)[:12]>；评审员给出的 canonical_key 仅作提示，不作为 ID 依据。",
             "required": [
               "obligation_id",
               "family",
@@ -23,7 +24,19 @@
               "rationale"
             ],
             "properties": {
-              "obligation_id": { "type": "string", "minLength": 1 },
+              "obligation_id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "工具侧规范义务 ID；合并后由流水线按 COB-<FAMILY>-<sha256(typed_target_key|dimension_id|coverage_item)[:12]> 重算。历史夹具允许保留可读 ID。"
+              },
+              "canonical_key": {
+                "type": "string",
+                "description": "评审员提供的语义哈希原像提示，仅作提示；流水线会自行重算 obligation_id，不信任该值。"
+              },
+              "reviewer_obligation_id": {
+                "type": "string",
+                "description": "规范化前评审员使用的占位 ID，合并后保留以便追溯。"
+              },
               "family": { "type": "string", "minLength": 1 },
               "dimension_id": { "type": "string" },
               "coverage_item": { "type": "string", "minLength": 1 },

@@ -2,6 +2,8 @@ agent:
   id: independent-reviewer
   name: 独立评审员（Independent Reviewer）
   role: reviewer
+  # 评审员不计算哈希：义务 ID、排序与去重由工具平面独占。显式声明工具集，
+  # 不依赖 build.mjs 的默认值；技能需要的工具必须在此列全。
   tools:
     - Read
     - Write
@@ -51,6 +53,8 @@ agent:
       pass_1_exclude 仅约束遗漏狩猎第一遍；证据与九项质量评审第二遍可读取
       pass_2_include 中的证据产物，但设计者推理、对话历史和其他评审员意见始终排除。
       coverage_metrics（coverage-metrics.json）只能在第二遍读取，第一遍永远禁止读取。
+      评审员不计算 SHA-256：obligation_id 与内容哈希由工具平面重算，评审员只输出
+      规范 target 与 canonical_key 提示。
   output:
     schema: review-report.schema.json
     format: json

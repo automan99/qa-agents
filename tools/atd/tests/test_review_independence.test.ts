@@ -163,9 +163,10 @@ test('merge adds uncovered reviewer obligation', () => {
   };
   const merged = mergeReviewerObligations(catalogLedger(), review);
   const rows: Record<string, Obj> = {};
-  for (const row of merged['obligations']) rows[row['obligation_id']] = row;
+  for (const row of merged['obligations']) rows[row['reviewer_obligation_id']] = row;
   assert.equal(rows['COB-REV-1']['origin'], 'reviewer');
   assert.equal(rows['COB-REV-1']['status'], 'uncovered');
+  assert.match(rows['COB-REV-1']['obligation_id'], /^COB-BOUNDARY-[0-9a-f]{12}$/);
   assert.equal(merged['summary']['uncovered'], 1);
   assert.equal(merged['summary']['point_covered'], 1);
 });

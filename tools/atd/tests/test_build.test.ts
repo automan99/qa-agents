@@ -4,6 +4,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { parse as parseYaml } from 'yaml';
+
 import { repoPath, runScript, tempDir } from './helpers.js';
 
 async function build(target: string, t: { after: (fn: () => void | Promise<void>) => void }) {
@@ -41,7 +43,17 @@ test('agent tool allowlists', async (t) => {
   const out = await build('claude-code', t);
   const root = join(out, 'claude-code', 'agents');
   const reviewer = readFileSync(join(root, 'independent-reviewer.md'), 'utf8');
-  assert.ok(reviewer.includes('tools: Read, Write, Glob\n'));
+  const profile = parseYaml(
+    readFileSync(repoPath('runtime', 'profiles', 'independent-reviewer.agent.yaml'), 'utf8'),
+  ) as any;
+  const declared = (profile['agent']['tools'] as string[]).join(', ');
+  assert.ok(
+    reviewer.includes(`tools: ${declared}\n`),
+    `rendered reviewer tools line should match profile: ${declared}`,
+  );
+  // 渲染出的评审员提示词必须体现工具独占 ID 的契约，而不是自行哈希。
+  assert.ok(reviewer.includes('canonical_key'));
+  assert.ok(reviewer.includes('不计算 SHA-256'));
   const retriever = readFileSync(join(root, 'experience-retriever.md'), 'utf8');
   assert.ok(retriever.includes('Grep'));
   assert.ok(retriever.includes('Glob'));

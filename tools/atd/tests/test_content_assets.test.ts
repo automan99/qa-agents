@@ -123,6 +123,45 @@ test('risk explorer profile includes coverage ledger', () => {
   assert.ok(data['agent']['context']['include'].includes('coverage_obligation_ir'));
 });
 
+test('omission-hunt skill delegates obligation ids to the tool plane', () => {
+  const skill = readFileSync(repoPath('skills/omission-hunt/SKILL.md'), 'utf8');
+  // 评审员不再被要求自行计算哈希/ID。
+  assert.ok(!skill.includes('由评审员按与工具相同的稳定公式'));
+  assert.ok(!skill.includes('由稳定公式计算'));
+  // 明确说明评审员不哈希、工具重算并去重。
+  assert.ok(skill.includes('不计算 SHA-256'));
+  assert.ok(skill.includes('工具平面独占'));
+  assert.ok(skill.includes('canonical_key'));
+  assert.ok(skill.includes('占位'));
+  // 规范 target 形状已写入文档。
+  for (const shape of [
+    '"type":"requirement"',
+    '"type":"acceptance_criterion"',
+    '"type":"business_rule"',
+    '"type":"decision"',
+    '"type":"permission"',
+    '"type":"state"',
+    '"type":"data"',
+    '"type":"interface"',
+  ]) {
+    assert.ok(skill.includes(shape), shape);
+  }
+  // 示例不再暗示评审员必须产出真实的 12 位哈希摘要。
+  assert.doesNotMatch(skill, /"obligation_id":\s*"COB-[A-Z]+-[0-9a-f]{12}"/);
+});
+
+test('independent reviewer prompt documents tool-owned ids', () => {
+  const prompt = readFileSync(
+    repoPath('runtime/prompts/independent-reviewer.md'),
+    'utf8',
+  );
+  assert.ok(!prompt.includes('按稳定公式自行计算'));
+  assert.ok(prompt.includes('不计算 SHA-256'));
+  assert.ok(prompt.includes('canonical_key'));
+  assert.ok(prompt.includes('"type":"permission"'));
+  assert.ok(prompt.includes('"type":"state"'));
+});
+
 test('document assembler uses real coverage keys', () => {
   const data = loadYaml(
     repoPath('runtime/profiles/document-assembler.agent.yaml'),

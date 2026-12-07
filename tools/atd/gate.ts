@@ -941,6 +941,9 @@ function _checkG4(artifacts: Obj): [string[], string[]] {
     const byId = context['by_id'] as Record<string, Obj>;
     const dispositions = _dispositions(artifacts);
 
+    // 已因覆盖状态（stale/uncovered/pending/N/A/waived 等）被阻塞的义务 ID。
+    // 这些 ID 不再重复输出泛化的“评审员义务未处置”，避免同一 ID 跨类别计数。
+    const statusBlocked = new Set<string>();
     for (const obligation of reconciled) {
       const obligationId = _obligationId(obligation);
       const risk = String(
@@ -951,15 +954,18 @@ function _checkG4(artifacts: Obj): [string[], string[]] {
         blockers.push(
           `${obligationId}：义务为 stale，需重新派生或重新验证`,
         );
+        statusBlocked.add(obligationId);
         continue;
       }
       if (status === 'uncovered') {
         blockers.push(`${obligationId}：义务仍未覆盖`);
+        statusBlocked.add(obligationId);
         continue;
       }
       if (status === 'pending') {
         if (_HIGH_RISK.has(risk)) {
           blockers.push(`${obligationId}：${risk} 义务不得停留在 pending`);
+          statusBlocked.add(obligationId);
         } else {
           warnings.push(
             `${obligationId}：${risk} 义务 pending，记录为残余风险`,
@@ -970,6 +976,7 @@ function _checkG4(artifacts: Obj): [string[], string[]] {
           `${obligationId}：${risk || 'UNKNOWN'} 义务只有点级覆盖，` +
             '缺少用例证据',
         );
+        statusBlocked.add(obligationId);
       } else if (
         status === 'not_applicable' ||
         status === 'not_applicable_proposed'
@@ -980,15 +987,18 @@ function _checkG4(artifacts: Obj): [string[], string[]] {
             blockers.push(
               `${obligationId}：${risk} N/A 缺少经验证的人工豁免`,
             );
+            statusBlocked.add(obligationId);
           }
         } else if (!_dispositionConfirmed(disposition)) {
           blockers.push(
             `${obligationId}：N/A 缺少评审员确认的处置理由`,
           );
+          statusBlocked.add(obligationId);
         }
       } else if (status === 'waived') {
         if (!(obligationId in validByObligation)) {
           blockers.push(`${obligationId}：waived 义务缺少经验证的豁免`);
+          statusBlocked.add(obligationId);
         }
       }
     }
@@ -1013,6 +1023,10 @@ function _checkG4(artifacts: Obj): [string[], string[]] {
     }
 
     // 评审员第一遍义务必须全部合并并有终态处置。
+    // 评审产物行与台账 reviewer 义务按 obligation_id 取并集：同一未处置
+    // 义务只产生一条阻塞，避免 G4 阻塞计数重复；台账中缺失的 ID 仍单独报告。
+    // 若该 ID 已被更具体的覆盖状态阻塞（pending/uncovered/N/A 等），则不再
+    // 追加泛化的“评审员义务未处置”，保证每个 ID 只计一次。
     const reviewerSeen = new Set<string>();
     for (const row of _reviewRows(artifacts)) {
       const obligationId = _orUnknown(row['obligation_id']);
@@ -1021,7 +1035,10 @@ function _checkG4(artifacts: Obj): [string[], string[]] {
       const obligation = byId[obligationId];
       if (obligation === undefined) {
         blockers.push(`${obligationId}：评审员义务未合并入台账`);
-      } else if (!_TERMINAL_STATUSES.has(obligation['status'])) {
+      } else if (
+        !_TERMINAL_STATUSES.has(obligation['status']) &&
+        !statusBlocked.has(obligationId)
+      ) {
         blockers.push(
           `${obligationId}：评审员义务未处置` +
             `（status=${pyRepr(obligation['status'])}）`,
@@ -1035,9 +1052,15 @@ function _checkG4(artifacts: Obj): [string[], string[]] {
       ) {
         continue;
       }
-      if (!_TERMINAL_STATUSES.has(obligation['status'])) {
+      const obligationId = _obligationId(obligation);
+      if (reviewerSeen.has(obligationId)) continue;
+      reviewerSeen.add(obligationId);
+      if (
+        !_TERMINAL_STATUSES.has(obligation['status']) &&
+        !statusBlocked.has(obligationId)
+      ) {
         blockers.push(
-          `${_obligationId(obligation)}：评审员义务未处置` +
+          `${obligationId}：评审员义务未处置` +
             `（status=${pyRepr(obligation['status'])}）`,
         );
       }
