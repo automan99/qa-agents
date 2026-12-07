@@ -1114,6 +1114,13 @@ function _checkG2(artifacts: Obj): [string[], string[]] {
 }
 
 // 方法名 → family 的确定性映射，用于 G2 的方法-维度覆盖检查。
+// 策略里的 test_dimensions/coverage_targets 可能写成 `family/维度` 标签；
+// 这里统一取 `/` 前的 family ID，避免词汇漂移把合法策略判失败。
+function _familyId(label: string): string {
+  const slash = label.indexOf('/');
+  return (slash >= 0 ? label.slice(0, slash) : label).trim();
+}
+
 const _FAMILY_METHODS: Record<string, Set<string>> = {
   boundary: new Set(['boundary-value', 'out-of-range']),
   functional: new Set([
@@ -1190,9 +1197,11 @@ function _strategyCoverageBlockers(artifacts: Obj, strategy: Obj): string[] {
       'tiers',
     ]);
     const found = new Set(
-      Object.keys(targets).filter((key) => !scalarKeys.has(key)),
+      Object.keys(targets)
+        .filter((key) => !scalarKeys.has(key))
+        .map(_familyId),
     );
-    for (const key of Object.keys(nested)) found.add(key);
+    for (const key of Object.keys(nested)) found.add(_familyId(key));
     return found;
   };
 
@@ -1201,8 +1210,10 @@ function _strategyCoverageBlockers(artifacts: Obj, strategy: Obj): string[] {
   for (const method of Array.isArray(strategy['methods'])
     ? strategy['methods']
     : []) {
-    if (isDict(method) && _truthy(method['name'])) {
-      methodNames.add(pyStr(method['name']));
+    if (!isDict(method)) continue;
+    // 策略可以用 id 承载 catalog 方法 ID、name 承载显示名。
+    for (const key of ['id', 'name']) {
+      if (_truthy(method[key])) methodNames.add(pyStr(method[key]));
     }
   }
   const testDimensions = (
@@ -1213,7 +1224,9 @@ function _strategyCoverageBlockers(artifacts: Obj, strategy: Obj): string[] {
     (item: unknown): item is string =>
       typeof item === 'string' && Boolean(item),
   );
-  for (const family of testDimensions) {
+  for (const rawDimension of testDimensions) {
+    const family = _familyId(rawDimension);
+    if (!family) continue;
     if (!familiesDeclared.has(family)) {
       blockers.push(
         `策略：family ${family} 未在 coverage_targets 声明目标`,
@@ -1263,44 +1276,48 @@ function _checkG3(artifacts: Obj): [string[], string[]] {
     }
   }
 
-  for (const requirement of requirements) {
-    const requirementId = requirement['id'];
-    if (!requirementId) {
-      blockers.push('存在缺少 id 的需求');
-      continue;
-    }
-    const linked = pointsByRequirement[String(requirementId)] ?? [];
+  // Legacy profile：按需求维度的合法性检查。obligation-v1 下覆盖义务台账才是
+  // 唯一覆盖来源，分片设计也以义务为单位；再用需求维度类别做门槛会与台账冲突。
+  if (!_coverageActive(artifacts)) {
+    for (const requirement of requirements) {
+      const requirementId = requirement['id'];
+      if (!requirementId) {
+        blockers.push('存在缺少 id 的需求');
+        continue;
+      }
+      const linked = pointsByRequirement[String(requirementId)] ?? [];
 
-    if (requirement['priority'] === 'P0' && linked.length === 0) {
-      blockers.push(`${requirementId}：P0 需求没有测试点`);
-    }
+      if (requirement['priority'] === 'P0' && linked.length === 0) {
+        blockers.push(`${requirementId}：P0 需求没有测试点`);
+      }
 
-    if (
-      _truthy(requirement['boundaries']) &&
-      !linked.some((point) => point['category'] === 'boundary')
-    ) {
-      blockers.push(`${requirementId}：边界条件没有边界测试点`);
-    }
+      if (
+        _truthy(requirement['boundaries']) &&
+        !linked.some((point) => point['category'] === 'boundary')
+      ) {
+        blockers.push(`${requirementId}：边界条件没有边界测试点`);
+      }
 
-    if (
-      _truthy(requirement['roles']) &&
-      !linked.some((point) => point['category'] === 'permission')
-    ) {
-      blockers.push(`${requirementId}：角色/权限没有权限测试点`);
-    }
+      if (
+        _truthy(requirement['roles']) &&
+        !linked.some((point) => point['category'] === 'permission')
+      ) {
+        blockers.push(`${requirementId}：角色/权限没有权限测试点`);
+      }
 
-    if (
-      _truthy(requirement['exceptions']) &&
-      !linked.some((point) => point['category'] === 'exception')
-    ) {
-      blockers.push(`${requirementId}：异常路径没有异常测试点`);
-    }
+      if (
+        _truthy(requirement['exceptions']) &&
+        !linked.some((point) => point['category'] === 'exception')
+      ) {
+        blockers.push(`${requirementId}：异常路径没有异常测试点`);
+      }
 
-    if (
-      _truthy(requirement['states']) &&
-      !linked.some((point) => point['category'] === 'state')
-    ) {
-      blockers.push(`${requirementId}：状态变化没有状态测试点`);
+      if (
+        _truthy(requirement['states']) &&
+        !linked.some((point) => point['category'] === 'state')
+      ) {
+        blockers.push(`${requirementId}：状态变化没有状态测试点`);
+      }
     }
   }
 

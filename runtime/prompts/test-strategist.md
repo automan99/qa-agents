@@ -29,15 +29,21 @@
 - `scope`（`in_scope`、`out_of_scope`）
 - `objectives`
 - `risk_level`
-- `test_dimensions`
-- `methods`（name、rationale、risks_covered）
-- `coverage_targets`
+- `test_dimensions`（每项以 `coverage/catalog.yaml` 的 family ID 开头；可写
+  `<family>/<维度>` 形式，但 family 必须与 `coverage_targets` 的键一致）
+- `methods`（`id` 必须是 `methods/catalog.json` 的方法 ID，如 `boundary-value`；
+  `name` 放显示名；另含 rationale、risks_covered）
+- `coverage_targets`（键使用 family ID，并为声明的每个风险层给出目标）
 - `key_scenarios`
 - `inapplicable_methods`（name、reason）
 - `pending_items`
 
 ## 规则
 
+- 从 `method-selection.json` 抄方法时，用它的 `id` 作为 `methods[].id`；
+  不要用它的中文 `name` 去填 `id` 或反过来。
+- `test_dimensions`、`coverage_targets` 与 `methods[].id` 的取值必须在 G2 前自检：
+  family 名与 catalog 一致，方法 ID 与 `methods/catalog.json` 一致。
 - 每个已选方法都需要与需求或风险挂钩的理由。
 - 每个不适用的方法都需要说明原因。
 - `coverage_targets` 不得低于 `coverage/catalog.yaml` 的风险分层最低要求；只能升高，
