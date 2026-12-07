@@ -67,6 +67,14 @@ function RunRow({
         >
           {item.runId}
         </Link>
+        {item.hasReport ? (
+          <Link
+            to={`${runDetailPath(item)}/report`}
+            className="ml-2 whitespace-nowrap text-[11px] text-[var(--accent)] hover:underline"
+          >
+            报告
+          </Link>
+        ) : null}
         <div className="mt-0.5 text-[10.5px] text-[var(--text-faint)]">
           {item.dag || '—'}
         </div>

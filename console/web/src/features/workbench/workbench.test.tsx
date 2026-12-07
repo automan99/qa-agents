@@ -70,6 +70,7 @@ const VIEW = {
       dag: 'change',
       state: 'passed',
       completedAt: '2026-12-04T10:00:00Z',
+      hasReport: true,
     },
   ],
   health: {
@@ -131,6 +132,17 @@ describe('WorkbenchPage', () => {
     expect(screen.getByText('RUN-2')).toBeInTheDocument();
     expect(screen.getByText('2 个需求缺少设计文档')).toBeInTheDocument();
     expect(screen.getByText('1 个脚本未关联用例')).toBeInTheDocument();
+  });
+
+  it('links a completed run with a report to its report view', async () => {
+    server.use(http.get('/api/workbench', () => HttpResponse.json(VIEW)));
+    renderPage();
+
+    expect(await screen.findByText('RUN-2')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '报告' })).toHaveAttribute(
+      'href',
+      '/runs/P2/RUN-2/report',
+    );
   });
 
   it('navigates a gate item to the run stage view', async () => {

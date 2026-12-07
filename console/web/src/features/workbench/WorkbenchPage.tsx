@@ -339,12 +339,14 @@ export function WorkbenchPage() {
               <EmptyRow>暂无已完成的运行</EmptyRow>
             ) : (
               data.completed.map((run) => (
-                <Link
+                <div
                   key={`${run.projectId}/${run.runId}`}
-                  to={runHref(run.projectId, run.runId)}
                   className="flex items-center gap-3 border-b border-[var(--border)] px-[18px] py-3 transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]"
                 >
-                  <div className="min-w-0 flex-1">
+                  <Link
+                    to={runHref(run.projectId, run.runId)}
+                    className="min-w-0 flex-1"
+                  >
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-[11.5px] font-medium">
                         {run.runId}
@@ -355,14 +357,22 @@ export function WorkbenchPage() {
                       {run.projectId} · {run.dag} ·{' '}
                       {formatRelative(run.completedAt)}
                     </div>
-                  </div>
+                  </Link>
+                  {run.hasReport ? (
+                    <Link
+                      to={`${runHref(run.projectId, run.runId)}/report`}
+                      className="shrink-0 whitespace-nowrap text-[11px] font-medium text-[var(--accent)] hover:underline"
+                    >
+                      报告
+                    </Link>
+                  ) : null}
                   <ArrowRight
                     aria-hidden="true"
                     size={14}
                     strokeWidth={1.8}
                     className="shrink-0 text-[var(--text-faint)]"
                   />
-                </Link>
+                </div>
               ))
             )}
           </Section>
