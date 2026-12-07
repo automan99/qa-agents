@@ -670,7 +670,12 @@ export function _exception_instances(
           family: 'exception',
           dimension,
           coverageItem: item['id'],
-          target: { type: 'requirement', id: reqId, exception: text },
+          target: {
+            type: 'requirement',
+            id: reqId,
+            requirement_ids: [reqId],
+            exception: text,
+          },
           sourceRefs: pyOr(requirement['source_refs'], []),
           status,
           question: status === 'pending' ? question : null,
@@ -712,12 +717,22 @@ export function _exception_instances(
       }
 
       const selected = itemsForTier(target).filter((item) => item['id'] !== null && item['id'] !== undefined);
+      const ruleRequirementIds = _requirement_ids_of(rule);
       for (const item of selected) {
+        const obligationTarget: Obj = {
+          type: 'business_rule',
+          id: ruleId,
+          condition: 0,
+          exception: text,
+        };
+        if (ruleRequirementIds.length > 0) {
+          obligationTarget['requirement_ids'] = [...ruleRequirementIds];
+        }
         obligations.push(_make_raw({
           family: 'exception',
           dimension,
           coverageItem: item['id'],
-          target: { type: 'business_rule', id: ruleId, condition: 0, exception: text },
+          target: obligationTarget,
           sourceRefs: pyOr(rule['source_refs'], []),
           status,
           question: status === 'pending' ? question : null,

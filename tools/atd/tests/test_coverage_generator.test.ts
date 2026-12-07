@@ -1179,3 +1179,46 @@ test('deprecated sources are recorded during derivation', () => {
     false,
   );
 });
+
+test('model related_requirements link obligations to requirement tier', () => {
+  const artifacts = {
+    requirement_ir: { requirements: [tierRequirement('REQ-1', 'P0')] },
+    test_model_ir: { models: [{
+      id: 'TM-STATE-RELATED', type: 'state_transition',
+      description: 'related requirements alias',
+      related_requirements: ['REQ-1'],
+      states: ['NEW', 'PAID'],
+      transitions: [{
+        from_state: 'NEW', event: 'PAY', to_state: 'PAID',
+      }],
+    }] },
+  };
+  const state = derive_obligations(artifacts, CATALOG)
+    .filter((o) => o['family'] === 'state');
+  assert.ok(state.length > 0);
+  for (const obligation of state) {
+    assert.deepEqual(obligation['target']['requirement_ids'], ['REQ-1']);
+    assert.equal(obligation['risk_level'], 'CRITICAL');
+  }
+});
+
+test('exception obligations from business rules carry requirement ids', () => {
+  const artifacts = {
+    requirement_ir: { requirements: [tierRequirement('REQ-1', 'P0')] },
+    business_rule_ir: { rules: [{
+      id: 'BR-1',
+      content: 'rule',
+      requirement_ids: ['REQ-1'],
+      conditions: ['condition'],
+      exceptions: ['操作超时'],
+      source_refs: SOURCE,
+      status: 'active',
+    }] },
+  };
+  const exceptions = derive_obligations(artifacts, CATALOG)
+    .filter((o) => o['family'] === 'exception');
+  assert.ok(exceptions.length > 0);
+  for (const obligation of exceptions) {
+    assert.deepEqual(obligation['target']['requirement_ids'], ['REQ-1']);
+  }
+});

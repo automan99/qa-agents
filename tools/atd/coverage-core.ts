@@ -697,8 +697,12 @@ export function _eligible(items: Iterable<any>): Obj[] {
 export function _requirement_ids_of(source: any, options: { includeSelf?: boolean } = {}): string[] {
   if (!isDict(source)) return [];
   const ids: string[] = [];
-  for (const item of pyIter(pyOr(source['requirement_ids'], []))) {
-    if (typeof item === 'string' && item) ids.push(item);
+  // 模型产物按 schema 使用 related_requirements；义务台账使用 requirement_ids。
+  // 两者是同一语义，必须都识别，否则模型推导的义务会丢失需求追溯与风险分层。
+  for (const key of ['requirement_ids', 'related_requirements']) {
+    for (const item of pyIter(pyOr(source[key], []))) {
+      if (typeof item === 'string' && item) ids.push(item);
+    }
   }
   const requirementId = source['requirement_id'];
   if (typeof requirementId === 'string' && requirementId) ids.push(requirementId);

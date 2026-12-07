@@ -904,3 +904,79 @@ test('covered obligation supersedes lingering waiver', () => {
   );
   assert.equal(result['status'], 'pass', result['blockers']);
 });
+
+function g2Strategy(overrides: Obj = {}): Obj {
+  return {
+    strategy_id: 'STR-G2',
+    scope: { in_scope: ['login'], out_of_scope: [] },
+    objectives: ['verify lockout threshold'],
+    risk_level: 'HIGH',
+    test_dimensions: ['boundary'],
+    methods: [{
+      id: 'boundary-value',
+      name: '边界值分析',
+      rationale: 'threshold boundaries',
+      risks_covered: ['off-by-one'],
+    }],
+    coverage_targets: {
+      boundary: { CRITICAL: 'all', HIGH: 'all', MEDIUM: 'all', LOW: 'core' },
+    },
+    key_scenarios: ['5th failure locks'],
+    inapplicable_methods: [],
+    pending_items: [],
+    ...overrides,
+  };
+}
+
+test('G2 resolves strategy methods by catalog id when name is display', () => {
+  const data = {
+    run: { coverage_profile: 'obligation-v1' },
+    strategy_ir: g2Strategy(),
+  };
+  const result = check_gate('G2', data);
+  assert.equal(result['status'], 'pass', JSON.stringify(result['blockers']));
+});
+
+test('G2 resolves family/dimension test dimension labels', () => {
+  const data = {
+    run: { coverage_profile: 'obligation-v1' },
+    strategy_ir: g2Strategy({ test_dimensions: ['boundary/threshold'] }),
+  };
+  const result = check_gate('G2', data);
+  assert.equal(result['status'], 'pass', JSON.stringify(result['blockers']));
+});
+
+test('obligation profile uses ledger instead of legacy per-requirement categories', () => {
+  const data = profile(artifacts('covered'));
+  const requirement = data['requirement_ir']['requirements'][0];
+  requirement['roles'] = ['admin'];
+  requirement['exceptions'] = ['操作超时'];
+  requirement['states'] = ['locked'];
+  requirement['boundaries'] = [{ field: 'amount', min: 1 }];
+  const result = check_gate('G3', data);
+  assert.equal(result['status'], 'pass', JSON.stringify(result['blockers']));
+});
+
+test('legacy profile still requires per-requirement categories', () => {
+  const data = artifacts('covered');
+  data['run'] = { coverage_profile: 'legacy' };
+  const requirement = data['requirement_ir']['requirements'][0];
+  requirement['roles'] = ['admin'];
+  requirement['exceptions'] = ['操作超时'];
+  requirement['states'] = ['locked'];
+  requirement['boundaries'] = [{ field: 'amount', min: 1 }];
+  const result = check_gate('G3', data);
+  assert.equal(result['status'], 'fail');
+  const blockers = result['blockers'] as string[];
+  for (const expected of [
+    '角色/权限没有权限测试点',
+    '异常路径没有异常测试点',
+    '状态变化没有状态测试点',
+    '边界条件没有边界测试点',
+  ]) {
+    assert.ok(
+      blockers.some((blocker) => blocker.includes(expected)),
+      expected,
+    );
+  }
+});

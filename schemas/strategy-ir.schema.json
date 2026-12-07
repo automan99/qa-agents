@@ -46,7 +46,16 @@
             "type": "object",
             "required": ["name", "rationale", "risks_covered"],
             "properties": {
-              "name": { "type": "string", "minLength": 1 },
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "方法目录（methods/catalog.json）中的稳定方法 ID，如 boundary-value。"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "方法的显示名；G2 同时识别 id 与 name，但优先推荐用 id 承载方法目录 ID。"
+              },
               "rationale": { "type": "string", "minLength": 1 },
               "risks_covered": {
                 "type": "array",

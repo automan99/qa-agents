@@ -40,11 +40,13 @@ coverage_targets:
   state:      {CRITICAL: all, HIGH: all, MEDIUM: core, LOW: representative}
   permission: {CRITICAL: all, HIGH: all, MEDIUM: core, LOW: representative}
   interface:  {CRITICAL: all, HIGH: all, MEDIUM: core, LOW: representative}
-  nfr:        {CRITICAL: pairwise, HIGH: pairwise, MEDIUM: representative}
+  quality:    {CRITICAL: pairwise, HIGH: pairwise, MEDIUM: representative}
 ```
 
 `all` 表示目录该 tier 的全部必需项；`core`、`representative` 必须在策略中定义口径，
-且不能低于目录 `risk_tiers` 的最低要求。
+且不能低于目录 `risk_tiers` 的最低要求。`coverage_targets` 的键与 `test_dimensions`
+的 family 部分必须使用 `coverage/catalog.yaml` 的 family ID；方法用 `id`
+承载 `methods/catalog.json` 的方法 ID，`name` 只放显示名。
 
 ## 方法-义务映射
 
