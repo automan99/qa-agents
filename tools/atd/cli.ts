@@ -606,7 +606,9 @@ function _cmd_approve_waiver(args: Args): number {
   const run = _load_run_json(runDir);
   const runId = pyStr(pyOr(run['run_id'], 'RUN'));
   const operator =
-    process.env.USER || process.env.USERNAME || 'operator';
+    args.operator !== undefined
+      ? String(args.operator)
+      : process.env.USER || process.env.USERNAME || 'operator';
 
   const existingArtifact = artifacts['coverage_waiver'];
   const existingWaivers: Obj[] = isDict(existingArtifact)
@@ -4434,6 +4436,7 @@ const COMMANDS: CliCommand[] = [
       opt('run-dir', { required: true }),
       opt('input', { required: true }),
       opt('out'),
+      opt('operator'),
       opt('json', { kind: 'flag' }),
     ],
   },
