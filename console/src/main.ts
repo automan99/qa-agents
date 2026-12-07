@@ -40,7 +40,10 @@ if (args.writeInstance) {
 }
 
 console.log(
-  `ATD console listening on http://${config.host}:${port}/`,
+  `ATD console listening on http://${config.host}:${port}/ ` +
+    `(auth: ${config.authMode}` +
+    (config.publicUrl ? `, public: ${config.publicUrl}` : '') +
+    ')',
 );
 
 let shuttingDown = false;

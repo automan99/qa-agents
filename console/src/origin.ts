@@ -2,9 +2,18 @@ import type { FastifyRequest } from 'fastify';
 import type { ConsoleConfig } from './config.js';
 import { HttpError } from './errors.js';
 
+function firstHeader(value: string | string[] | undefined): string | null {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const first = raw.split(',')[0]?.trim();
+  return first ? first : null;
+}
+
 export function assertJsonWrite(
   request: FastifyRequest,
-  _config: ConsoleConfig,
+  config: ConsoleConfig,
 ): void {
   const contentType = String(
     request.headers['content-type'] ?? '',
@@ -30,6 +39,20 @@ export function assertJsonWrite(
     const port = colon === -1 ? '80' : host.slice(colon + 1);
     allowed.add(`http://localhost:${port}`);
     allowed.add(`http://127.0.0.1:${port}`);
+  }
+  if (config.publicUrl) {
+    try {
+      allowed.add(new URL(config.publicUrl).origin);
+    } catch {
+      // Invalid public URLs are rejected at config load; keep the guard safe.
+    }
+  }
+  if (config.trustProxy) {
+    const proto = firstHeader(request.headers['x-forwarded-proto']);
+    const forwardedHost = firstHeader(request.headers['x-forwarded-host']);
+    if (proto && forwardedHost) {
+      allowed.add(`${proto}://${forwardedHost}`);
+    }
   }
   const devOrigin = process.env.ATD_CONSOLE_DEV_ORIGIN;
   if (devOrigin) {
