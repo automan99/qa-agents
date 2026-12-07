@@ -759,6 +759,65 @@ export interface GateCheckView {
   warnings: string[];
 }
 
+export interface WaiverLinkRequestView {
+  waiver_id?: string;
+  obligation_id?: string;
+  risk_level?: string;
+  reason_code?: string;
+  rationale?: string;
+  residual_risk?: string;
+  residual_risk_owner?: string;
+  compensating_verification?: Array<{
+    type?: string;
+    description?: string;
+    evidence_ref?: string;
+    schedule?: string;
+  }>;
+  remediation_plan?: {
+    description?: string;
+    target_date?: string;
+  } | null;
+  expires_at?: string;
+  [key: string]: unknown;
+}
+
+export interface WaiverLinkView {
+  link: {
+    link_id: string;
+    waiver_id: string;
+    expires_at: string;
+    status: string;
+  };
+  waiver: WaiverLinkRequestView;
+  approvals: Array<{ id: string; name: string; at: string }>;
+  requiredApprovers: number;
+  canApprove: boolean;
+  status: string;
+}
+
+export type ApproveLinkResult =
+  | {
+      status: 'pending_approval';
+      approvals: Array<{ id: string; name: string; at: string }>;
+      required_approvers: number;
+    }
+  | {
+      status: 'signed';
+      waiver_id: string;
+      gate: GateCheckView;
+    }
+  | {
+      status: 'signed_gate_failed';
+      waiver_id: string;
+      gate: GateCheckView;
+    }
+  | {
+      status: 'signed_coverage_failed';
+      waiver_id: string;
+      coverage_error: string;
+    }
+  | { status: 'sign_failed'; error: string };
+
 export interface WaiverCommandView {
   cwd: string;
   runDir: string;

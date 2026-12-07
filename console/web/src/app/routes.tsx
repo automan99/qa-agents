@@ -8,6 +8,7 @@ import {
   SkillsCatalogPage,
 } from '../features/assets';
 import { SettingsPage } from '../features/settings';
+import { WaiverApprovalPage } from '../features/waiver/WaiverApprovalPage';
 import { WorkbenchPage } from '../features/workbench';
 import { EmptyState } from '../ui/EmptyState';
 
@@ -35,6 +36,7 @@ export function AppRoutes() {
       <Route path="/skills" element={<SkillsCatalogPage />} />
       <Route path="/rules" element={<RulesPage />} />
       <Route path="/settings" element={<SettingsPage />} />
+      <Route path="/waiver/:token" element={<WaiverApprovalPage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );

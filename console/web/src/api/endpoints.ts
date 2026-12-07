@@ -32,6 +32,8 @@ import type {
   TestPointView,
   TreeResponse,
   WaiverGeneratedLinkView,
+  WaiverLinkView,
+  ApproveLinkResult,
   WaiverView,
   WorkbenchView,
   WorkspaceListView,
@@ -124,6 +126,19 @@ export function rerunGate(
     `${runPath(projectId, runId)}/gates/${encodeURIComponent(
       gate,
     )}/run`,
+    {},
+  );
+}
+
+export function getWaiverLink(token: string): Promise<WaiverLinkView> {
+  return apiGet(`/api/waiver-links/${encodeURIComponent(token)}`);
+}
+
+export function approveWaiverLink(
+  token: string,
+): Promise<ApproveLinkResult> {
+  return apiPost(
+    `/api/waiver-links/${encodeURIComponent(token)}/approve`,
     {},
   );
 }
