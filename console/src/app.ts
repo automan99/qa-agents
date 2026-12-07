@@ -21,10 +21,12 @@ import { waiverRoutes } from './routes/waivers.js';
 import { workspaceRoutes } from './routes/workspaces.js';
 import { WorkspaceManager } from './workspaces.js';
 import { HttpError } from './errors.js';
+import { SessionStore } from './sessions.js';
 
 export interface BuildServerOptions {
   workspaceStorePath?: string | null;
   rulesOverlayOverride?: string | null;
+  sessions?: SessionStore;
 }
 
 export function buildServer(
@@ -35,8 +37,9 @@ export function buildServer(
     storePath: options.workspaceStorePath ?? null,
     rulesOverlayOverride: options.rulesOverlayOverride ?? null,
   });
-  const app = Fastify({ logger: false });
-  app.addHook('preHandler', authHook(config));
+  const sessions = options.sessions ?? new SessionStore();
+  const app = Fastify({ logger: false, trustProxy: config.trustProxy });
+  app.addHook('preHandler', authHook(config, sessions));
   app.register(healthRoutes);
   app.register(async (instance) => {
     await runRoutes(instance, config);
@@ -104,7 +107,11 @@ export function buildServer(
     if (error instanceof HttpError) {
       return reply
         .status(error.statusCode)
-        .send({ error: error.code, message: error.message });
+        .send({
+          error: error.code,
+          message: error.message,
+          ...(error.details ?? {}),
+        });
     }
     const status = (error as { statusCode?: number }).statusCode;
     if (typeof status === 'number' && status >= 400 && status < 500) {
