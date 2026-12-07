@@ -23,7 +23,7 @@ version: 1.0.0
 - 控制台：`atd_console`（`start` / `stop` / `status`）
 - 人工评审：`atd_open_review`、`atd_get_review`、`atd_list_reviews`、
   `atd_check_review`、`atd_reopen_review`、`atd_cancel_review`、
-  `atd_get_hitl`、`atd_set_hitl`；`atd_mark_review_item`、
+  `atd_get_hitl`；`atd_set_hitl`、`atd_mark_review_item`、
   `atd_unmark_review_item`、`atd_submit_review` 只由人调用。
 
 对应 CLI 命令：`derive-obligations`、`check-coverage`、`review-obligations`。
@@ -79,8 +79,9 @@ version: 1.0.0
 
 - 决策与评审是两套记录：决策（`decisions/`）回答歧义，评审（`reviews/`）
   确认阶段产物的质量。评审结论不能代替决策，决策也不能代替评审。
-- 默认只有 `cases` 阶段启用人工评审；用 `atd_get_hitl` / `atd_set_hitl`
-  读写项目配置，配置只影响之后新建的运行，运行内的 `hitl` 是创建时的快照。
+- 默认只有 `cases` 阶段启用人工评审；用 `atd_get_hitl` 读取工作空间配置
+  （`<root>/config.json`），`atd_set_hitl` 只由人调用。配置只影响之后新建的运行，
+  运行内的 `hitl` 是创建时的快照。
   G5 是纯技术门禁，不做人工评审。
 - 阶段的技术门禁通过后，由编排层调用
   `atd_open_review --run-dir <run> --stage <stage> [--phase <phase>]`，

@@ -27,7 +27,7 @@ import { Spinner } from '../../ui/Spinner';
 import { apiErrorMessage } from '../artifacts/format';
 import { TreeView } from '../artifacts/TreeView';
 import { collectLeafIds } from '../artifacts/useTree';
-import { ProjectHitlDrawer } from './ProjectHitlDrawer';
+import { WorkspaceHitlDrawer } from '../settings/WorkspaceHitlDrawer';
 import { ReviewArtifactPanel } from './ReviewArtifactPanel';
 import { ReviewItems } from './ReviewItems';
 import type { ReviewItemRow } from './ReviewItems';
@@ -339,7 +339,7 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
               variant="secondary"
               onClick={() => setHitlOpen(true)}
             >
-              项目默认
+              空间默认
             </Button>
             <Badge tone={statusTone(review.status)}>
               {STATUS_LABEL[review.status]}
@@ -519,10 +519,9 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
         disabled={!editable}
       />
 
-      <ProjectHitlDrawer
+      <WorkspaceHitlDrawer
         open={hitlOpen}
         onClose={() => setHitlOpen(false)}
-        projectId={projectId}
       />
 
       <Drawer

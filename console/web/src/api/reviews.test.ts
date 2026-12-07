@@ -3,11 +3,11 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw';
 import type { ReviewRecord } from './types';
 import {
-  getProjectHitl,
   getReview,
   getReviews,
+  getWorkspaceHitl,
   markReviewItem,
-  setProjectHitl,
+  setWorkspaceHitl,
   submitReview,
   unmarkReviewItem,
 } from './endpoints';
@@ -146,10 +146,10 @@ describe('review endpoints', () => {
     expect(url).toContain('/api/runs/P1/RUN-1/reviews/REV-1/marks/TC-001');
   });
 
-  it('reads and writes the project hitl config', async () => {
+  it('reads and writes the workspace hitl config', async () => {
     let body: unknown = null;
     server.use(
-      http.get('/api/projects/P1/hitl', () =>
+      http.get('/api/hitl', () =>
         HttpResponse.json({
           config: {
             requirement: false,
@@ -158,10 +158,10 @@ describe('review endpoints', () => {
             cases: true,
           },
           exists: true,
-          path: '/tmp/projects/P1/config.json',
+          path: '/tmp/config.json',
         }),
       ),
-      http.put('/api/projects/P1/hitl', async ({ request }) => {
+      http.put('/api/hitl', async ({ request }) => {
         body = await request.json();
         return HttpResponse.json({
           config: {
@@ -174,8 +174,8 @@ describe('review endpoints', () => {
       }),
     );
 
-    const read = await getProjectHitl('P1');
-    const written = await setProjectHitl('P1', { requirement: true });
+    const read = await getWorkspaceHitl();
+    const written = await setWorkspaceHitl({ requirement: true });
 
     expect(read.config.cases).toBe(true);
     expect(body).toEqual({ requirement: true });

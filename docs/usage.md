@@ -10,8 +10,8 @@
 
 ```
 .atd/
+  config.json               空间配置（含 HITL 开关）
   projects/<project>/
-    config.json             项目配置（含 HITL 开关）
     runs/<run>/
       run.json              运行状态、阶段、门禁、HITL 快照
       artifacts/            IR、覆盖义务台账、执行报告等
@@ -218,7 +218,7 @@ node --import tsx tools/atd/cli.ts answer-decision --run-dir <run> --id <decisio
 
 ### 人在环评审（HITL）
 
-项目级配置位于 `<root>/projects/<project>/config.json`。文件缺失时按默认值处理，
+空间配置位于 `<root>/config.json`。文件缺失时按默认值处理，
 **只有用例确认开启**：
 
 ```json
@@ -234,7 +234,9 @@ node --import tsx tools/atd/cli.ts answer-decision --run-dir <run> --id <decisio
 ```
 
 `init-run` 在配置缺失时创建默认文件，并把当时的配置快照进 `run.json.hitl`；运行中修改
-项目配置只影响之后新建的运行。没有 `hitl` 快照的旧运行不做任何 HITL 检查。
+空间配置只影响之后新建的运行。没有 `hitl` 快照的旧运行不做任何 HITL 检查。已有的
+`projects/*/config.json` 里的 `hitl` 子树不再读取；如之前只在项目维度配置过，请用
+`set-hitl --root <root>` 重设一次空间配置。
 
 | stage | 全新测试设计 | 变更 | 评审粒度 |
 |---|---|---|---|
@@ -251,8 +253,8 @@ node --import tsx tools/atd/cli.ts answer-decision --run-dir <run> --id <decisio
 生命周期 `approved`。
 
 ```bash
-node --import tsx tools/atd/cli.ts get-hitl --root .atd --project order --json
-node --import tsx tools/atd/cli.ts set-hitl --root .atd --project order \
+node --import tsx tools/atd/cli.ts get-hitl --root .atd --json
+node --import tsx tools/atd/cli.ts set-hitl --root .atd \
   --enable requirement,cases --disable strategy,test_points --json
 node --import tsx tools/atd/cli.ts open-review --run-dir <run> --stage cases --phase A8 --json
 node --import tsx tools/atd/cli.ts mark-review-item --run-dir <run> --id <review_id> \

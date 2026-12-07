@@ -268,13 +268,13 @@ test('review reads and writes map tool errors to HTTP statuses', async () => {
   await app.close();
 });
 
-test('get and set project hitl', async () => {
+test('get and set workspace hitl', async () => {
   const { root } = await reviewFixture();
   const app = buildServer(loadConfig({ root, token: TOKEN }));
   const auth = { 'x-atd-token': TOKEN };
 
   const initial = await app.inject({
-    url: '/api/projects/P1/hitl',
+    url: '/api/hitl',
     headers: auth,
   });
   assert.equal(initial.statusCode, 200, initial.body);
@@ -283,7 +283,7 @@ test('get and set project hitl', async () => {
 
   const put = await app.inject({
     method: 'PUT',
-    url: '/api/projects/P1/hitl',
+    url: '/api/hitl',
     headers: { ...auth, 'content-type': 'application/json' },
     payload: { requirement: true, cases: false },
   });
@@ -292,7 +292,7 @@ test('get and set project hitl', async () => {
   assert.equal(put.json().config.cases, false);
 
   const got = await app.inject({
-    url: '/api/projects/P1/hitl',
+    url: '/api/hitl',
     headers: auth,
   });
   assert.equal(got.statusCode, 200, got.body);
@@ -302,7 +302,7 @@ test('get and set project hitl', async () => {
 
   const badValue = await app.inject({
     method: 'PUT',
-    url: '/api/projects/P1/hitl',
+    url: '/api/hitl',
     headers: { ...auth, 'content-type': 'application/json' },
     payload: { cases: 'yes' },
   });
@@ -311,7 +311,7 @@ test('get and set project hitl', async () => {
 
   const empty = await app.inject({
     method: 'PUT',
-    url: '/api/projects/P1/hitl',
+    url: '/api/hitl',
     headers: { ...auth, 'content-type': 'application/json' },
     payload: {},
   });
@@ -319,7 +319,7 @@ test('get and set project hitl', async () => {
   assert.equal(empty.json().error, 'invalid_request');
 
   const unauthorized = await app.inject({
-    url: '/api/projects/P1/hitl',
+    url: '/api/hitl',
   });
   assert.equal(unauthorized.statusCode, 401);
 

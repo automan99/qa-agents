@@ -123,8 +123,8 @@ C-G4 → `cases`（C6）。没有测试点和策略评审。每个启用阶段�
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" check-gate --gate C-G1 --run-dir "<run_dir>"
 ```
 
-若 `hitl.requirement` 为 true（可用 `get-hitl --root .atd --project "<project>" --json`
-查看），门禁通过后打开变更评审：
+若 `hitl.requirement` 为 true（可用 `get-hitl --root .atd --json` 查看），门禁通过后
+打开变更评审：
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/tools/atd/cli.js" open-review --run-dir "<run_dir>" --stage requirement --phase C2 --json

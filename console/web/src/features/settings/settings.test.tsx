@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/msw';
 import { renderWithProviders } from '../../test/render';
@@ -137,5 +137,47 @@ describe('SettingsPage', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('设置接口不可用');
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+  });
+
+  it('opens the workspace hitl drawer and saves all four toggles', async () => {
+    useSettings(SETTINGS);
+    let saved: Record<string, unknown> | null = null;
+    server.use(
+      http.get('/api/hitl', () =>
+        HttpResponse.json({
+          config: {
+            requirement: false,
+            strategy: false,
+            test_points: false,
+            cases: true,
+          },
+          exists: true,
+          path: '/home/user/atd-repo/.atd/config.json',
+        }),
+      ),
+      http.put('/api/hitl', async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ config: saved });
+      }),
+    );
+
+    renderWithProviders(<SettingsPage />);
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: '配置空间默认' }),
+    );
+    expect(await screen.findByText('空间默认')).toBeInTheDocument();
+    fireEvent.click(
+      await screen.findByRole('switch', { name: '需求确认' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved).toMatchObject({
+      requirement: true,
+      strategy: false,
+      test_points: false,
+      cases: true,
+    });
   });
 });

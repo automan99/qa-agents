@@ -556,12 +556,12 @@ describe('whole-artifact review and history', () => {
     expect(screen.getByText('需要确认')).toBeInTheDocument();
   });
 
-  it('saves all four project hitl toggles in one request', async () => {
+  it('saves all four workspace hitl toggles in one request', async () => {
     let putBody: unknown = null;
     server.use(
       ...reviewsHandler(() => review()),
       testCasesHandler([testCase('TC-001', '登录成功返回会话')]),
-      http.get('/api/projects/P1/hitl', () =>
+      http.get('/api/hitl', () =>
         HttpResponse.json({
           config: {
             requirement: false,
@@ -570,10 +570,10 @@ describe('whole-artifact review and history', () => {
             cases: true,
           },
           exists: true,
-          path: '/tmp/projects/P1/config.json',
+          path: '/tmp/config.json',
         }),
       ),
-      http.put('/api/projects/P1/hitl', async ({ request }) => {
+      http.put('/api/hitl', async ({ request }) => {
         putBody = await request.json();
         return HttpResponse.json({
           config: {
@@ -588,8 +588,8 @@ describe('whole-artifact review and history', () => {
 
     renderReview();
 
-    fireEvent.click(await screen.findByRole('button', { name: '项目默认' }));
-    const dialog = await screen.findByRole('dialog', { name: '项目默认' });
+    fireEvent.click(await screen.findByRole('button', { name: '空间默认' }));
+    const dialog = await screen.findByRole('dialog', { name: '空间默认' });
 
     fireEvent.click(await within(dialog).findByLabelText('需求确认'));
     fireEvent.click(within(dialog).getByLabelText('用例确认'));

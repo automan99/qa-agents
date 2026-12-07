@@ -1,14 +1,8 @@
-/** 项目级人在环（HITL）配置的读写与校验。 */
+/** 工作空间级人在环（HITL）配置的读写与校验。 */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import {
-  isDict,
-  loadJson,
-  validateIdentifier,
-  ValueError,
-  writeJsonAtomic,
-} from './common.js';
+import { isDict, loadJson, ValueError, writeJsonAtomic } from './common.js';
 
 export type HitlStage = 'requirement' | 'strategy' | 'test_points' | 'cases';
 
@@ -33,9 +27,9 @@ export const DEFAULT_HITL: Readonly<HitlConfig> = Object.freeze({
   cases: true,
 });
 
-export function hitlConfigPath(root: string, projectId: string): string {
-  validateIdentifier(projectId, 'project_id');
-  return join(root, 'projects', projectId, 'config.json');
+/** 一个 `.atd` 工作空间一份 HITL 配置：`<root>/config.json`。 */
+export function workspaceHitlConfigPath(root: string): string {
+  return join(root, 'config.json');
 }
 
 function fail(message: string): never {
@@ -59,11 +53,12 @@ export function validateHitlConfig(value: unknown): HitlConfig {
   return result;
 }
 
-export function loadProjectHitl(
-  root: string,
-  projectId: string,
-): { config: HitlConfig; exists: boolean; path: string } {
-  const path = hitlConfigPath(root, projectId);
+export function loadWorkspaceHitl(root: string): {
+  config: HitlConfig;
+  exists: boolean;
+  path: string;
+} {
+  const path = workspaceHitlConfigPath(root);
   if (!existsSync(path)) {
     return { config: { ...DEFAULT_HITL }, exists: false, path };
   }
@@ -86,25 +81,25 @@ export function loadProjectHitl(
   }
 }
 
-export function ensureProjectHitlConfig(
-  root: string,
-  projectId: string,
-): { config: HitlConfig; created: boolean; path: string } {
-  const path = hitlConfigPath(root, projectId);
+export function ensureWorkspaceHitlConfig(root: string): {
+  config: HitlConfig;
+  created: boolean;
+  path: string;
+} {
+  const path = workspaceHitlConfigPath(root);
   if (existsSync(path)) {
-    return { ...loadProjectHitl(root, projectId), created: false };
+    return { ...loadWorkspaceHitl(root), created: false };
   }
   const config: HitlConfig = { ...DEFAULT_HITL };
   writeJsonAtomic(path, { version: 1, hitl: config });
   return { config, created: true, path };
 }
 
-export function saveProjectHitl(
+export function saveWorkspaceHitl(
   root: string,
-  projectId: string,
   updates: Partial<HitlConfig>,
 ): HitlConfig {
-  const path = hitlConfigPath(root, projectId);
+  const path = workspaceHitlConfigPath(root);
   let data: Record<string, unknown> = { version: 1 };
   let current: HitlConfig = { ...DEFAULT_HITL };
   if (existsSync(path)) {
@@ -114,7 +109,7 @@ export function saveProjectHitl(
       const message = error instanceof Error ? error.message : String(error);
       fail(`${path}: ${message}`);
     }
-    current = loadProjectHitl(root, projectId).config;
+    current = loadWorkspaceHitl(root).config;
   }
   const next: HitlConfig = { ...current };
   for (const stage of HITL_STAGES) {

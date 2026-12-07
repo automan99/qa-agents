@@ -202,9 +202,10 @@ full/incremental 范围，`set-assurance-scope` 设置 `assurance_scope`（assur
 
 ### 人工评审（HITL）
 
-项目级配置位于 `<root>/projects/<project>/config.json`（`<root>` 默认 `.atd`）。
+空间配置位于 `<root>/config.json`（`<root>` 默认 `.atd`）。
 需求、策略、测试点、用例四个阶段可分别开启，**默认只开启用例确认**。启用的阶段在技术门禁
 通过后进入 `awaiting_review`，由人在控制台批注或确认后继续；代理只返工被标记的条目。
+运行中的运行继续使用创建时的 HITL 快照，修改空间配置只影响之后新建的运行。
 
 需要澄清或选择时，编排层用 `ask-decision` 创建决策；答案通过 `answer-decision` 记录
 （只接受 `--via cli` 或 `--via console`，两边先答先赢，代理不得自答）。创建阻塞决策后，

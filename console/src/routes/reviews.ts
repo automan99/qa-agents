@@ -2,7 +2,6 @@ import type { FastifyInstance } from 'fastify';
 import type { ConsoleConfig } from '../config.js';
 import { HttpError } from '../errors.js';
 import { assertJsonWrite } from '../origin.js';
-import { safeJoin } from '../paths.js';
 import {
   getHitl,
   getReview,
@@ -17,11 +16,6 @@ import { runDirFor } from './artifacts.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** 校验项目路径，避免把路径穿越参数传给 CLI。 */
-function projectConfigPath(config: ConsoleConfig, projectId: string): string {
-  return safeJoin(config.root, 'projects', projectId, 'config.json');
 }
 
 function parseMarkBody(body: unknown): {
@@ -164,17 +158,13 @@ export async function reviewRoutes(
     },
   );
 
-  app.get('/api/projects/:projectId/hitl', async (request) => {
-    const { projectId } = request.params as { projectId: string };
-    projectConfigPath(config, projectId);
-    return getHitl(config, projectId);
+  app.get('/api/hitl', async () => {
+    return getHitl(config);
   });
 
-  app.put('/api/projects/:projectId/hitl', async (request) => {
+  app.put('/api/hitl', async (request) => {
     assertJsonWrite(request, config);
-    const { projectId } = request.params as { projectId: string };
-    projectConfigPath(config, projectId);
     const updates = parseHitlBody(request.body);
-    return setHitl(config, projectId, updates);
+    return setHitl(config, updates);
   });
 }

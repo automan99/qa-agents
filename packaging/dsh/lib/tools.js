@@ -1716,14 +1716,13 @@ export const TOOL_SPECS = [
   },
   {
     name: 'atd_get_hitl',
-    description: '读取项目 HITL 配置，返回各阶段是否启用人工评审。',
+    description: '读取空间 HITL 配置，返回各阶段是否启用人工评审。',
     parameters: {
       root: { type: 'string', required: true, description: '运行根目录，默认 .atd' },
-      project: { type: 'string', required: true, description: '项目 ID' },
       json: { type: 'boolean', description: '输出 JSON（默认 true）' },
     },
     buildArgs(args) {
-      const argv = ['get-hitl', '--root', args.root, '--project', args.project]
+      const argv = ['get-hitl', '--root', args.root]
       if (args.json !== false) argv.push('--json')
       return argv
     },
@@ -1731,16 +1730,15 @@ export const TOOL_SPECS = [
   {
     name: 'atd_set_hitl',
     description:
-      '修改项目 HITL 配置；enable 与 disable 是逗号分隔的阶段列表，只影响之后新建的运行。',
+      '修改空间 HITL 配置；enable 与 disable 是逗号分隔的阶段列表，只影响之后新建的运行。只由人调用。',
     parameters: {
       root: { type: 'string', required: true, description: '运行根目录，默认 .atd' },
-      project: { type: 'string', required: true, description: '项目 ID' },
       enable: { type: 'string', description: '逗号分隔的启用阶段' },
       disable: { type: 'string', description: '逗号分隔的停用阶段' },
       json: { type: 'boolean', description: '输出 JSON（默认 true）' },
     },
     buildArgs(args) {
-      const argv = ['set-hitl', '--root', args.root, '--project', args.project]
+      const argv = ['set-hitl', '--root', args.root]
       pushOptional(argv, '--enable', args.enable)
       pushOptional(argv, '--disable', args.disable)
       if (args.json !== false) argv.push('--json')
