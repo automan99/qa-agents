@@ -24,12 +24,22 @@ import { workspaceRoutes } from './routes/workspaces.js';
 import { WorkspaceManager } from './workspaces.js';
 import { HttpError } from './errors.js';
 import { SessionStore } from './sessions.js';
+import { KeyedLock } from './keyedLock.js';
+import { WaiverApprovalStore } from './waiverApprovals.js';
+import { WaiverLinkStore } from './waiverLinks.js';
+import { WaiverService } from './waiverService.js';
+import {
+  createWaiverToolInvoker,
+  type WaiverToolInvoker,
+} from './toolPlane.js';
+import { waiverLinkRoutes } from './routes/waiverLinks.js';
 
 export interface BuildServerOptions {
   workspaceStorePath?: string | null;
   rulesOverlayOverride?: string | null;
   sessions?: SessionStore;
   oauthClient?: OAuthClient | null;
+  waiverInvoke?: WaiverToolInvoker;
 }
 
 export function buildServer(
@@ -41,6 +51,17 @@ export function buildServer(
     rulesOverlayOverride: options.rulesOverlayOverride ?? null,
   });
   const sessions = options.sessions ?? new SessionStore();
+  const links = new WaiverLinkStore(config.stateDir);
+  const approvals = new WaiverApprovalStore(config.stateDir);
+  const waiverInvoke =
+    options.waiverInvoke ?? createWaiverToolInvoker(config);
+  const waiverService = new WaiverService({
+    config,
+    links,
+    approvals,
+    lock: new KeyedLock(),
+    invoke: waiverInvoke,
+  });
   const app = Fastify({ logger: false, trustProxy: config.trustProxy });
   app.addHook('preHandler', authHook(config, sessions));
   app.register(async (instance) => {
@@ -91,6 +112,16 @@ export function buildServer(
   });
   app.register(async (instance) => {
     await waiverRoutes(instance, config);
+  });
+  app.register(async (instance) => {
+    await waiverLinkRoutes(instance, {
+      config,
+      workspaces,
+      links,
+      approvals,
+      service: waiverService,
+      invoke: waiverInvoke,
+    });
   });
   app.register(async (instance) => {
     await workspaceRoutes(instance, config, workspaces);
