@@ -189,6 +189,8 @@ function extractRequests(data: unknown): Array<Record<string, unknown>> {
   return [];
 }
 
+export const extractWaiverRequests = extractRequests;
+
 function mapRequest(
   raw: Record<string, unknown>,
   signedIds: Set<string>,
