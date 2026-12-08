@@ -133,6 +133,23 @@ describe('DecisionsPanel', () => {
     ).toBeInTheDocument();
   });
 
+  it('warns and disables submit when a decision has no way to answer', () => {
+    const base = status();
+    base.decisions = [
+      {
+        ...base.decisions[0],
+        question: '补齐三个阈值',
+        options: [],
+        allow_custom: false,
+      },
+    ];
+
+    renderWithProviders(<DecisionsPanel status={base} />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('无法回答');
+    expect(screen.getByRole('button', { name: '提交回答' })).toBeDisabled();
+  });
+
   it('shows source refs on open decisions', () => {
     const base = status();
     base.decisions[0].source_refs = [

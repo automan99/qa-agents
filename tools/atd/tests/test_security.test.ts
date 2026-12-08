@@ -356,6 +356,45 @@ test('test_strict_mode_without_allowlist_denies_hook_paths', async () => {
   );
 });
 
+test('test_native_question_in_atd_workspace_is_denied', async (t) => {
+  const workspace = await tempDir(t);
+  await mkdir(join(workspace.path, '.atd', 'projects'), { recursive: true });
+  await withEnv({ ATD_ALLOW_NATIVE_QUESTIONS: undefined }, () => {
+    const result = evaluateToolInput(
+      'AskUserQuestion',
+      { questions: [] },
+      { cwd: workspace.path },
+    );
+    assert.equal(result.decision, 'deny');
+    assert.ok(result.reason.includes('ask-decision'));
+  });
+});
+
+test('test_native_question_outside_atd_workspace_is_allowed', async (t) => {
+  const workspace = await tempDir(t);
+  await withEnv({ ATD_ALLOW_NATIVE_QUESTIONS: undefined }, () => {
+    const result = evaluateToolInput(
+      'AskUserQuestion',
+      { questions: [] },
+      { cwd: workspace.path },
+    );
+    assert.equal(result.decision, 'allow');
+  });
+});
+
+test('test_native_question_can_be_allowed_by_env', async (t) => {
+  const workspace = await tempDir(t);
+  await mkdir(join(workspace.path, '.atd', 'projects'), { recursive: true });
+  await withEnv({ ATD_ALLOW_NATIVE_QUESTIONS: '1' }, () => {
+    const result = evaluateToolInput(
+      'AskUserQuestion',
+      { questions: [] },
+      { cwd: workspace.path },
+    );
+    assert.equal(result.decision, 'allow');
+  });
+});
+
 function runHookGuard(
   input: string,
   env: NodeJS.ProcessEnv,
@@ -410,6 +449,25 @@ test('test_hook_cli_emits_claude_deny_json', async (t) => {
     hookSpecificOutput: { permissionDecision: string };
   };
   assert.equal(data.hookSpecificOutput.permissionDecision, 'deny');
+});
+
+test('test_hook_cli_denies_native_questions_in_atd_workspace', async (t) => {
+  const workspace = await tempDir(t);
+  await mkdir(join(workspace.path, '.atd', 'projects'), { recursive: true });
+  const payload = JSON.stringify({
+    tool_name: 'AskUserQuestion',
+    tool_input: { questions: [] },
+    cwd: workspace.path,
+  });
+  const env = { ...process.env };
+  delete env['ATD_ALLOW_NATIVE_QUESTIONS'];
+  const result = runHookGuard(payload, env);
+  assert.equal(result.status, 0, result.stderr);
+  const data = JSON.parse(result.stdout) as {
+    hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string };
+  };
+  assert.equal(data.hookSpecificOutput.permissionDecision, 'deny');
+  assert.ok(data.hookSpecificOutput.permissionDecisionReason.includes('ask-decision'));
 });
 
 /* ------------------------------------------------------------------ */

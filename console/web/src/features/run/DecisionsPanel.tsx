@@ -39,8 +39,13 @@ function OpenDecisionCard({
   const [submitted, setSubmitted] = useState(false);
   const [notified, setNotified] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const answerable = decision.options.length > 0 || decision.allow_custom;
 
   async function submit(): Promise<void> {
+    if (!answerable) {
+      setError('该决策没有选项且不允许自由文本，无法回答');
+      return;
+    }
     const body = selected
       ? { option_id: selected }
       : custom.trim()
@@ -144,18 +149,26 @@ function OpenDecisionCard({
           />
         </label>
       ) : null}
+      {!answerable ? (
+        <p role="alert" className="mt-3 text-sm text-[var(--danger)]">
+          该决策没有选项且不允许自由文本，无法回答；请让代理用 ask-decision
+          重新创建（加 --allow-custom）。
+        </p>
+      ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button
           onClick={() => {
             void submit();
           }}
-          disabled={submitting || submitted}
+          disabled={submitting || submitted || !answerable}
         >
           {submitted ? '已提交' : submitting ? '提交中' : '提交回答'}
         </Button>
-        <span className="text-xs text-[var(--text-muted)]">
-          也可以在会话中回答；两边先答先赢。
-        </span>
+        {answerable ? (
+          <span className="text-xs text-[var(--text-muted)]">
+            也可以在会话中回答；两边先答先赢。
+          </span>
+        ) : null}
       </div>
       {submitted ? (
         <p className="mt-2 text-xs text-[var(--text-muted)]">
