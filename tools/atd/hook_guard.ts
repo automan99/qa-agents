@@ -6,8 +6,8 @@
  * Claude Code payload：`{"tool_name": ..., "tool_input": {...}}`。
  * DSH payload 采用相同形状；未知宿主形状一律放行。
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { isDict } from './common.js';
@@ -29,6 +29,17 @@ export const DIRECT_PATH_KEYS = [
   'notebook_path',
   'target_file',
 ] as const;
+
+/** 宿主原生提问工具：不写 `decisions/`，控制台看不到、也无法回答。 */
+const NATIVE_QUESTION_TOOLS = new Set(['AskUserQuestion']);
+
+/** 显式允许在 ATD 工作区内恢复原生提问的逃生开关。 */
+export const ALLOW_NATIVE_QUESTIONS_ENV = 'ATD_ALLOW_NATIVE_QUESTIONS';
+
+const NATIVE_QUESTION_DENY_REASON =
+  'ATD 工作区内禁止使用宿主原生提问：它不会写入 decisions/，控制台看不到也无法回答。' +
+  '请改用 ask-decision 创建决策记录（需要自由填写时加 --allow-custom），再从控制台或会话回答；' +
+  `确需原生提问时设置 ${ALLOW_NATIVE_QUESTIONS_ENV}=1。`;
 
 /** shlex.split 的错误（Python 抛 ValueError）。 */
 export class ShlexError extends Error {
@@ -188,10 +199,45 @@ export function candidatePaths(
   return paths;
 }
 
+function envFlagEnabled(env: NodeJS.ProcessEnv, name: string): boolean {
+  return ['1', 'true', 'yes', 'on'].includes(
+    (env[name] ?? '').trim().toLowerCase(),
+  );
+}
+
+/** 从给定目录向上查找真实 ATD 工作区（`<dir>/.atd/projects`）。 */
+export function findAtdWorkspace(start: string): string | null {
+  let dir = resolve(start);
+  for (;;) {
+    if (existsSync(join(dir, '.atd', 'projects'))) {
+      return dir;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) {
+      return null;
+    }
+    dir = parent;
+  }
+}
+
+export interface GuardOptions {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+}
+
 export function evaluateToolInput(
   toolName: string,
   toolInput: unknown,
+  options: GuardOptions = {},
 ): { decision: string; reason: string } {
+  const env = options.env ?? process.env;
+  if (
+    NATIVE_QUESTION_TOOLS.has(toolName) &&
+    !envFlagEnabled(env, ALLOW_NATIVE_QUESTIONS_ENV) &&
+    findAtdWorkspace(options.cwd ?? process.cwd())
+  ) {
+    return { decision: 'deny', reason: NATIVE_QUESTION_DENY_REASON };
+  }
   const errors: string[] = [];
   for (const path of candidatePaths(toolName, toolInput)) {
     errors.push(...checkPath(path, '工具路径'));
@@ -245,8 +291,9 @@ export function main(argv: string[] = process.argv.slice(2)): number {
   const toolName = String(row['tool_name'] || row['tool'] || '');
   const toolInput =
     row['tool_input'] || row['input'] || row['args'] || {};
+  const cwd = typeof row['cwd'] === 'string' ? row['cwd'] : process.cwd();
 
-  const result = evaluateToolInput(toolName, toolInput);
+  const result = evaluateToolInput(toolName, toolInput, { cwd });
   if (result.decision === 'deny') {
     if (host === 'claude-code') {
       process.stdout.write(

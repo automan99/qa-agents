@@ -122,9 +122,11 @@ test('dedupe key returns the existing open decision', async (t) => {
   const runDir = await makeRun(t);
   const first = askDecision(runDir, {
     phase: 'A1', kind: 'clarify', question: 'Q', dedupeKey: 'A1:cf:1',
+    allowCustom: true,
   });
   const second = askDecision(runDir, {
     phase: 'A1', kind: 'clarify', question: 'Q2', dedupeKey: 'A1:cf:1',
+    allowCustom: true,
   });
   assert.equal(second.decision_id, first.decision_id);
   assert.equal(listDecisions(runDir).items.length, 1);
@@ -139,6 +141,19 @@ test('confirm without options or custom is rejected', async (t) => {
     (error: unknown) =>
       error instanceof DecisionError && error.code === 'invalid_request',
   );
+});
+
+test('clarify and choose without options or custom are rejected', async (t) => {
+  const runDir = await makeRun(t);
+  for (const kind of ['clarify', 'choose'] as const) {
+    assert.throws(
+      () => askDecision(runDir, { phase: 'A1', kind, question: 'Q' }),
+      (error: unknown) =>
+        error instanceof DecisionError &&
+        error.code === 'invalid_request' &&
+        /选项或允许自由文本/.test(error.message),
+    );
+  }
 });
 
 test('list filters, cancel, corrupt files', async (t) => {

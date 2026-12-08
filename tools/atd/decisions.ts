@@ -341,10 +341,10 @@ export function askDecision(
 
       const options = (input.options ?? []).map((option) => ({ ...option }));
       const allowCustom = input.allowCustom === true;
-      if (input.kind === 'confirm' && options.length === 0 && !allowCustom) {
+      if (options.length === 0 && !allowCustom) {
         throw new DecisionError(
           'invalid_request',
-          'confirm 决策需要选项或允许自由文本',
+          `${input.kind} 决策需要选项或允许自由文本`,
         );
       }
 

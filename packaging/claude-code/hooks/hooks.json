@@ -1,9 +1,9 @@
 {
-  "description": "ATD 路径防护：把 .atd 运行和基线路径限制在 ATD_ALLOWED_ROOTS 内",
+  "description": "ATD 输入防护：路径限制在 ATD_ALLOWED_ROOTS 内；ATD 工作区内禁止宿主原生提问，改用 ask-decision",
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Write|Edit|MultiEdit|Read",
+        "matcher": "Bash|Write|Edit|MultiEdit|Read|AskUserQuestion",
         "hooks": [
           {
             "type": "command",
