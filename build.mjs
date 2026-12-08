@@ -185,10 +185,10 @@ async function buildAtdEntry(entryName, target) {
   return outfile;
 }
 
-/** 打包 CLI 与 pre-tool-use 钩子两个入口。 */
+/** 打包 CLI、pre-tool-use 路径钩子与 stop 决策等待钩子。 */
 async function buildAtdTools(target) {
   const outputs = [];
-  for (const entryName of ['cli', 'hook_guard']) {
+  for (const entryName of ['cli', 'hook_guard', 'stop_guard']) {
     outputs.push(await buildAtdEntry(entryName, target));
   }
   return outputs;
