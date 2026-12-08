@@ -4,7 +4,7 @@
 
 - `.claude-plugin/plugin.json`
 - `commands/`（`run`、`status`、`automate`、`automation-run`、`automation-review`、`cases`、`design`、`change`、`console`）
-- `hooks/hooks.json`（pre-tool-use 路径防护）
+- `hooks/hooks.json`（pre-tool-use 路径防护 + stop 决策等待检查）
 - `agents/`（完整角色名单）
 - `skills/`、`rules/`、`schemas/`、`orchestration/`、`tools/`
 - `runtime/contracts/`、`runtime/profiles/`、`runtime/capabilities/`

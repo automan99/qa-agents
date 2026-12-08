@@ -1,5 +1,5 @@
 {
-  "description": "ATD 输入防护：路径限制在 ATD_ALLOWED_ROOTS 内；ATD 工作区内禁止宿主原生提问，改用 ask-decision",
+  "description": "ATD 输入防护：路径限制在 ATD_ALLOWED_ROOTS 内；ATD 工作区内禁止宿主原生提问，改用 ask-decision；Stop 前检查决策等待是否已启动",
   "hooks": {
     "PreToolUse": [
       {
@@ -8,6 +8,16 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PLUGIN_ROOT/tools/atd/hook_guard.js\" --host claude-code"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PLUGIN_ROOT/tools/atd/stop_guard.js\""
           }
         ]
       }

@@ -37,6 +37,11 @@ test('build generates claude-code plugin', async (t) => {
   assert.ok(existsSync(hooks));
   const payload = JSON.parse(readFileSync(hooks, 'utf8'));
   assert.ok('PreToolUse' in payload['hooks']);
+  assert.ok('Stop' in payload['hooks']);
+  assert.ok(
+    existsSync(join(root, 'tools', 'atd', 'stop_guard.js')),
+    '打包产物应包含 stop 钩子',
+  );
 });
 
 test('agent tool allowlists', async (t) => {
