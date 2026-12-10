@@ -6,6 +6,7 @@ import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { ErrorState } from '../../ui/ErrorState';
 import { PageHeader } from '../../ui/PageHeader';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { WorkspaceHitlDrawer } from './WorkspaceHitlDrawer';
 
@@ -188,13 +189,18 @@ export function SettingsPage() {
               {data.allowedRoots.length === 0 ? (
                 '—'
               ) : (
-                <ul className="space-y-0.5">
-                  {data.allowedRoots.map((root) => (
-                    <li key={root} className="break-all font-mono">
-                      {root}
-                    </li>
-                  ))}
-                </ul>
+                <Paginated
+                  items={data.allowedRoots}
+                  renderItems={(pageItems) => (
+                    <ul className="space-y-0.5">
+                      {pageItems.map((root) => (
+                        <li key={root} className="break-all font-mono">
+                          {root}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                />
               )}
             </dd>
           </div>

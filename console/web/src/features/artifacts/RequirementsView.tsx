@@ -3,6 +3,7 @@ import { getRequirements } from '../../api/endpoints';
 import { Badge } from '../../ui/Badge';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import {
   apiErrorMessage,
@@ -47,8 +48,11 @@ export function RequirementsView({ projectId, runId }: ArtifactViewProps) {
   }
 
   return (
-    <ul aria-label="需求列表" className="space-y-3">
-      {items.map((requirement) => {
+    <Paginated
+      items={items}
+      renderItems={(pageItems) => (
+        <ul aria-label="需求列表" className="space-y-3">
+          {pageItems.map((requirement) => {
         const covered = asStringArray(requirement.coveredTestPointIds);
         const uncovered = Boolean(requirement.uncovered);
         return (
@@ -109,7 +113,9 @@ export function RequirementsView({ projectId, runId }: ArtifactViewProps) {
             </div>
           </li>
         );
-      })}
-    </ul>
+          })}
+        </ul>
+      )}
+    />
   );
 }

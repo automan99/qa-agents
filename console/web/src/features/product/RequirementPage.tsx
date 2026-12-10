@@ -12,6 +12,7 @@ import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
 import { PageHeader } from '../../ui/PageHeader';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { Tabs } from '../../ui/Tabs';
 import { FilePreview } from './FilePreview';
@@ -56,31 +57,36 @@ function FileList({
     return <p className="text-[13px] text-[var(--text-muted)]">暂无文件</p>;
   }
   return (
-    <ul className="flex flex-col gap-0.5">
-      {files.map((file) => {
-        const active = file.path === selected;
-        return (
-          <li key={file.path}>
-            <button
-              type="button"
-              aria-pressed={active}
-              onClick={() => onSelect(file.path)}
-              className={[
-                'flex w-full flex-col rounded-[8px] px-2 py-1.5 text-left text-[12px] transition-colors',
-                active
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                  : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]',
-              ].join(' ')}
-            >
-              <span className="break-all font-mono">{file.path}</span>
-              <span className="text-[10.5px] text-[var(--text-faint)]">
-                {file.size} B · {formatTime(file.modifiedAt)}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <Paginated
+      items={files}
+      renderItems={(pageItems) => (
+        <ul className="flex flex-col gap-0.5">
+          {pageItems.map((file) => {
+            const active = file.path === selected;
+            return (
+              <li key={file.path}>
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelect(file.path)}
+                  className={[
+                    'flex w-full flex-col rounded-[8px] px-2 py-1.5 text-left text-[12px] transition-colors',
+                    active
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                      : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]',
+                  ].join(' ')}
+                >
+                  <span className="break-all font-mono">{file.path}</span>
+                  <span className="text-[10.5px] text-[var(--text-faint)]">
+                    {file.size} B · {formatTime(file.modifiedAt)}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    />
   );
 }
 
@@ -103,33 +109,38 @@ function ScriptGroup({
       {items.length === 0 ? (
         <p className="text-[12px] text-[var(--text-muted)]">无</p>
       ) : (
-        <ul className="flex flex-col gap-0.5">
-          {items.map((item) => (
-            <li key={item.path}>
-              <button
-                type="button"
-                aria-pressed={selected === item.path}
-                onClick={() => onSelect(item.path)}
-                className={[
-                  'flex w-full flex-col rounded-[8px] px-2 py-1.5 text-left text-[12px] transition-colors',
-                  selected === item.path
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
-                    : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]',
-                ].join(' ')}
-              >
-                <span className="break-all font-mono">{item.path}</span>
-                <span className="flex flex-wrap items-center gap-1 text-[10.5px] text-[var(--text-faint)]">
-                  {item.inferred ? (
-                    <Badge tone="warning">按命名推断</Badge>
-                  ) : null}
-                  {item.linkedCaseIds.length > 0
-                    ? item.linkedCaseIds.join('、')
-                    : '未关联用例'}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <Paginated
+          items={items}
+          renderItems={(pageItems) => (
+            <ul className="flex flex-col gap-0.5">
+              {pageItems.map((item) => (
+                <li key={item.path}>
+                  <button
+                    type="button"
+                    aria-pressed={selected === item.path}
+                    onClick={() => onSelect(item.path)}
+                    className={[
+                      'flex w-full flex-col rounded-[8px] px-2 py-1.5 text-left text-[12px] transition-colors',
+                      selected === item.path
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-ink)]'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--text)]',
+                    ].join(' ')}
+                  >
+                    <span className="break-all font-mono">{item.path}</span>
+                    <span className="flex flex-wrap items-center gap-1 text-[10.5px] text-[var(--text-faint)]">
+                      {item.inferred ? (
+                        <Badge tone="warning">按命名推断</Badge>
+                      ) : null}
+                      {item.linkedCaseIds.length > 0
+                        ? item.linkedCaseIds.join('、')
+                        : '未关联用例'}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        />
       )}
     </section>
   );
@@ -319,31 +330,36 @@ export function RequirementPage() {
           detail.commits.length === 0 ? (
             <EmptyState title="暂无提交记录" />
           ) : (
-            <div className="overflow-x-auto rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
-              <table className="w-full text-[13px]">
-                <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
-                  <tr>
-                    <th className="px-4 py-3 font-medium">Commit</th>
-                    <th className="px-4 py-3 font-medium">时间</th>
-                    <th className="px-4 py-3 font-medium">说明</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.commits.map((commit) => (
-                    <tr
-                      key={commit.sha}
-                      className="border-t border-[var(--border)]"
-                    >
-                      <td className="px-4 py-3 font-mono text-[11.5px]">
-                        {commit.shortSha}
-                      </td>
-                      <td className="px-4 py-3">{formatTime(commit.at)}</td>
-                      <td className="px-4 py-3">{commit.subject}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Paginated
+              items={detail.commits}
+              renderItems={(pageItems) => (
+                <div className="overflow-x-auto rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+                  <table className="w-full text-[13px]">
+                    <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Commit</th>
+                        <th className="px-4 py-3 font-medium">时间</th>
+                        <th className="px-4 py-3 font-medium">说明</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pageItems.map((commit) => (
+                        <tr
+                          key={commit.sha}
+                          className="border-t border-[var(--border)]"
+                        >
+                          <td className="px-4 py-3 font-mono text-[11.5px]">
+                            {commit.shortSha}
+                          </td>
+                          <td className="px-4 py-3">{formatTime(commit.at)}</td>
+                          <td className="px-4 py-3">{commit.subject}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            />
           )
         ) : detail.linkedRuns.length === 0 ? (
           <EmptyState
@@ -351,13 +367,21 @@ export function RequirementPage() {
             description="入库功能暂缓；当前只从入库记录建立运行与需求的关联。"
           />
         ) : (
-          <ul className="flex flex-col gap-1.5">
-            {detail.linkedRuns.map((run) => (
-              <li key={`${run.projectId}/${run.runId}`} className="font-mono text-[12px]">
-                {run.projectId}/{run.runId}
-              </li>
-            ))}
-          </ul>
+          <Paginated
+            items={detail.linkedRuns}
+            renderItems={(pageItems) => (
+              <ul className="flex flex-col gap-1.5">
+                {pageItems.map((run) => (
+                  <li
+                    key={`${run.projectId}/${run.runId}`}
+                    className="font-mono text-[12px]"
+                  >
+                    {run.projectId}/{run.runId}
+                  </li>
+                ))}
+              </ul>
+            )}
+          />
         )}
       </div>
     </div>

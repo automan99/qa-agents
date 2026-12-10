@@ -5,6 +5,7 @@ import { Badge } from '../../ui/Badge';
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { eventKey, useRunEvents } from './useRunEvents';
 import { formatTime, statusLabel, statusTone } from './status';
@@ -126,7 +127,11 @@ export function RunLogsView({ projectId, runId }: RunLogsViewProps) {
           description="本次运行还没有日志或进度事件。"
         />
       ) : (
-        <EventFeed events={events} />
+        <Paginated
+          items={events}
+          resetKey={`${projectId}/${runId}`}
+          renderItems={(pageEvents) => <EventFeed events={pageEvents} />}
+        />
       )}
     </Card>
   );

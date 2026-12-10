@@ -4,6 +4,7 @@ import { Badge } from '../../ui/Badge';
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import {
   apiErrorMessage,
@@ -19,11 +20,16 @@ function ListOrDash({ items }: { items: string[] }) {
     return <p className="text-sm text-[var(--text-muted)]">—</p>;
   }
   return (
-    <ul className="list-disc space-y-1 pl-5 text-sm">
-      {items.map((item, index) => (
-        <li key={`${index}-${item}`}>{item}</li>
-      ))}
-    </ul>
+    <Paginated
+      items={items}
+      renderItems={(pageItems) => (
+        <ul className="list-disc space-y-1 pl-5 text-sm">
+          {pageItems.map((item, index) => (
+            <li key={`${index}-${item}`}>{item}</li>
+          ))}
+        </ul>
+      )}
+    />
   );
 }
 
@@ -104,30 +110,35 @@ export function StrategyView({ projectId, runId }: ArtifactViewProps) {
         {methods.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)]">—</p>
         ) : (
-          <ul className="space-y-3">
-            {methods.map((method) => {
-              const risks = asStringArray(method.risksCovered);
-              return (
-                <li key={method.name}>
-                  <span className="text-sm font-semibold">
-                    {textOrDash(method.name)}
-                  </span>
-                  <p className="mt-1 text-sm text-[var(--text-muted)]">
-                    {textOrDash(method.rationale)}
-                  </p>
-                  {risks.length > 0 ? (
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {risks.map((risk) => (
-                        <Badge key={risk} tone="warning">
-                          {risk}
-                        </Badge>
-                      ))}
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
+          <Paginated
+            items={methods}
+            renderItems={(pageItems) => (
+              <ul className="space-y-3">
+                {pageItems.map((method) => {
+                  const risks = asStringArray(method.risksCovered);
+                  return (
+                    <li key={method.name}>
+                      <span className="text-sm font-semibold">
+                        {textOrDash(method.name)}
+                      </span>
+                      <p className="mt-1 text-sm text-[var(--text-muted)]">
+                        {textOrDash(method.rationale)}
+                      </p>
+                      {risks.length > 0 ? (
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {risks.map((risk) => (
+                            <Badge key={risk} tone="warning">
+                              {risk}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          />
         )}
       </Card>
 

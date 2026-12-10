@@ -6,6 +6,7 @@ import type { DecisionRecord, RunStatus } from '../../api/types';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
+import { Paginated } from '../../ui/Paginated';
 import { formatTime } from './status';
 
 const KIND_LABEL: Record<DecisionRecord['kind'], string> = {
@@ -229,49 +230,61 @@ export function DecisionsPanel({ status }: { status: RunStatus }) {
             </div>
           ) : null}
           {open.length > 0 ? (
-            <div className="space-y-3">
-              {open.map((decision) => (
-                <OpenDecisionCard
-                  key={decision.decision_id}
-                  decision={decision}
-                  projectId={status.project_id}
-                  runId={status.run_id}
-                />
-              ))}
-            </div>
+            <Paginated
+              items={open}
+              resetKey={status.run_id}
+              renderItems={(pageItems) => (
+                <div className="space-y-3">
+                  {pageItems.map((decision) => (
+                    <OpenDecisionCard
+                      key={decision.decision_id}
+                      decision={decision}
+                      projectId={status.project_id}
+                      runId={status.run_id}
+                    />
+                  ))}
+                </div>
+              )}
+            />
           ) : null}
           {answered.length > 0 ? (
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                 已决策
               </h3>
-              <div className="mt-2 space-y-2">
-                {answered.map((decision) => (
-                  <details
-                    key={decision.decision_id}
-                    className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2"
-                  >
-                    <summary className="cursor-pointer text-sm">
-                      <span>{decision.question}</span>
-                      {decision.answer?.text ? (
-                        <span className="ml-2 font-medium">
-                          {decision.answer.text}
-                        </span>
-                      ) : null}
-                    </summary>
-                    <p className="mt-2 text-xs text-[var(--text-muted)]">
-                      <span>
-                        {decision.answered_via === 'cli'
-                          ? '已在会话回答'
-                          : '已在控制台回答'}
-                      </span>
-                      {decision.answered_at ? (
-                        <span> · {formatTime(decision.answered_at)}</span>
-                      ) : null}
-                    </p>
-                  </details>
-                ))}
-              </div>
+              <Paginated
+                items={answered}
+                resetKey={status.run_id}
+                renderItems={(pageItems) => (
+                  <div className="mt-2 space-y-2">
+                    {pageItems.map((decision) => (
+                      <details
+                        key={decision.decision_id}
+                        className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2"
+                      >
+                        <summary className="cursor-pointer text-sm">
+                          <span>{decision.question}</span>
+                          {decision.answer?.text ? (
+                            <span className="ml-2 font-medium">
+                              {decision.answer.text}
+                            </span>
+                          ) : null}
+                        </summary>
+                        <p className="mt-2 text-xs text-[var(--text-muted)]">
+                          <span>
+                            {decision.answered_via === 'cli'
+                              ? '已在会话回答'
+                              : '已在控制台回答'}
+                          </span>
+                          {decision.answered_at ? (
+                            <span> · {formatTime(decision.answered_at)}</span>
+                          ) : null}
+                        </p>
+                      </details>
+                    ))}
+                  </div>
+                )}
+              />
             </div>
           ) : null}
           {expired.length + cancelled.length > 0 ? (
@@ -279,30 +292,29 @@ export function DecisionsPanel({ status }: { status: RunStatus }) {
               <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                 已过期 / 已取消
               </h3>
-              <ul
-                role="list"
-                aria-label="已过期或已取消的决策"
-                className="mt-2 space-y-2"
-              >
-                {expired.map((decision) => (
-                  <li
-                    key={decision.decision_id}
-                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2"
+              <Paginated
+                items={[...expired, ...cancelled]}
+                resetKey={status.run_id}
+                renderItems={(pageItems) => (
+                  <ul
+                    role="list"
+                    aria-label="已过期或已取消的决策"
+                    className="mt-2 space-y-2"
                   >
-                    <Badge tone="neutral">已过期</Badge>
-                    <p className="mt-1 text-sm">{decision.question}</p>
-                  </li>
-                ))}
-                {cancelled.map((decision) => (
-                  <li
-                    key={decision.decision_id}
-                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2"
-                  >
-                    <Badge tone="neutral">已取消</Badge>
-                    <p className="mt-1 text-sm">{decision.question}</p>
-                  </li>
-                ))}
-              </ul>
+                    {pageItems.map((decision) => (
+                      <li
+                        key={decision.decision_id}
+                        className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2"
+                      >
+                        <Badge tone="neutral">
+                          {decision.status === 'expired' ? '已过期' : '已取消'}
+                        </Badge>
+                        <p className="mt-1 text-sm">{decision.question}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              />
             </div>
           ) : null}
           {legacy.length > 0 ? (
@@ -310,21 +322,27 @@ export function DecisionsPanel({ status }: { status: RunStatus }) {
               <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                 其他阻塞项
               </h3>
-              <ul
-                role="list"
-                aria-label="其他阻塞项"
-                className="mt-2 space-y-2"
-              >
-                {legacy.map((item, index) => (
-                  <li
-                    key={item.id ?? `${item.source}-${index}`}
-                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-sm"
+              <Paginated
+                items={legacy}
+                resetKey={status.run_id}
+                renderItems={(pageItems) => (
+                  <ul
+                    role="list"
+                    aria-label="其他阻塞项"
+                    className="mt-2 space-y-2"
                   >
-                    <Badge tone="warning">{item.source}</Badge>
-                    <p className="mt-1 break-words">{item.message}</p>
-                  </li>
-                ))}
-              </ul>
+                    {pageItems.map((item, index) => (
+                      <li
+                        key={item.id ?? `${item.source}-${index}`}
+                        className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-sm"
+                      >
+                        <Badge tone="warning">{item.source}</Badge>
+                        <p className="mt-1 break-words">{item.message}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              />
             </div>
           ) : null}
         </div>

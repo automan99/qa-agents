@@ -3,6 +3,7 @@ import { getRuleConflicts } from '../../api/endpoints';
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 
 export function ConflictsView() {
@@ -39,19 +40,24 @@ export function ConflictsView() {
 
   return (
     <Card title={`冲突与告警（${conflicts.length}）`}>
-      <ul
-        aria-label="规则冲突列表"
-        className="flex flex-col gap-2 text-sm"
-      >
-        {conflicts.map((conflict, index) => (
-          <li
-            key={`${index}-${conflict}`}
-            className="rounded-[var(--radius)] border border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-2 text-[var(--text)]"
+      <Paginated
+        items={conflicts}
+        renderItems={(pageItems) => (
+          <ul
+            aria-label="规则冲突列表"
+            className="flex flex-col gap-2 text-sm"
           >
-            {conflict}
-          </li>
-        ))}
-      </ul>
+            {pageItems.map((conflict, index) => (
+              <li
+                key={`${index}-${conflict}`}
+                className="rounded-[var(--radius)] border border-[var(--warning)] bg-[var(--warning-soft)] px-3 py-2 text-[var(--text)]"
+              >
+                {conflict}
+              </li>
+            ))}
+          </ul>
+        )}
+      />
     </Card>
   );
 }

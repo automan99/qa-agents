@@ -203,6 +203,30 @@ describe('TestCasesView', () => {
     expect(screen.queryByText('{"user":"alice"}')).not.toBeInTheDocument();
   });
 
+  it('paginates long test case lists', async () => {
+    const items = Array.from({ length: 25 }, (_, index) => ({
+      ...TEST_CASES.items[0],
+      caseId: `TC-${index + 1}`,
+      title: `用例 ${index + 1}`,
+    }));
+    server.use(
+      http.get(`${RUN}/views/test-cases`, () =>
+        HttpResponse.json({ kind: 'test_cases', items }),
+      ),
+    );
+
+    renderWithProviders(<TestCasesView projectId="P1" runId="RUN-1" />);
+
+    expect(await screen.findByText('用例 1')).toBeInTheDocument();
+    expect(screen.queryByText('用例 21')).not.toBeInTheDocument();
+    expect(screen.getByText('共 25 条')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+
+    expect(screen.getByText('用例 21')).toBeInTheDocument();
+    expect(screen.queryByText('用例 1')).not.toBeInTheDocument();
+  });
+
   it('renders nested or non-tabular test data as labelled blocks', async () => {
     server.use(
       http.get(`${RUN}/views/test-cases`, () =>

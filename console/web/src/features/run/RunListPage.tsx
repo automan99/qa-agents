@@ -8,7 +8,9 @@ import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
 import { PageHeader } from '../../ui/PageHeader';
+import { Pagination } from '../../ui/Pagination';
 import { Spinner } from '../../ui/Spinner';
+import { usePagination } from '../../ui/usePagination';
 import { formatTime, statusLabel, statusTone } from './status';
 
 function errorMessage(error: unknown): string {
@@ -164,9 +166,21 @@ export function RunListPage() {
     });
   }, [items, project, state, dag, phase, onlyTodos, search]);
 
-  const groups = useMemo(() => {
-    const map = new Map<string, RunListItem[]>();
+  const projectTotals = useMemo(() => {
+    const totals = new Map<string, number>();
     for (const item of filtered) {
+      totals.set(item.projectId, (totals.get(item.projectId) ?? 0) + 1);
+    }
+    return totals;
+  }, [filtered]);
+
+  const pagination = usePagination(filtered, {
+    resetKey: `${project}|${state}|${dag}|${phase}|${onlyTodos}|${search}`,
+  });
+
+  const pageGroups = useMemo(() => {
+    const map = new Map<string, RunListItem[]>();
+    for (const item of pagination.pageItems) {
       const rows = map.get(item.projectId) ?? [];
       rows.push(item);
       map.set(item.projectId, rows);
@@ -174,7 +188,7 @@ export function RunListPage() {
     return [...map.entries()].sort(([left], [right]) =>
       left.localeCompare(right, 'zh-CN'),
     );
-  }, [filtered]);
+  }, [pagination.pageItems]);
 
   const columnCount = grouped ? 5 : 6;
 
@@ -270,63 +284,74 @@ export function RunListPage() {
           description="调整项目、状态或搜索条件后重试。"
         />
       ) : (
-        <div className="overflow-x-auto rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
-          <table className="w-full text-[13px]">
-            <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
-              <tr>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  运行
-                </th>
-                {!grouped ? (
+        <>
+          <div className="overflow-x-auto rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+            <table className="w-full text-[13px]">
+              <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
+                <tr>
                   <th scope="col" className="px-4 py-3 font-medium">
-                    项目
+                    运行
                   </th>
-                ) : null}
-                <th scope="col" className="px-4 py-3 font-medium">
-                  状态
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  当前阶段
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  待办
-                </th>
-                <th scope="col" className="px-4 py-3 font-medium">
-                  最近更新
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {grouped
-                ? groups.map(([projectId, rows]) => (
-                    <Fragment key={projectId}>
-                      <tr className="bg-[var(--surface-2)]">
-                        <td
-                          colSpan={columnCount}
-                          className="px-4 py-2 text-[11.5px] font-medium text-[var(--text-muted)]"
-                        >
-                          {projectId} · {rows.length} 个运行
-                        </td>
-                      </tr>
-                      {rows.map((item) => (
-                        <RunRow
-                          key={`${item.projectId}/${item.runId}`}
-                          item={item}
-                          showProject={false}
-                        />
-                      ))}
-                    </Fragment>
-                  ))
-                : filtered.map((item) => (
-                    <RunRow
-                      key={`${item.projectId}/${item.runId}`}
-                      item={item}
-                      showProject
-                    />
-                  ))}
-            </tbody>
-          </table>
-        </div>
+                  {!grouped ? (
+                    <th scope="col" className="px-4 py-3 font-medium">
+                      项目
+                    </th>
+                  ) : null}
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    状态
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    当前阶段
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    待办
+                  </th>
+                  <th scope="col" className="px-4 py-3 font-medium">
+                    最近更新
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {grouped
+                  ? pageGroups.map(([projectId, rows]) => (
+                      <Fragment key={projectId}>
+                        <tr className="bg-[var(--surface-2)]">
+                          <td
+                            colSpan={columnCount}
+                            className="px-4 py-2 text-[11.5px] font-medium text-[var(--text-muted)]"
+                          >
+                            {projectId} ·{' '}
+                            {projectTotals.get(projectId) ?? rows.length} 个运行
+                          </td>
+                        </tr>
+                        {rows.map((item) => (
+                          <RunRow
+                            key={`${item.projectId}/${item.runId}`}
+                            item={item}
+                            showProject={false}
+                          />
+                        ))}
+                      </Fragment>
+                    ))
+                  : pagination.pageItems.map((item) => (
+                      <RunRow
+                        key={`${item.projectId}/${item.runId}`}
+                        item={item}
+                        showProject
+                      />
+                    ))}
+              </tbody>
+            </table>
+          </div>
+          <Pagination
+            page={pagination.page}
+            pageCount={pagination.pageCount}
+            total={pagination.total}
+            pageSize={pagination.pageSize}
+            onPageChange={pagination.setPage}
+            onPageSizeChange={pagination.setPageSize}
+          />
+        </>
       )}
     </div>
   );

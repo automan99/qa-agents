@@ -160,6 +160,30 @@ describe('RunListPage', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('paginates long run lists while keeping per-project totals', async () => {
+    const runs: RunListItem[] = Array.from({ length: 25 }, (_, index) => ({
+      ...RUN_1,
+      runId: `RUN-${String(index + 1).padStart(2, '0')}`,
+    }));
+    server.use(
+      http.get('/api/runs', () => HttpResponse.json({ items: runs })),
+    );
+
+    renderList();
+
+    expect(
+      await screen.findByRole('link', { name: 'RUN-01' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'RUN-21' })).not.toBeInTheDocument();
+    expect(screen.getByText('共 25 条')).toBeInTheDocument();
+    expect(screen.getByText('P1 · 25 个运行')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+
+    expect(screen.getByRole('link', { name: 'RUN-21' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'RUN-01' })).not.toBeInTheDocument();
+  });
+
   it('renders the server message when the list request fails', async () => {
     server.use(
       http.get('/api/runs', () =>

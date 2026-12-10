@@ -340,6 +340,9 @@ export function TestPointsView({ projectId, runId }: ArtifactViewProps) {
             columns={columns}
             rows={filtered}
             getKey={(point) => point.id}
+            resetKey={`${filters.category}|${filters.risk}|${
+              selectedNode?.id ?? ''
+            }`}
             empty={
               <EmptyState
                 title="没有匹配的测试点"

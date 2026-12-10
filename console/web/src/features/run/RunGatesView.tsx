@@ -11,6 +11,7 @@ import { Badge } from '../../ui/Badge';
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { apiErrorMessage } from '../artifacts/format';
 import { formatTime, statusLabel, statusTone } from './status';
@@ -122,19 +123,22 @@ function CoverageTable({
         </span>
       }
     >
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-sm">
-          <thead>
-            <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
-              <th className="py-2 pr-3 font-medium">义务</th>
-              <th className="py-2 pr-3 font-medium">风险</th>
-              <th className="py-2 pr-3 font-medium">状态</th>
-              <th className="py-2 pr-3 font-medium">关联测试点</th>
-              <th className="py-2 font-medium">关联用例</th>
-            </tr>
-          </thead>
-          <tbody>
-            {coverage.items.map((item: CoverageObligationRowView) => (
+      <Paginated
+        items={coverage.items}
+        renderItems={(pageItems) => (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
+                  <th className="py-2 pr-3 font-medium">义务</th>
+                  <th className="py-2 pr-3 font-medium">风险</th>
+                  <th className="py-2 pr-3 font-medium">状态</th>
+                  <th className="py-2 pr-3 font-medium">关联测试点</th>
+                  <th className="py-2 font-medium">关联用例</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pageItems.map((item: CoverageObligationRowView) => (
               <tr
                 key={item.id || item.coverageItem}
                 className="border-b border-[var(--border)] last:border-b-0"
@@ -162,10 +166,12 @@ function CoverageTable({
                     : '—'}
                 </td>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      />
     </Card>
   );
 }
@@ -265,18 +271,24 @@ export function RunGatesView({ projectId, runId }: RunGatesViewProps) {
         {items.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)]">暂无门禁记录。</p>
         ) : (
-          <ul aria-label="门禁列表" className="-mx-5 -my-5">
-            {items.map((gate) => (
-              <GateRow
-                key={gate.id}
-                gate={gate}
-                expanded={activeId === gate.id}
-                onToggle={() =>
-                  setExpandedId(activeId === gate.id ? null : gate.id)
-                }
-              />
-            ))}
-          </ul>
+          <Paginated
+            items={items}
+            resetKey={`${projectId}/${runId}`}
+            renderItems={(pageItems) => (
+              <ul aria-label="门禁列表" className="-mx-5 -my-5">
+                {pageItems.map((gate) => (
+                  <GateRow
+                    key={gate.id}
+                    gate={gate}
+                    expanded={activeId === gate.id}
+                    onToggle={() =>
+                      setExpandedId(activeId === gate.id ? null : gate.id)
+                    }
+                  />
+                ))}
+              </ul>
+            )}
+          />
         )}
       </Card>
 

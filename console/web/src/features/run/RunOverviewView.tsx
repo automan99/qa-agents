@@ -6,6 +6,7 @@ import type {
 } from '../../api/types';
 import { Badge } from '../../ui/Badge';
 import { Card } from '../../ui/Card';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { DecisionsPanel } from './DecisionsPanel';
 import {
@@ -177,67 +178,83 @@ function ExecutionCard({
       </div>
 
       {execution.modules.length > 0 ? (
-        <div className="mt-4 space-y-2">
-          {execution.modules.map((item) => {
-            const passRate =
-              item.total > 0 ? (item.passed / item.total) * 100 : 0;
-            const failRate = item.total > 0 ? (item.failed / item.total) * 100 : 0;
-            return (
-              <div
-                key={item.name}
-                className="flex items-center gap-2 text-xs"
-              >
-                <span className="w-24 shrink-0 truncate text-[var(--text-muted)]">
-                  {item.name}
-                </span>
-                <span className="flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--surface-muted)]">
-                  <i
-                    className="h-full bg-[var(--success)]"
-                    style={{ width: `${passRate}%` }}
-                  />
-                  <i
-                    className="h-full bg-[var(--danger)]"
-                    style={{ width: `${failRate}%` }}
-                  />
-                </span>
-                <span className="w-20 shrink-0 text-right text-[var(--text-muted)]">
-                  {item.passed}/{item.total} 通过
-                </span>
-              </div>
-            );
-          })}
-        </div>
+        <Paginated
+          items={execution.modules}
+          renderItems={(pageItems) => (
+            <div className="mt-4 space-y-2">
+              {pageItems.map((item) => {
+                const passRate =
+                  item.total > 0 ? (item.passed / item.total) * 100 : 0;
+                const failRate =
+                  item.total > 0 ? (item.failed / item.total) * 100 : 0;
+                return (
+                  <div
+                    key={item.name}
+                    className="flex items-center gap-2 text-xs"
+                  >
+                    <span className="w-24 shrink-0 truncate text-[var(--text-muted)]">
+                      {item.name}
+                    </span>
+                    <span className="flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--surface-muted)]">
+                      <i
+                        className="h-full bg-[var(--success)]"
+                        style={{ width: `${passRate}%` }}
+                      />
+                      <i
+                        className="h-full bg-[var(--danger)]"
+                        style={{ width: `${failRate}%` }}
+                      />
+                    </span>
+                    <span className="w-20 shrink-0 text-right text-[var(--text-muted)]">
+                      {item.passed}/{item.total} 通过
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        />
       ) : null}
 
       {execution.failures.length > 0 ? (
-        <ul className="mt-4 space-y-1.5">
-          {execution.failures.map((failure) => (
-            <li
-              key={`${failure.caseId}-${failure.message ?? ''}`}
-              className="flex min-w-0 flex-wrap items-baseline gap-2 text-xs"
-            >
-              <span className="font-mono text-[var(--danger)]">
-                {failure.caseId}
-              </span>
-              <span className="min-w-0 break-words text-[var(--text-muted)]">
-                {failure.message ?? '—'}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <Paginated
+          items={execution.failures}
+          renderItems={(pageItems) => (
+            <ul className="mt-4 space-y-1.5">
+              {pageItems.map((failure) => (
+                <li
+                  key={`${failure.caseId}-${failure.message ?? ''}`}
+                  className="flex min-w-0 flex-wrap items-baseline gap-2 text-xs"
+                >
+                  <span className="font-mono text-[var(--danger)]">
+                    {failure.caseId}
+                  </span>
+                  <span className="min-w-0 break-words text-[var(--text-muted)]">
+                    {failure.message ?? '—'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        />
       ) : null}
 
       {execution.reportPaths.length > 0 ? (
-        <div className="mt-4 space-y-1 border-t border-[var(--border)] pt-3">
-          {execution.reportPaths.map((path) => (
-            <p
-              key={path}
-              className="break-all font-mono text-[11px] text-[var(--text-muted)]"
-            >
-              {path}
-            </p>
-          ))}
-        </div>
+        <Paginated
+          items={execution.reportPaths}
+          renderItems={(pageItems) => (
+            <div className="mt-4 space-y-1 border-t border-[var(--border)] pt-3">
+              {pageItems.map((path) => (
+                <p
+                  key={path}
+                  className="break-all font-mono text-[11px] text-[var(--text-muted)]"
+                >
+                  {path}
+                </p>
+              ))}
+            </div>
+          )}
+        />
       ) : null}
     </Card>
   );
@@ -394,13 +411,18 @@ export function RunOverviewView({
           className="rounded-[var(--radius)] border border-[var(--warning)] bg-[var(--warning-soft)] px-4 py-3 text-sm"
         >
           <p className="font-medium">运行概览有 {warnings.length} 条警告</p>
-          <ul className="mt-1 space-y-1 text-xs">
-            {warnings.map((warning) => (
-              <li key={warning} className="break-words">
-                {warning}
-              </li>
-            ))}
-          </ul>
+          <Paginated
+            items={warnings}
+            renderItems={(pageItems) => (
+              <ul className="mt-1 space-y-1 text-xs">
+                {pageItems.map((warning) => (
+                  <li key={warning} className="break-words">
+                    {warning}
+                  </li>
+                ))}
+              </ul>
+            )}
+          />
         </div>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-2">

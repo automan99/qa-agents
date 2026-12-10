@@ -306,6 +306,7 @@ export function RulesLibrary({ onEdit }: RulesLibraryProps) {
         columns={columns}
         rows={filtered}
         getKey={(rule) => `${rule.source ?? 'unknown'}:${rule.scope}:${rule.id}`}
+        resetKey={`${scope}|${type}|${category}|${enabled}|${search}`}
         empty={<EmptyState title="没有匹配的规则" />}
       />
     </div>

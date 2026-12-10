@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ReviewMark, TestCaseView, TestPointView } from '../../api/types';
 import { Badge } from '../../ui/Badge';
 import { EmptyState } from '../../ui/EmptyState';
+import { Paginated } from '../../ui/Paginated';
 import { priorityTone, riskText, riskTone } from '../artifacts/format';
 
 export interface ReviewItemRow {
@@ -70,16 +71,9 @@ export function ReviewItems({
     );
   });
 
-  const groups = new Map<string, ReviewItemRow[]>();
-  for (const item of filtered) {
-    const key = item.module || '未分模块';
-    const bucket = groups.get(key);
-    if (bucket) {
-      bucket.push(item);
-    } else {
-      groups.set(key, [item]);
-    }
-  }
+  const resetKey = `${search}|${module}|${onlyProblems}|${
+    visibleIds ? [...visibleIds].sort().join('|') : 'all'
+  }`;
 
   return (
     <div className="space-y-3">
@@ -121,8 +115,23 @@ export function ReviewItems({
           description="请调整搜索或筛选条件。"
         />
       ) : (
-        <div className="space-y-4">
-          {Array.from(groups.entries()).map(([name, rows]) => (
+        <Paginated
+          items={filtered}
+          resetKey={resetKey}
+          renderItems={(pageItems) => {
+            const pageGroups = new Map<string, ReviewItemRow[]>();
+            for (const item of pageItems) {
+              const key = item.module || '未分模块';
+              const bucket = pageGroups.get(key);
+              if (bucket) {
+                bucket.push(item);
+              } else {
+                pageGroups.set(key, [item]);
+              }
+            }
+            return (
+              <div className="space-y-4">
+                {Array.from(pageGroups.entries()).map(([name, rows]) => (
             <section key={name}>
               <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                 {name}
@@ -182,8 +191,11 @@ export function ReviewItems({
                 })}
               </ul>
             </section>
-          ))}
-        </div>
+                ))}
+              </div>
+            );
+          }}
+        />
       )}
     </div>
   );

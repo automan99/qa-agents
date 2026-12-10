@@ -8,6 +8,7 @@ import type {
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { ArtifactPreviewDrawer } from '../artifacts/ArtifactPreviewDrawer';
 import { TestCasesView } from '../artifacts/TestCasesView';
@@ -167,15 +168,20 @@ export function RunArtifactsView({
       </Card>
 
       <Card title="产物文件">
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {items.map((entry) => (
-            <FileCard
-              key={entry.key}
-              entry={entry}
-              onOpen={() => setSelected(entry)}
-            />
-          ))}
-        </div>
+        <Paginated
+          items={items}
+          renderItems={(pageItems) => (
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {pageItems.map((entry) => (
+                <FileCard
+                  key={entry.key}
+                  entry={entry}
+                  onOpen={() => setSelected(entry)}
+                />
+              ))}
+            </div>
+          )}
+        />
       </Card>
 
       <ArtifactPreviewDrawer

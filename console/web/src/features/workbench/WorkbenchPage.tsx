@@ -13,6 +13,7 @@ import type { HealthItem, InboxItem } from '../../api/types';
 import { Badge } from '../../ui/Badge';
 import { ErrorState } from '../../ui/ErrorState';
 import { PageHeader } from '../../ui/PageHeader';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { statusLabel, statusTone } from '../run/status';
 
@@ -247,36 +248,41 @@ export function WorkbenchPage() {
                 </Link>
               </EmptyRow>
             ) : (
-              data.inbox.map((item) => (
-                <Link
-                  key={item.id}
-                  to={item.href}
-                  className="flex items-start gap-3 border-b border-[var(--border)] px-[18px] py-[13px] transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]"
-                >
-                  <InboxIcon kind={item.kind} tone={item.tone} />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-medium">
-                      {item.reason}
-                    </div>
-                    <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-                      {item.projectId} · {item.runId}
-                      {item.phase ? ` · ${item.phase}` : ''} ·{' '}
-                      {formatRelative(item.updatedAt)}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2 pt-0.5">
-                    <Badge tone={item.tone}>
-                      {item.count} {KIND_UNIT[item.kind]}
-                    </Badge>
-                    <ArrowRight
-                      aria-hidden="true"
-                      size={14}
-                      strokeWidth={1.8}
-                      className="text-[var(--text-faint)]"
-                    />
-                  </div>
-                </Link>
-              ))
+              <Paginated
+                items={data.inbox}
+                renderItems={(pageItems) =>
+                  pageItems.map((item) => (
+                    <Link
+                      key={item.id}
+                      to={item.href}
+                      className="flex items-start gap-3 border-b border-[var(--border)] px-[18px] py-[13px] transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]"
+                    >
+                      <InboxIcon kind={item.kind} tone={item.tone} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13px] font-medium">
+                          {item.reason}
+                        </div>
+                        <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                          {item.projectId} · {item.runId}
+                          {item.phase ? ` · ${item.phase}` : ''} ·{' '}
+                          {formatRelative(item.updatedAt)}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2 pt-0.5">
+                        <Badge tone={item.tone}>
+                          {item.count} {KIND_UNIT[item.kind]}
+                        </Badge>
+                        <ArrowRight
+                          aria-hidden="true"
+                          size={14}
+                          strokeWidth={1.8}
+                          className="text-[var(--text-faint)]"
+                        />
+                      </div>
+                    </Link>
+                  ))
+                }
+              />
             )}
           </Section>
 
@@ -284,14 +290,17 @@ export function WorkbenchPage() {
             {data.running.length === 0 ? (
               <EmptyRow>暂无进行中的运行</EmptyRow>
             ) : (
-              data.running.map((run) => {
-                const total = run.progress.totalModules;
-                const finished = run.progress.finishedModules;
-                const percent =
-                  total > 0 ? Math.min(100, (finished / total) * 100) : 0;
-                const blocked =
-                  run.state === 'blocked' || run.state === 'failed';
-                return (
+              <Paginated
+                items={data.running}
+                renderItems={(pageRuns) =>
+                  pageRuns.map((run) => {
+                    const total = run.progress.totalModules;
+                    const finished = run.progress.finishedModules;
+                    const percent =
+                      total > 0 ? Math.min(100, (finished / total) * 100) : 0;
+                    const blocked =
+                      run.state === 'blocked' || run.state === 'failed';
+                    return (
                   <Link
                     key={`${run.projectId}/${run.runId}`}
                     to={runHref(run.projectId, run.runId)}
@@ -327,8 +336,10 @@ export function WorkbenchPage() {
                       {total > 0 ? `${finished} / ${total} 模块` : '状态未知'}
                     </div>
                   </Link>
-                );
-              })
+                    );
+                  })
+                }
+              />
             )}
           </Section>
         </div>
@@ -338,42 +349,47 @@ export function WorkbenchPage() {
             {data.completed.length === 0 ? (
               <EmptyRow>暂无已完成的运行</EmptyRow>
             ) : (
-              data.completed.map((run) => (
-                <div
-                  key={`${run.projectId}/${run.runId}`}
-                  className="flex items-center gap-3 border-b border-[var(--border)] px-[18px] py-3 transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]"
-                >
-                  <Link
-                    to={runHref(run.projectId, run.runId)}
-                    className="min-w-0 flex-1"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[11.5px] font-medium">
-                        {run.runId}
-                      </span>
-                      <Badge tone="success">已完成</Badge>
-                    </div>
-                    <div className="mt-[3px] text-[11.5px] text-[var(--text-muted)]">
-                      {run.projectId} · {run.dag} ·{' '}
-                      {formatRelative(run.completedAt)}
-                    </div>
-                  </Link>
-                  {run.hasReport ? (
-                    <Link
-                      to={`${runHref(run.projectId, run.runId)}/report`}
-                      className="shrink-0 whitespace-nowrap text-[11px] font-medium text-[var(--accent)] hover:underline"
+              <Paginated
+                items={data.completed}
+                renderItems={(pageRuns) =>
+                  pageRuns.map((run) => (
+                    <div
+                      key={`${run.projectId}/${run.runId}`}
+                      className="flex items-center gap-3 border-b border-[var(--border)] px-[18px] py-3 transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]"
                     >
-                      报告
-                    </Link>
-                  ) : null}
-                  <ArrowRight
-                    aria-hidden="true"
-                    size={14}
-                    strokeWidth={1.8}
-                    className="shrink-0 text-[var(--text-faint)]"
-                  />
-                </div>
-              ))
+                      <Link
+                        to={runHref(run.projectId, run.runId)}
+                        className="min-w-0 flex-1"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11.5px] font-medium">
+                            {run.runId}
+                          </span>
+                          <Badge tone="success">已完成</Badge>
+                        </div>
+                        <div className="mt-[3px] text-[11.5px] text-[var(--text-muted)]">
+                          {run.projectId} · {run.dag} ·{' '}
+                          {formatRelative(run.completedAt)}
+                        </div>
+                      </Link>
+                      {run.hasReport ? (
+                        <Link
+                          to={`${runHref(run.projectId, run.runId)}/report`}
+                          className="shrink-0 whitespace-nowrap text-[11px] font-medium text-[var(--accent)] hover:underline"
+                        >
+                          报告
+                        </Link>
+                      ) : null}
+                      <ArrowRight
+                        aria-hidden="true"
+                        size={14}
+                        strokeWidth={1.8}
+                        className="shrink-0 text-[var(--text-faint)]"
+                      />
+                    </div>
+                  ))
+                }
+              />
             )}
           </Section>
 
@@ -381,31 +397,36 @@ export function WorkbenchPage() {
             {data.health.items.length === 0 ? (
               <EmptyRow>仓库没有明显异常</EmptyRow>
             ) : (
-              data.health.items.map((item) => (
-                <Link
-                  key={item.id}
-                  to={item.href}
-                  className="flex items-center gap-3 border-b border-[var(--border)] px-[18px] py-3 transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]"
-                >
-                  <HealthIcon item={item} />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[12.5px] font-medium">
-                      {item.label}
-                    </div>
-                    {item.detail ? (
-                      <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-                        {item.detail}
+              <Paginated
+                items={data.health.items}
+                renderItems={(pageItems) =>
+                  pageItems.map((item) => (
+                    <Link
+                      key={item.id}
+                      to={item.href}
+                      className="flex items-center gap-3 border-b border-[var(--border)] px-[18px] py-3 transition-colors last:border-b-0 hover:bg-[var(--surface-muted)]"
+                    >
+                      <HealthIcon item={item} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[12.5px] font-medium">
+                          {item.label}
+                        </div>
+                        {item.detail ? (
+                          <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                            {item.detail}
+                          </div>
+                        ) : null}
                       </div>
-                    ) : null}
-                  </div>
-                  <ArrowRight
-                    aria-hidden="true"
-                    size={14}
-                    strokeWidth={1.8}
-                    className="shrink-0 text-[var(--text-faint)]"
-                  />
-                </Link>
-              ))
+                      <ArrowRight
+                        aria-hidden="true"
+                        size={14}
+                        strokeWidth={1.8}
+                        className="shrink-0 text-[var(--text-faint)]"
+                      />
+                    </Link>
+                  ))
+                }
+              />
             )}
           </Section>
         </div>

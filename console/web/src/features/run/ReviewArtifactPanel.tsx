@@ -5,6 +5,7 @@ import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { apiErrorMessage } from '../artifacts/format';
 import { RequirementsView } from '../artifacts/RequirementsView';
@@ -73,26 +74,33 @@ function ChangeSummary({ data }: { data: unknown }) {
     );
   }
   return (
-    <ul aria-label="变更摘要" className="space-y-2">
-      {entries.map((entry, index) => (
-        <li
-          key={`${entry.change_id}-${index}`}
-          className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] p-3"
-        >
-          <p className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs">{entry.change_id}</span>
-            <Badge tone="accent">{entry.change_type ?? '变更'}</Badge>
-            <Badge tone={entry.requires_confirmation ? 'warning' : 'neutral'}>
-              {entry.requires_confirmation ? '需要确认' : '无需确认'}
-            </Badge>
-          </p>
-          <p className="mt-1 text-sm">目标：{entry.target}</p>
-          <p className="mt-1 text-sm text-[var(--text-muted)]">
-            说明：{entry.description ?? '—'}
-          </p>
-        </li>
-      ))}
-    </ul>
+    <Paginated
+      items={entries}
+      renderItems={(pageItems) => (
+        <ul aria-label="变更摘要" className="space-y-2">
+          {pageItems.map((entry, index) => (
+            <li
+              key={`${entry.change_id}-${index}`}
+              className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface-muted)] p-3"
+            >
+              <p className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-xs">{entry.change_id}</span>
+                <Badge tone="accent">{entry.change_type ?? '变更'}</Badge>
+                <Badge
+                  tone={entry.requires_confirmation ? 'warning' : 'neutral'}
+                >
+                  {entry.requires_confirmation ? '需要确认' : '无需确认'}
+                </Badge>
+              </p>
+              <p className="mt-1 text-sm">目标：{entry.target}</p>
+              <p className="mt-1 text-sm text-[var(--text-muted)]">
+                说明：{entry.description ?? '—'}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    />
   );
 }
 
@@ -215,22 +223,28 @@ export function ReviewArtifactPanel({
         {review.targets.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)]">没有评审目标。</p>
         ) : (
-          <div className="space-y-3">
-            {review.targets.map((target) => (
-              <ArtifactCard
-                key={target.artifact}
-                projectId={projectId}
-                runId={runId}
-                target={target}
-                marked={markedIds.has(target.artifact)}
-                disabled={disabled}
-                showChange={
-                  changeStage && target.artifact === 'change-ir.json'
-                }
-                onOpen={onOpen}
-              />
-            ))}
-          </div>
+          <Paginated
+            items={review.targets}
+            resetKey={review.review_id}
+            renderItems={(pageItems) => (
+              <div className="space-y-3">
+                {pageItems.map((target) => (
+                  <ArtifactCard
+                    key={target.artifact}
+                    projectId={projectId}
+                    runId={runId}
+                    target={target}
+                    marked={markedIds.has(target.artifact)}
+                    disabled={disabled}
+                    showChange={
+                      changeStage && target.artifact === 'change-ir.json'
+                    }
+                    onOpen={onOpen}
+                  />
+                ))}
+              </div>
+            )}
+          />
         )}
       </Card>
     </div>

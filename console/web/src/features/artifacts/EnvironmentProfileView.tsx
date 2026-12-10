@@ -7,6 +7,7 @@ import type { BadgeTone } from '../../ui/Badge';
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { apiErrorMessage, asStringArray, textOrDash } from './format';
 import type { ArtifactViewProps } from './RequirementsView';
@@ -233,18 +234,21 @@ export function EnvironmentProfileView({ projectId, runId }: ArtifactViewProps) 
         {testbeds.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)]">没有测试床。</p>
         ) : (
-          <TableWrap label="测试床">
-            <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
-              <tr>
-                <HeadCell>名称</HeadCell>
-                <HeadCell>环境类型</HeadCell>
-                <HeadCell>能力</HeadCell>
-                <HeadCell>凭据引用</HeadCell>
-                <HeadCell>变量键</HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {testbeds.map((testbed, index) => {
+          <Paginated
+            items={testbeds}
+            renderItems={(pageItems) => (
+              <TableWrap label="测试床">
+                <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
+                  <tr>
+                    <HeadCell>名称</HeadCell>
+                    <HeadCell>环境类型</HeadCell>
+                    <HeadCell>能力</HeadCell>
+                    <HeadCell>凭据引用</HeadCell>
+                    <HeadCell>变量键</HeadCell>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageItems.map((testbed, index) => {
                 const keys = variableKeys(testbed);
                 return (
                   <tr
@@ -291,9 +295,11 @@ export function EnvironmentProfileView({ projectId, runId }: ArtifactViewProps) 
                     </td>
                   </tr>
                 );
-              })}
-            </tbody>
-          </TableWrap>
+                  })}
+                </tbody>
+              </TableWrap>
+            )}
+          />
         )}
       </Card>
 
@@ -301,17 +307,20 @@ export function EnvironmentProfileView({ projectId, runId }: ArtifactViewProps) 
         {executors.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)]">没有执行器。</p>
         ) : (
-          <TableWrap label="执行器">
-            <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
-              <tr>
-                <HeadCell>名称</HeadCell>
-                <HeadCell>基础地址</HeadCell>
-                <HeadCell>令牌引用</HeadCell>
-                <HeadCell>Headless</HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {executors.map((executor, index) => (
+          <Paginated
+            items={executors}
+            renderItems={(pageItems) => (
+              <TableWrap label="执行器">
+                <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
+                  <tr>
+                    <HeadCell>名称</HeadCell>
+                    <HeadCell>基础地址</HeadCell>
+                    <HeadCell>令牌引用</HeadCell>
+                    <HeadCell>Headless</HeadCell>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageItems.map((executor, index) => (
                 <tr
                   key={`${executor.name ?? 'executor'}-${index}`}
                   className="border-t border-[var(--border)] align-top transition-colors hover:bg-[var(--surface-2)]"
@@ -340,9 +349,11 @@ export function EnvironmentProfileView({ projectId, runId }: ArtifactViewProps) 
                     </Badge>
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </TableWrap>
+                  ))}
+                </tbody>
+              </TableWrap>
+            )}
+          />
         )}
       </Card>
 
@@ -350,13 +361,18 @@ export function EnvironmentProfileView({ projectId, runId }: ArtifactViewProps) 
         {mcpEndpoints.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)]">没有 MCP 端点。</p>
         ) : (
-          <ul className="space-y-1">
-            {mcpEndpoints.map((endpoint) => (
-              <li key={endpoint} className="break-all font-mono text-xs">
-                {endpoint}
-              </li>
-            ))}
-          </ul>
+          <Paginated
+            items={mcpEndpoints}
+            renderItems={(pageItems) => (
+              <ul className="space-y-1">
+                {pageItems.map((endpoint) => (
+                  <li key={endpoint} className="break-all font-mono text-xs">
+                    {endpoint}
+                  </li>
+                ))}
+              </ul>
+            )}
+          />
         )}
       </Card>
     </div>

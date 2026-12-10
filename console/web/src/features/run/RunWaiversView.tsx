@@ -21,6 +21,7 @@ import { Card } from '../../ui/Card';
 import { Drawer } from '../../ui/Drawer';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { apiErrorMessage } from '../artifacts/format';
 import { copyText } from '../product/copy';
@@ -584,11 +585,17 @@ export function RunWaiversView({
 
       {checks.length > 0 ? (
         <Card title="预检提示">
-          <ul className="space-y-2 text-sm">
-            {checks.map((check) => (
-              <CheckRow key={check.id} check={check} />
-            ))}
-          </ul>
+          <Paginated
+            items={checks}
+            resetKey={`${projectId}/${runId}`}
+            renderItems={(pageItems) => (
+              <ul className="space-y-2 text-sm">
+                {pageItems.map((check) => (
+                  <CheckRow key={check.id} check={check} />
+                ))}
+              </ul>
+            )}
+          />
           <p className="mt-2 text-xs text-[var(--text-muted)]">
             预检只做提示，权威结论以 approve-waiver 与 G4 为准。
           </p>
@@ -603,22 +610,26 @@ export function RunWaiversView({
           </span>
         }
       >
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] text-sm">
-            <thead>
-              <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
-                <th className="py-2 pr-3 font-medium">风险</th>
-                <th className="py-2 pr-3 font-medium">义务</th>
-                <th className="py-2 pr-3 font-medium">理由</th>
-                <th className="py-2 pr-3 font-medium">残余风险</th>
-                <th className="py-2 pr-3 font-medium">批准人</th>
-                <th className="py-2 pr-3 font-medium">有效期</th>
-                <th className="py-2 pr-3 font-medium">状态</th>
-                <th className="py-2 font-medium">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {requests.map((request, index) => (
+        <Paginated
+          items={requests}
+          resetKey={`${projectId}/${runId}`}
+          renderItems={(pageRequests) => (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[920px] text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
+                    <th className="py-2 pr-3 font-medium">风险</th>
+                    <th className="py-2 pr-3 font-medium">义务</th>
+                    <th className="py-2 pr-3 font-medium">理由</th>
+                    <th className="py-2 pr-3 font-medium">残余风险</th>
+                    <th className="py-2 pr-3 font-medium">批准人</th>
+                    <th className="py-2 pr-3 font-medium">有效期</th>
+                    <th className="py-2 pr-3 font-medium">状态</th>
+                    <th className="py-2 font-medium">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageRequests.map((request, index) => (
                 <tr
                   key={
                     request.waiver_id ||
@@ -739,26 +750,32 @@ export function RunWaiversView({
                     </div>
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        />
       </Card>
 
       {reviewOnly.length > 0 ? (
         <Card title="仅需评审确认的 N/A">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
-                  <th className="py-2 pr-3 font-medium">风险</th>
-                  <th className="py-2 pr-3 font-medium">义务</th>
-                  <th className="py-2 pr-3 font-medium">覆盖项</th>
-                  <th className="py-2 font-medium">问题 / 理由</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reviewOnly.map((item) => (
+          <Paginated
+            items={reviewOnly}
+            resetKey={`${projectId}/${runId}`}
+            renderItems={(pageItems) => (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] text-left text-xs text-[var(--text-muted)]">
+                      <th className="py-2 pr-3 font-medium">风险</th>
+                      <th className="py-2 pr-3 font-medium">义务</th>
+                      <th className="py-2 pr-3 font-medium">覆盖项</th>
+                      <th className="py-2 font-medium">问题 / 理由</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pageItems.map((item) => (
                   <tr
                     key={item.obligationId}
                     className="border-b border-[var(--border)] last:border-b-0 align-top"
@@ -781,10 +798,12 @@ export function RunWaiversView({
                       ) : null}
                     </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          />
           <p className="mt-2 text-xs text-[var(--text-muted)]">
             这些 N/A 不在 waiver-requests.json 中，仍由独立评审确认。
           </p>

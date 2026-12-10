@@ -7,6 +7,7 @@ import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { TestDataView } from '../../ui/TestDataView';
 import { TreeView } from './TreeView';
@@ -239,9 +240,15 @@ export function TestCasesView({ projectId, runId }: ArtifactViewProps) {
               description="请调整树形筛选。"
             />
           ) : (
-            visible.map((testCase) => (
-              <TestCaseCard key={testCase.caseId} testCase={testCase} />
-            ))
+            <Paginated
+              items={visible}
+              resetKey={selectedNode?.id ?? ''}
+              renderItems={(pageItems) =>
+                pageItems.map((testCase) => (
+                  <TestCaseCard key={testCase.caseId} testCase={testCase} />
+                ))
+              }
+            />
           )}
         </div>
       </div>

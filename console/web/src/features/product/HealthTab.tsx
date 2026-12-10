@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ProductOverview, RequirementSummary } from '../../api/types';
 import { Badge } from '../../ui/Badge';
+import { Paginated } from '../../ui/Paginated';
 import { Tabs } from '../../ui/Tabs';
 import { formatTime } from './format';
 
@@ -89,31 +90,35 @@ export function HealthTab({ overview }: { overview: ProductOverview }) {
         />
       </div>
 
-      <div className="overflow-x-auto rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
-        <table className="w-full text-[13px]">
-          <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
-            <tr>
-              <th className="px-4 py-3 font-medium">需求</th>
-              <th className="px-4 py-3 font-medium">用例</th>
-              <th className="px-4 py-3 font-medium">脚本</th>
-              <th className="px-4 py-3 font-medium">设计</th>
-              <th className="px-4 py-3 font-medium">最近提交</th>
-              <th className="px-4 py-3 font-medium">未提交</th>
-              <th className="px-4 py-3 font-medium">关联运行</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="px-4 py-10 text-center text-[var(--text-muted)]"
-                >
-                  没有匹配的需求
-                </td>
-              </tr>
-            ) : (
-              items.map((item) => (
+      <Paginated
+        items={items}
+        resetKey={`${filter}|${query}`}
+        renderItems={(pageItems) => (
+          <div className="overflow-x-auto rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+            <table className="w-full text-[13px]">
+              <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
+                <tr>
+                  <th className="px-4 py-3 font-medium">需求</th>
+                  <th className="px-4 py-3 font-medium">用例</th>
+                  <th className="px-4 py-3 font-medium">脚本</th>
+                  <th className="px-4 py-3 font-medium">设计</th>
+                  <th className="px-4 py-3 font-medium">最近提交</th>
+                  <th className="px-4 py-3 font-medium">未提交</th>
+                  <th className="px-4 py-3 font-medium">关联运行</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pageItems.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="px-4 py-10 text-center text-[var(--text-muted)]"
+                    >
+                      没有匹配的需求
+                    </td>
+                  </tr>
+                ) : (
+                  pageItems.map((item) => (
                 <tr
                   key={item.id}
                   className="border-t border-[var(--border)] align-top"
@@ -161,11 +166,13 @@ export function HealthTab({ overview }: { overview: ProductOverview }) {
                       : '未关联'}
                   </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      />
     </div>
   );
 }

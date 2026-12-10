@@ -8,6 +8,7 @@ import type { BadgeTone } from '../../ui/Badge';
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import {
   apiErrorMessage,
@@ -291,22 +292,25 @@ export function AutomationCoverageView({
         {obligations.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)]">没有覆盖义务。</p>
         ) : (
-          <TableWrap label="覆盖义务">
-            <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
-              <tr>
-                <HeadCell>义务</HeadCell>
-                <HeadCell>风险</HeadCell>
-                <HeadCell>设计</HeadCell>
-                <HeadCell>自动化</HeadCell>
-                <HeadCell>验证</HeadCell>
-                <HeadCell>处置</HeadCell>
-                <HeadCell>用例</HeadCell>
-                <HeadCell>代码产物</HeadCell>
-                <HeadCell>执行证据</HeadCell>
-              </tr>
-            </thead>
-            <tbody>
-              {obligations.map((obligation, index) => {
+          <Paginated
+            items={obligations}
+            renderItems={(pageItems) => (
+              <TableWrap label="覆盖义务">
+                <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
+                  <tr>
+                    <HeadCell>义务</HeadCell>
+                    <HeadCell>风险</HeadCell>
+                    <HeadCell>设计</HeadCell>
+                    <HeadCell>自动化</HeadCell>
+                    <HeadCell>验证</HeadCell>
+                    <HeadCell>处置</HeadCell>
+                    <HeadCell>用例</HeadCell>
+                    <HeadCell>代码产物</HeadCell>
+                    <HeadCell>执行证据</HeadCell>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageItems.map((obligation, index) => {
                 const highRisk = isHighRiskUnverified(obligation);
                 const risk = obligation.risk_level;
                 return (
@@ -363,8 +367,10 @@ export function AutomationCoverageView({
                   </tr>
                 );
               })}
-            </tbody>
-          </TableWrap>
+                </tbody>
+              </TableWrap>
+            )}
+          />
         )}
       </Card>
     </div>

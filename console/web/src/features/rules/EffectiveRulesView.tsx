@@ -7,6 +7,7 @@ import { DataTable } from '../../ui/DataTable';
 import type { DataTableColumn } from '../../ui/DataTable';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { scopeLabel, typeLabel } from './ruleLabels';
 
@@ -80,13 +81,24 @@ export function EffectiveRulesView() {
       </Card>
       {conflicts.length > 0 ? (
         <Card title="选择过程中的冲突">
-          <ul aria-label="生效规则冲突" className="flex flex-col gap-1 text-sm">
-            {conflicts.map((conflict, index) => (
-              <li key={`${index}-${conflict}`} className="text-[var(--danger)]">
-                {conflict}
-              </li>
-            ))}
-          </ul>
+          <Paginated
+            items={conflicts}
+            renderItems={(pageItems) => (
+              <ul
+                aria-label="生效规则冲突"
+                className="flex flex-col gap-1 text-sm"
+              >
+                {pageItems.map((conflict, index) => (
+                  <li
+                    key={`${index}-${conflict}`}
+                    className="text-[var(--danger)]"
+                  >
+                    {conflict}
+                  </li>
+                ))}
+              </ul>
+            )}
+          />
         </Card>
       ) : null}
     </div>

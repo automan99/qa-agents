@@ -23,6 +23,7 @@ import { Card } from '../../ui/Card';
 import { Drawer } from '../../ui/Drawer';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import { apiErrorMessage } from '../artifacts/format';
 import { TreeView } from '../artifacts/TreeView';
@@ -470,40 +471,46 @@ export function RunReviewView({ projectId, runId }: RunReviewViewProps) {
 
       {historyReviews.length > 0 ? (
         <Card title={`历史轮次（${historyReviews.length}）`}>
-          <ul className="space-y-2">
-            {historyReviews.map((item) => (
-              <li key={item.review_id}>
-                <details className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2">
-                  <summary className="cursor-pointer text-sm">
-                    第 {item.round} 轮 · {STATUS_LABEL[item.status]} ·{' '}
-                    {item.marks.length} 条问题
-                    {item.submitted_at
-                      ? ` · ${formatTime(item.submitted_at)}`
-                      : ''}
-                  </summary>
-                  {item.marks.length === 0 ? (
-                    <p className="mt-2 text-xs text-[var(--text-muted)]">
-                      本轮没有标记问题。
-                    </p>
-                  ) : (
-                    <ul
-                      aria-label={`第 ${item.round} 轮问题`}
-                      className="mt-2 space-y-1 text-sm"
-                    >
-                      {item.marks.map((historyMark) => (
-                        <li key={historyMark.item_id}>
-                          <span className="font-mono text-xs">
-                            {historyMark.item_id}
-                          </span>
-                          ：{historyMark.note}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </details>
-              </li>
-            ))}
-          </ul>
+          <Paginated
+            items={historyReviews}
+            resetKey={review.review_id}
+            renderItems={(pageItems) => (
+              <ul className="space-y-2">
+                {pageItems.map((item) => (
+                  <li key={item.review_id}>
+                    <details className="rounded-[var(--radius)] border border-[var(--border)] px-3 py-2">
+                      <summary className="cursor-pointer text-sm">
+                        第 {item.round} 轮 · {STATUS_LABEL[item.status]} ·{' '}
+                        {item.marks.length} 条问题
+                        {item.submitted_at
+                          ? ` · ${formatTime(item.submitted_at)}`
+                          : ''}
+                      </summary>
+                      {item.marks.length === 0 ? (
+                        <p className="mt-2 text-xs text-[var(--text-muted)]">
+                          本轮没有标记问题。
+                        </p>
+                      ) : (
+                        <ul
+                          aria-label={`第 ${item.round} 轮问题`}
+                          className="mt-2 space-y-1 text-sm"
+                        >
+                          {item.marks.map((historyMark) => (
+                            <li key={historyMark.item_id}>
+                              <span className="font-mono text-xs">
+                                {historyMark.item_id}
+                              </span>
+                              ：{historyMark.note}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </details>
+                  </li>
+                ))}
+              </ul>
+            )}
+          />
         </Card>
       ) : null}
 

@@ -6,6 +6,7 @@ import type { BadgeTone } from '../../ui/Badge';
 import { Card } from '../../ui/Card';
 import { EmptyState } from '../../ui/EmptyState';
 import { ErrorState } from '../../ui/ErrorState';
+import { Paginated } from '../../ui/Paginated';
 import { Spinner } from '../../ui/Spinner';
 import {
   apiErrorMessage,
@@ -197,8 +198,11 @@ export function FlakeReportView({ projectId, runId }: ArtifactViewProps) {
       </Card>
 
       <Card title="Flake 明细">
-        <div className="overflow-x-auto overflow-y-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
-          <table className="w-full text-[13px]">
+        <Paginated
+          items={cases}
+          renderItems={(pageCases) => (
+            <div className="overflow-x-auto overflow-y-hidden rounded-[18px] border border-[var(--border)] bg-[var(--surface)]">
+              <table className="w-full text-[13px]">
             <thead className="bg-[var(--surface-2)] text-left text-[11px] text-[var(--text-muted)]">
               <tr>
                 <th
@@ -246,7 +250,7 @@ export function FlakeReportView({ projectId, runId }: ArtifactViewProps) {
               </tr>
             </thead>
             <tbody>
-              {cases.map((item, index) => {
+              {pageCases.map((item, index) => {
                 const highRisk = isHighRiskFlaky(item);
                 return (
                   <tr
@@ -296,8 +300,10 @@ export function FlakeReportView({ projectId, runId }: ArtifactViewProps) {
                 );
               })}
             </tbody>
-          </table>
-        </div>
+              </table>
+            </div>
+          )}
+        />
       </Card>
     </div>
   );

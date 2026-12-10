@@ -208,6 +208,26 @@ describe('rules library', () => {
     expect(await screen.findByText('暂无规则')).toBeInTheDocument();
   });
 
+  it('paginates a long rule table', async () => {
+    const manyRules = Array.from({ length: 25 }, (_, index) => ({
+      ...ruleFixtures[1],
+      id: `RX-${index + 1}`,
+      name: `批量规则 ${index + 1}`,
+      file: `rules/user/RX-${index + 1}.yaml`,
+    }));
+    mockRules(manyRules);
+    renderWithProviders(<RulesPage />);
+
+    expect(await screen.findByText('批量规则 1')).toBeInTheDocument();
+    expect(screen.queryByText('批量规则 21')).not.toBeInTheDocument();
+    expect(screen.getByText('共 25 条')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+
+    expect(screen.getByText('批量规则 21')).toBeInTheDocument();
+    expect(screen.queryByText('批量规则 1')).not.toBeInTheDocument();
+  });
+
   it('renders the API error message and retries', async () => {
     let calls = 0;
     server.use(
